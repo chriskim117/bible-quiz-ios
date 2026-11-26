@@ -42,6 +42,7 @@ jobs:
       - name: 단위 시험 (시뮬레이터)
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild test -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO | tee build/test.log | grep -E "Test Case|error:|warning: .*\.swift|\*\* TEST" || true

@@ -39,9 +39,10 @@ struct HomeView: View {
                             ForEach(Array(model.seasons.enumerated()), id: \.element.id) { i, s in
                                 HStack(spacing: 8) {
                                     Text(s.emoji)
-                                    Text("\(s.lead(position: i)) · ").foregroundStyle(Bq.muted)
-                                        + Text(s.name).foregroundStyle(Bq.title).bold()
-                                        + Text(" · \(s.line)").foregroundStyle(Bq.muted)
+                                    // Text 이어 붙이기의 색은 iOS 16 에서 foregroundColor 만 된다(foregroundStyle 은 17+)
+                                    Text("\(s.lead(position: i)) · ").foregroundColor(Bq.muted)
+                                        + Text(s.name).foregroundColor(Bq.title).bold()
+                                        + Text(" · \(s.line)").foregroundColor(Bq.muted)
                                 }
                                 .font(.subheadline)
                                 .accessibilityElement(children: .combine)
