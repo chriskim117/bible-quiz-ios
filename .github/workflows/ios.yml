@@ -1,0 +1,90 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode 버전
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: 프로젝트 생성 (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: 시뮬레이터 고르기
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          c=[(rt,x) for rt,xs in d.items() if "iOS" in rt for x in xs if x["name"].startswith("iPhone")]
+          c.sort(key=lambda p:(p[0],p[1]["name"]))
+          print(c[-1][1]["udid"])')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$UDID"
+
+      - name: 단위 시험 (시뮬레이터)
+        run: |
+          set -o pipefail
+          xcodebuild test -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO | tee build/test.log | grep -E "Test Case|error:|warning: .*\.swift|\*\* TEST" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" build/test.log
+
+      - name: 실기기용 컴파일 (서명 없음)
+        run: |
+          set -o pipefail
+          xcodebuild build -project BibleQuizNote.xcodeproj -scheme BibleQuizNote -sdk iphoneos \
+            -configuration Release -derivedDataPath build/dd-device CODE_SIGNING_ALLOWED=NO | tail -5
+
+      - name: 시뮬레이터 실행·화면 캡처
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          APP=$(find build/dd/Build/Products -name 'BibleQuizNote.app' -path '*iphonesimulator*' | head -1)
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p build/shots
+          for tab in home quiz bible settings; do
+            xcrun simctl terminate "$UDID" com.biblequiznote.app || true
+            xcrun simctl launch "$UDID" com.biblequiznote.app -startTab "$tab"
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "build/shots/$tab.png"
+          done
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl terminate "$UDID" com.biblequiznote.app || true
+          xcrun simctl launch "$UDID" com.biblequiznote.app -startTab home
+          sleep 10
+          xcrun simctl io "$UDID" screenshot build/shots/home-dark.png
+          ls -la build/shots
+
+      - name: 시뮬레이터 앱 묶기
+        run: |
+          APP=$(find build/dd/Build/Products -name 'BibleQuizNote.app' -path '*iphonesimulator*' | head -1)
+          (cd "$(dirname "$APP")" && zip -qry "$GITHUB_WORKSPACE/build/BibleQuizNote-simulator.zip" BibleQuizNote.app)
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-build
+          path: |
+            build/shots
+            build/test.log
+            build/BibleQuizNote-simulator.zip
+          retention-days: 14

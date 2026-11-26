@@ -1,0 +1,141 @@
+import Foundation
+
+// 응답 모양은 서버 lib/types.ts 와 안드로이드 QuizModels.kt·BibleModels.kt 를 따른다.
+// 모르는 필드는 무시하고, 없어도 되는 필드는 옵셔널로 둔다 — 서버가 필드를 더해도 앱이 깨지지 않게.
+
+/// lib/blank-generator.ts 의 BLANK_PLACEHOLDER
+let blankPlaceholder = "____"
+
+struct BookPublic: Decodable, Identifiable, Hashable {
+    let id: Int
+    let nameKr: String
+    var abbrev: String? = nil
+    var testament: String? = nil
+}
+
+struct Reference: Decodable, Equatable {
+    let bookId: Int
+    let bookName: String
+    var abbrev: String? = nil
+    let chapter: Int
+    let verse: Int
+    var verseEnd: Int? = nil
+
+    var label: String {
+        var s = "\(bookName) \(chapter):\(verse)"
+        if let end = verseEnd, end != verse { s += "-\(end)" }
+        return s
+    }
+}
+
+struct Blank: Decodable, Equatable {
+    let index: Int
+    var suffix: String? = nil
+}
+
+struct Quiz: Decodable, Equatable {
+    let attemptId: String
+    var mode: String? = nil
+    let reference: Reference
+    let maskedText: String
+    var blanks: [Blank]? = nil
+    var choices: [[String]]? = nil
+    var todayCount: Int? = nil
+}
+
+struct GradedBlank: Decodable, Equatable {
+    let index: Int
+    let word: String
+    let stem: String
+    var suffix: String? = nil
+    var userAnswer: String? = nil
+    let correct: Bool
+}
+
+struct Talents: Decodable, Equatable {
+    var earned: Int? = nil
+    var balance: Int? = nil
+}
+
+struct Grade: Decodable, Equatable {
+    let score: Int
+    let isCorrect: Bool
+    var feedback: String? = nil
+    let verseText: String
+    let verseId: Int
+    var blanks: [GradedBlank]? = nil
+    var talents: Talents? = nil
+}
+
+/// 출제 본문의 어절 하나. 빈칸 어절은 번호와 빈칸 뒤에 붙은 글자(조사·구두점)를 갖는다.
+enum QuizToken: Equatable {
+    case word(String)
+    case hole(no: Int, tail: String)
+}
+
+/// 출제 본문을 어절로 나눈다(안드로이드 tokenize 와 같다). "____의" → hole(0, "의")
+func tokenize(_ maskedText: String) -> [QuizToken] {
+    var next = 0
+    return maskedText.split(separator: " ", omittingEmptySubsequences: true).map { part in
+        let t = String(part)
+        if t.hasPrefix(blankPlaceholder) {
+            defer { next += 1 }
+            return .hole(no: next, tail: String(t.dropFirst(blankPlaceholder.count)))
+        }
+        return .word(t)
+    }
+}
+
+// MARK: - 성경
+
+struct ChapterRef: Decodable, Equatable, Hashable {
+    let bookId: Int
+    let chapter: Int
+}
+
+struct ChapterBook: Decodable, Equatable {
+    let id: Int
+    let nameKr: String
+    var abbrev: String? = nil
+}
+
+struct Verse: Decodable, Identifiable, Equatable {
+    let id: Int
+    let verse: Int
+    var verseEnd: Int? = nil
+    var label: String? = nil
+    let text: String
+    var heading: String? = nil
+}
+
+struct Chapter: Decodable, Equatable {
+    let book: ChapterBook
+    let chapter: Int
+    let chapterCount: Int
+    var prev: ChapterRef? = nil
+    var next: ChapterRef? = nil
+    let verses: [Verse]
+}
+
+// MARK: - 교회력 절기 (GET /api/seasons)
+
+struct SeasonSlot: Decodable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let emoji: String
+    let status: String
+    let line: String
+}
+
+struct SeasonSlots: Decodable, Equatable {
+    let today: String
+    let slots: [SeasonSlot]
+}
+
+extension SeasonSlot {
+    /// 홈 두 줄의 머리말 — 진행 중이면 「지금」, 첫 칸은 「다가올 절기」, 둘째 칸은 「그다음」(웹 SeasonSlots 와 같다)
+    func lead(position: Int) -> String {
+        if position > 0 { return "그다음" }
+        return status == "now" ? "지금" : "다가올 절기"
+    }
+}

@@ -1,0 +1,68 @@
+name: BibleQuizNote
+options:
+  bundleIdPrefix: com.biblequiznote
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: ko
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: ""
+targets:
+  BibleQuizNote:
+    type: application
+    platform: iOS
+    sources:
+      - path: BibleQuizNote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biblequiznote.app
+        PRODUCT_NAME: BibleQuizNote
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: BibleQuizNote/Info.plist
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: BibleQuizNote/Info.plist
+      properties:
+        CFBundleDisplayName: 성경 퀴즈 노트
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ko
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UIAppFonts:
+          - GowunDodum-Regular.ttf
+        UILaunchScreen:
+          UIColorName: AccentColor
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        BQApiOrigin: https://play.biblequiznote.com
+  BibleQuizNoteTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: BibleQuizNoteTests
+    dependencies:
+      - target: BibleQuizNote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biblequiznote.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/BibleQuizNote.app/BibleQuizNote
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  BibleQuizNote:
+    build:
+      targets:
+        BibleQuizNote: all
+        BibleQuizNoteTests: [test]
+    test:
+      targets:
+        - BibleQuizNoteTests

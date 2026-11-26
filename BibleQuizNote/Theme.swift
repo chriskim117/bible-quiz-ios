@@ -1,0 +1,131 @@
+import SwiftUI
+
+/// 안드로이드 BqTokens·BqPalette 와 같은 색. 웹은 본문(stone-800)과 제목(sage-900)을 다른 색으로 칠하고
+/// 설명·캡션은 muted 로 칠한다 — 한 색으로 몰면 화면 위계가 납작해진다.
+enum Bq {
+    static func rgb(_ hex: UInt32) -> Color {
+        Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+
+    static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(UIColor { trait in
+            let hex = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
+    }
+
+    static let page = dynamic(light: 0xF4F6EF, dark: 0x171B15)
+    static let card = dynamic(light: 0xFFFFFF, dark: 0x1C1917)
+    static let softPanel = dynamic(light: 0xF2F6EE, dark: 0x292524)
+    static let title = dynamic(light: 0x2C3627, dark: 0xF2F6EE)
+    static let body = dynamic(light: 0x292524, dark: 0xF5F5F4)
+    static let muted = dynamic(light: 0x55704D, dark: 0xA9BBA0)
+    static let accent = dynamic(light: 0x4F6A49, dark: 0xA9BBA0)
+    static let accentStrong = dynamic(light: 0x47603F, dark: 0xCFDCC7)
+    static let line = dynamic(light: 0xCFDCC7, dark: 0x44403C)
+    static let amberBg = dynamic(light: 0xFFFBEB, dark: 0x461901)
+    static let amberFg = dynamic(light: 0x78350F, dark: 0xFDE68A)
+    static let good = dynamic(light: 0x47603F, dark: 0xCFDCC7)
+    static let bad = dynamic(light: 0xB42318, dark: 0xFDA29B)
+
+    /// 제목 글꼴(고운돋움). 글자 크기 설정을 따라 커진다.
+    static func display(_ size: CGFloat, relativeTo style: Font.TextStyle = .title) -> Font {
+        .custom("GowunDodum-Regular", size: size, relativeTo: style)
+    }
+}
+
+/// 성경 본문 글자 크기(설정 탭). 읽는 본문 기준 16pt — 안드로이드 글자 크기 역할표와 같다.
+enum TextScale: String, CaseIterable, Identifiable {
+    case small, normal, large, xlarge
+    var id: String { rawValue }
+    var label: String {
+        switch self { case .small: "작게"; case .normal: "보통"; case .large: "크게"; case .xlarge: "아주 크게" }
+    }
+    var bodySize: CGFloat {
+        switch self { case .small: 15; case .normal: 17; case .large: 19; case .xlarge: 22 }
+    }
+}
+
+struct CardStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Bq.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+    }
+}
+
+extension View {
+    func bqCard() -> some View { modifier(CardStyle()) }
+}
+
+struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Bq.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4),
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(Bq.accentStrong)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Bq.softPanel.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Bq.line, lineWidth: 1))
+    }
+}
+
+/// 어절을 왼쪽부터 채우고 넘치면 다음 줄로 — 퀴즈 본문처럼 한 어절 안에서는 끊지 않는다(웹 break-keep).
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > width { x = 0; y += lineHeight + lineSpacing; lineHeight = 0 }
+            x += s.width + spacing
+            maxX = max(maxX, x - spacing)
+            lineHeight = max(lineHeight, s.height)
+        }
+        return CGSize(width: proposal.width ?? maxX, height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, lineHeight: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + s.width > bounds.maxX { x = bounds.minX; y += lineHeight + lineSpacing; lineHeight = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            lineHeight = max(lineHeight, s.height)
+        }
+    }
+}
+
+/// 『성경전서 개역개정판』 사용 허락 고지 — 본문을 보이는 화면마다 둔다(안드로이드 Copyright.kt 와 같은 문장).
+enum Copyright {
+    static let notice = "본 제품에 사용한 『성경전서 개역개정판』의 저작권은 재단법인 대한성서공회 소유이며 재단법인 대한성서공회의 허락을 받고 사용하였음"
+    static let short = "성경전서 개역개정판 · 재단법인 대한성서공회"
+}
+
+struct CopyrightFooter: View {
+    var body: some View {
+        Text(Copyright.short)
+            .font(.footnote)
+            .foregroundStyle(Bq.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .accessibilityLabel(Copyright.notice)
+    }
+}
