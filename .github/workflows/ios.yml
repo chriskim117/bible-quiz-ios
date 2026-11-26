@@ -44,10 +44,17 @@ jobs:
           set -o pipefail
           mkdir -p build
           xcodebuild test -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd -resultBundlePath build/test.xcresult \
             TEST_RUNNER_SHOTS_DIR="$GITHUB_WORKSPACE/build/shots" \
             CODE_SIGNING_ALLOWED=NO | tee build/test.log | grep -E "Test Case|error:|warning: .*\.swift|\*\* TEST" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" build/test.log
+
+      - name: UI 시험 캡처 꺼내기
+        if: always()
+        run: |
+          mkdir -p build/shots/ui
+          xcrun xcresulttool export attachments --path build/test.xcresult --output-path build/shots/ui || true
+          ls -la build/shots/ui || true
 
       - name: 실기기용 컴파일 (서명 없음)
         run: |
