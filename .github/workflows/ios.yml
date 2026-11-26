@@ -39,12 +39,13 @@ jobs:
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl list devices | grep "$UDID"
 
-      - name: 단위 시험 (시뮬레이터)
+      - name: 단위·UI 시험 (시뮬레이터, 실제 앱 호스트)
         run: |
           set -o pipefail
           mkdir -p build
           xcodebuild test -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd \
+            TEST_RUNNER_SHOTS_DIR="$GITHUB_WORKSPACE/build/shots" \
             CODE_SIGNING_ALLOWED=NO | tee build/test.log | grep -E "Test Case|error:|warning: .*\.swift|\*\* TEST" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" build/test.log
 

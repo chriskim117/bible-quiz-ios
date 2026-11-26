@@ -57,12 +57,26 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/BibleQuizNote.app/BibleQuizNote
         BUNDLE_LOADER: $(TEST_HOST)
+  BibleQuizNoteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: BibleQuizNoteUITests
+    dependencies:
+      - target: BibleQuizNote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biblequiznote.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: BibleQuizNote
 schemes:
   BibleQuizNote:
     build:
       targets:
         BibleQuizNote: all
         BibleQuizNoteTests: [test]
+        BibleQuizNoteUITests: [test]
     test:
       targets:
         - BibleQuizNoteTests
+        - BibleQuizNoteUITests

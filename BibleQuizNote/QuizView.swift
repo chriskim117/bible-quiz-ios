@@ -178,13 +178,14 @@ struct QuizView: View {
                             Button { model.choose(blank: no, option: option) } label: {
                                 Text(option)
                                     .font(.system(size: scale.bodySize - 1, weight: picked ? .semibold : .regular))
-                                    .foregroundStyle(picked ? Color.white : Bq.body)
+                                    .foregroundStyle(picked ? Bq.onAccent : Bq.body)
                                     .frame(maxWidth: .infinity, minHeight: 46)
                                     .background(picked ? Bq.accent : Bq.card, in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(picked ? Bq.accent : Bq.line, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(picked ? .isSelected : [])
+                            .accessibilityIdentifier("quiz.choice.\(no).\(options.firstIndex(of: option) ?? 0)")
                         }
                     }
                 }
@@ -195,7 +196,7 @@ struct QuizView: View {
             Button {
                 Task { await model.submit() }
             } label: {
-                if submitting { ProgressView().tint(.white) } else { Text("채점하기") }
+                if submitting { ProgressView().tint(Bq.onAccent) } else { Text("채점하기") }
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(submitting || answers.contains(where: { $0 == nil }))
@@ -211,6 +212,7 @@ struct QuizView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(grade.isCorrect ? "정답이에요" : "아쉬워요, 다시 새겨 봐요")
+                    .accessibilityIdentifier("quiz.result")
                     .font(Bq.display(24, relativeTo: .title2))
                     .foregroundStyle(grade.isCorrect ? Bq.good : Bq.bad)
                 Text(quiz.reference.label).font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)

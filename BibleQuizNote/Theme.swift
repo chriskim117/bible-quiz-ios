@@ -22,6 +22,8 @@ enum Bq {
     static let muted = dynamic(light: 0x55704D, dark: 0xA9BBA0)
     static let accent = dynamic(light: 0x4F6A49, dark: 0xA9BBA0)
     static let accentStrong = dynamic(light: 0x47603F, dark: 0xCFDCC7)
+    /// 주 버튼 글자 — 다크 모드의 버튼 바탕(sage-300)은 밝아 흰 글자가 안 읽힌다(2026-11-27 시뮬레이터 캡처)
+    static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1C2618)
     static let line = dynamic(light: 0xCFDCC7, dark: 0x44403C)
     static let amberBg = dynamic(light: 0xFFFBEB, dark: 0x461901)
     static let amberFg = dynamic(light: 0x78350F, dark: 0xFDE68A)
@@ -65,7 +67,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(.white)
+            .foregroundStyle(Bq.onAccent)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Bq.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
