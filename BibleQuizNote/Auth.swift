@@ -93,7 +93,13 @@ final class AuthModel: ObservableObject {
     @Published var loaded = false
 
     /// 로그인 수단이 열렸는가 — **Apple 이 켜져 있을 때만** 카카오·구글도 보인다(심사 지침 4.8: 다른 소셜 로그인을 두면 Apple 로그인도 함께).
-    var loginAvailable: Bool { me?.providers?.apple == true }
+    var loginAvailable: Bool {
+        #if DEBUG
+        // 시뮬레이터 화면 시험 전용(-previewLoginButtons YES) — 운영 서버가 Apple 로그인을 켜기 전에 단추 배치를 본다. 출시 빌드에는 없다.
+        if UserDefaults.standard.bool(forKey: "previewLoginButtons") { return true }
+        #endif
+        return me?.providers?.apple == true
+    }
     var user: MeResponse.User? { me?.user }
 
     private let api: ApiClient

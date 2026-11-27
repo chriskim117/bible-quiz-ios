@@ -69,13 +69,29 @@ final class FlowUITests: XCTestCase {
         shot("recite-result")
     }
 
-    func testStatsShowsSummaryAndWrongNotes() {
+    func testGardenThenStats() {
         let app = XCUIApplication()
-        app.launchArguments = ["-startTab", "stats"]
+        app.launchArguments = ["-startTab", "garden"]
         app.launch()
+        XCTAssertTrue(app.staticTexts["내 정원"].waitForExistence(timeout: 30), "정원 화면이 뜨지 않았다")
+        shot("garden")
+        let stats = app.buttons["garden.stats"]
+        var swipes = 0
+        while !stats.isHittable && swipes < 10 { app.swipeUp(); swipes += 1 }
+        stats.tap()
         XCTAssertTrue(app.staticTexts["오답 노트"].waitForExistence(timeout: 30), "기록 화면이 뜨지 않았다")
         XCTAssertTrue(app.staticTexts["푼 문제"].exists)
         shot("stats")
+    }
+
+    func testLoginButtonsPreview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "settings", "-previewLoginButtons", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["카카오로 계속하기"].waitForExistence(timeout: 20), "카카오 단추가 없다")
+        XCTAssertTrue(app.buttons["구글로 계속하기"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple")).firstMatch.exists, "Apple 단추가 없다")
+        shot("login-buttons")
     }
 
     func testSettingsAccountSection() {

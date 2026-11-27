@@ -10,13 +10,13 @@ struct BibleQuizNoteApp: App {
 }
 
 enum AppTab: String, Hashable {
-    case home, quiz, bible, stats, settings
+    case home, quiz, bible, garden, stats, settings
 }
 
 struct RootView: View {
     /// 시뮬레이터 화면 캡처(CI)가 탭을 고를 수 있게 — `-startTab quiz` 같은 실행 인자. 평소에는 홈.
     @State private var tab: AppTab = {
-        if let raw = UserDefaults.standard.string(forKey: "startTab"), let t = AppTab(rawValue: raw) { return t }
+        if let raw = UserDefaults.standard.string(forKey: "startTab"), let t = AppTab(rawValue: raw) { return t == .stats ? .garden : t }
         return .home
     }()
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
@@ -32,9 +32,9 @@ struct RootView: View {
             BibleBooksView()
                 .tabItem { Label("성경", systemImage: "book") }
                 .tag(AppTab.bible)
-            StatsView()
-                .tabItem { Label("기록", systemImage: "chart.bar") }
-                .tag(AppTab.stats)
+            GardenView(openQuiz: { tab = .quiz })
+                .tabItem { Label("정원", systemImage: "leaf") }
+                .tag(AppTab.garden)
             SettingsView()
                 .tabItem { Label("설정", systemImage: "gearshape") }
                 .tag(AppTab.settings)

@@ -42,9 +42,14 @@ final class StatsModel: ObservableObject {
 struct StatsView: View {
     @StateObject private var model = StatsModel()
     @State private var retry: WrongNote?
+    /** 정원 화면 안에서 열 때 — 바깥 NavigationStack 을 쓴다 */
+    var embedded = false
 
     var body: some View {
-        NavigationStack {
+        if embedded { page } else { NavigationStack { page } }
+    }
+
+    private var page: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let d = model.data {
@@ -70,7 +75,6 @@ struct StatsView: View {
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { retry = nil } } }
                 }
             }
-        }
     }
 
     private func summary(_ d: StatsReply) -> some View {
