@@ -54,6 +54,10 @@ struct AccountSection: View {
             if let m = auth.message {
                 Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.message")
             }
+            // 제보 답변은 문의 내역으로 온다(안드로이드 계정 화면의 「내 문의 내역 보기」), 로그인 없이 되는 길은 고객지원
+            NavigationLink(value: CommonRoute.reports) { Text("내 문의 내역 보기").foregroundStyle(Bq.body) }
+                .accessibilityIdentifier("account.reports")
+            NavigationLink(value: CommonRoute.support) { Text("고객지원").foregroundStyle(Bq.body) }
         }
         .sheet(isPresented: $showWithdraw) { WithdrawView(auth: auth) }
     }

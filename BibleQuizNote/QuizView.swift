@@ -29,6 +29,10 @@ enum QuizRetry {
 /// 다른 화면에서 들어온 첫 문제(오답 노트 「다시 풀기」). 한 번 쓰고 버린다.
 enum QuizEntry: Equatable {
     case retry(verseId: Int)
+    /// 그 구절을 암송 모드로(여정·모임의 「이 절 암송하기」 — 안드로이드 /?retry=&mode=recite)
+    case recite(verseId: Int)
+
+    static func of(verseId: Int, recite: Bool) -> QuizEntry { recite ? .recite(verseId: verseId) : .retry(verseId: verseId) }
 }
 
 private struct HintWord: Decodable { let word: String; var hintCount: Int?; var hintLimit: Int? }
@@ -53,7 +57,11 @@ final class QuizModel: ObservableObject {
         pendingEntry = entry
         let saved = UserDefaults.standard.string(forKey: "quizMode")
         // 오답 다시 풀기는 빈칸 문제다 — 저장된 모드(암송)와 무관하게
-        mode = entry != nil ? "quiz" : (saved == "recite" ? "recite" : "quiz")
+        switch entry {
+        case .recite?: mode = "recite"
+        case .retry?: mode = "quiz"
+        case nil: mode = saved == "recite" ? "recite" : "quiz"
+        }
     }
 
     func start() async {
@@ -81,6 +89,7 @@ final class QuizModel: ObservableObject {
         let entry = pendingEntry
         pendingEntry = nil
         if case .retry(let verseId) = entry { body["verseId"] = verseId }
+        else if case .recite(let verseId) = entry { body["verseId"] = verseId }
         else if resume && mode == "quiz" { body["resume"] = true }
         var issued = await api.postJSON("/api/quiz", body)
         var attempt = 0
@@ -154,6 +163,11 @@ final class QuizModel: ObservableObject {
         case .ok(_, let data):
             if let grade = ApiClient.decode(Grade.self, data) {
                 state = .result(quiz, grade, typed: quiz.mode == "recite" ? answers.first ?? nil : nil)
+                // 설정의 소리 스위치(모두 기본 꺼짐) — 채점 효과음·말씀 자동 낭독
+                if grade.isCorrect { Sfx.playCorrect() } else { Sfx.playWrong() }
+                if SoundPrefs.tts {
+                    Narrator.shared.play(verses: [(grade.verseId, TTSPath.quiz(grade.verseId))], title: quiz.reference.label)
+                }
             } else {
                 state = .question(quiz, answers: answers, submitting: false, note: Self.generic)
             }
@@ -185,10 +199,14 @@ struct QuizView: View {
     @State private var typed = ""
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
     private let embedded: Bool
+    /** 빈칸/암송 전환 — 오늘의 문제일 때만. 특정 구절로 들어온 문제(다시 풀기·암송하기)는 입구가 모드를 정한다 */
+    private let showsModePicker: Bool
 
-    init(entry: QuizEntry? = nil) {
+    /// embedded: 바깥이 NavigationStack 을 줄 때 true(홈에서 띄운 퀴즈·오답 다시 풀기). 주지 않으면 entry 가 있을 때만 true.
+    init(entry: QuizEntry? = nil, embedded: Bool? = nil) {
         _model = StateObject(wrappedValue: QuizModel(entry: entry))
-        embedded = entry != nil
+        self.embedded = embedded ?? (entry != nil)
+        showsModePicker = entry == nil
     }
 
     var body: some View {
@@ -198,7 +216,7 @@ struct QuizView: View {
     private var page: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if !embedded {
+                    if showsModePicker {
                     Picker("모드", selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } })) {
                         Text("빈칸 퀴즈").tag("quiz")
                         Text("암송 모드").tag("recite")
@@ -402,6 +420,9 @@ struct QuizView: View {
                 ListenButton(verseId: grade.verseId, title: quiz.reference.label)
             }
             .bqCard()
+
+            // 말씀 선물·말씀 더 깊이(해설)·구절 나눔 — 안드로이드 ResultCards 와 같은 자리
+            GardenResultCards(verseId: grade.verseId)
 
             Button("다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
                 .buttonStyle(PrimaryButtonStyle())
