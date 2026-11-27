@@ -147,7 +147,7 @@ struct GardenView: View {
                 .background(Bq.amberBg, in: RoundedRectangle(cornerRadius: 12))
             }
             if s.loggedIn != true, let days = s.guestRetentionDays {
-                Text("손님 정원은 마지막으로 연 날부터 \(days)일 동안 이 기기에 보관돼요. 로그인하면 계정에 남아요.")
+                Text("지금 정원은 이 기기에만 저장돼요. \(days)일 동안 들르지 않으면 지워질 수 있어요. 로그인해 두면 기기를 바꿔도, 오래 쉬었다 와도 그대로 이어져요.")
                     .font(.footnote).foregroundStyle(Bq.muted)
             }
         }
