@@ -1,10 +1,27 @@
 import SafariServices
 import SwiftUI
 
+/// 설정 — 안드로이드 SettingsScreen.kt 와 같은 칸: 화면(밝기·글자·앱 사용법 다시 보기)·소리(전부 기본 꺼짐)·문제 제보·안내 문서.
+/// 계정 칸은 iOS 1판처럼 맨 위에 둔다(로그인 단추가 첫 화면에 보이게).
+/// 알림(푸시·오늘의 퀴즈·알림 종류) 칸은 M6(APNs) 에서 채운다 — 지금은 자리를 두지 않는다(아무 일도 하지 않는 스위치를 두지 않는다).
+/// 앱 안 구독·결제 칸은 두지 않는다(M7 StoreKit 전까지 판매 화면·웹 결제 링크 없음).
 struct SettingsView: View {
+    /// 「앱 사용법 다시 보기」·「퀴즈로 돌아가기」 — 홈 탭으로 보내는 일은 탭을 가진 쪽이 정한다
+    var openHome: () -> Void = {}
+
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
-    @State private var web: WebPage?
+    @AppStorage(AppTheme.key) private var theme = AppTheme.system
+    @AppStorage(SoundPrefs.bibleNarrationKey) private var bibleNarration = false
+    @AppStorage(SoundPrefs.ttsKey) private var tts = false
+    @AppStorage(SoundPrefs.bgmKey) private var bgmOn = false
+    @AppStorage(SoundPrefs.sfxKey) private var sfx = false
     @ObservedObject var auth: AuthModel = .shared
+    @ObservedObject private var bgm = Bgm.shared
+    @State private var path = NavigationPath()
+
+    init(openHome: @escaping () -> Void = {}) {
+        self.openHome = openHome
+    }
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
@@ -13,9 +30,41 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
-                Section("읽기") {
+                Section {
+                    Text("이 기기의 화면·소리를 정해요. 제보와 약관도 여기 있어요.")
+                        .font(.body).foregroundStyle(Bq.muted)
+                    OnboardingHint("settings")
+                }
+                .listRowBackground(Color.clear)
+
+                AccountSection(auth: auth)
+
+                // 알림(APNs)·내 이용권(App Store 구독) — PushSettings.swift·StoreSubscriptionView.swift
+                Section("알림 · 이용권") {
+                    NavigationLink {
+                        PushSettingsView().navigationTitle("알림")
+                    } label: { Label("알림", systemImage: "bell") }
+                    .accessibilityIdentifier("settings.push")
+                    NavigationLink {
+                        SubscriptionView().navigationTitle("내 이용권")
+                    } label: { Label("내 이용권", systemImage: "leaf.circle") }
+                    .accessibilityIdentifier("settings.subscription")
+                }
+
+                // 받은 선물권·초대권 코드 등록(사기만 하는 화면은 없다)
+                Section("선물권 · 초대권") {
+                    GardenRedeemFields()
+                }
+
+                Section {
+                    Picker("밝기 모드", selection: $theme) {
+                        ForEach(AppTheme.options, id: \.0) { v, label in Text(label).tag(v) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("밝기 모드")
+                    Text("시스템을 고르면 휴대폰의 밝기 설정을 따라가요.").font(.footnote).foregroundStyle(Bq.muted)
                     Picker("글자 크기", selection: $textScaleRaw) {
                         ForEach(TextScale.allCases) { Text($0.label).tag($0.rawValue) }
                     }
@@ -23,16 +72,54 @@ struct SettingsView: View {
                         .font(.system(size: (TextScale(rawValue: textScaleRaw) ?? .normal).bodySize))
                         .foregroundStyle(Bq.body)
                         .accessibilityLabel("글자 크기 미리보기")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("앱 사용법").font(.body.weight(.medium)).foregroundStyle(Bq.title)
+                        Text("처음 접속했을 때 보여 드린 사용법을 다시 볼 수 있어요. 누르면 홈에서 환영 안내부터 다시 보여 드리고, 메뉴마다 처음 들어갈 때의 안내 카드도 다시 한 번씩 떠요.")
+                            .font(.footnote).foregroundStyle(Bq.muted)
+                        Button("앱 사용법 다시 보기") {
+                            Onboarding.shared.resetAll()
+                            path = NavigationPath()
+                            openHome()
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("settings.resetOnboarding")
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("화면 · 이 기기")
+                } footer: {
+                    Text("이 앱에만 저장돼요. 다른 기기에서는 따로 정해요.")
                 }
 
-                AccountSection(auth: auth)
+                Section {
+                    Text("배경 음악은 낭독을 들을 때도 그대로 흐르고, 한 곡은 끝까지 들려준 뒤 다음 곡으로 넘어가요.")
+                        .font(.footnote).foregroundStyle(Bq.muted)
+                    soundToggle("성경 절 낭독", "성경 화면에서 절을 눌렀을 때 읽어 줘요", $bibleNarration, id: "settings.sound.bible")
+                    soundToggle("말씀 자동 낭독", "켜면 채점이 끝난 뒤 구절을 소리로 읽어줘요", $tts, id: "settings.sound.tts")
+                    soundToggle("찬송가 배경 음악", "피아노 연주가 잔잔하게 흘러요", $bgmOn, id: "settings.sound.bgm")
+                        .onChange(of: bgmOn) { on in bgm.sync(userAction: on) }
+                    if bgmOn, let note = bgm.note {
+                        Text(note).font(.footnote).foregroundStyle(Bq.muted)
+                    }
+                    if bgmOn, bgm.phase == .interrupted || bgm.phase == .error {
+                        Button("배경 음악 다시 재생") { bgm.sync(userAction: true) }.buttonStyle(SecondaryButtonStyle())
+                    }
+                    soundToggle("채점 효과음", "정답·오답에 딩동댕 소리가 나요", $sfx, id: "settings.sound.sfx")
+                        .onChange(of: sfx) { on in if on { Sfx.play(Sfx.correct()) } }
+                } header: {
+                    Text("소리 · 이 기기")
+                }
 
-                // 앱 호스트(play)의 문서만 연다 — 본 사이트는 판매 화면이 있어 앱에서 이어 주지 않는다(안드로이드와 같은 경계).
+                Section {
+                    SupportReportCard()
+                }
+
                 Section("안내") {
-                    link("앱 사용 정보", "/help")
-                    link("이용약관", "/terms")
-                    link("개인정보처리방침", "/privacy")
-                    link("오픈소스 라이선스", "/licenses")
+                    route("앱 사용 정보", .help)
+                    route("이용약관", .legal(document: "terms", anchor: nil))
+                    route("개인정보처리방침", .legal(document: "privacy", anchor: nil))
+                    route("환불 정책", .legal(document: "refund-policy", anchor: nil))
+                    route("오픈소스 라이선스", .legal(document: "licenses", anchor: nil))
                 }
 
                 Section("저작권") {
@@ -41,29 +128,72 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("버전", value: version)
+                    // 지금 깔린 판 — 문의 때 「어느 버전인가요」를 화면에서 바로 읽는다(안드로이드 appVersionLine)
+                    LabeledContent("앱 버전", value: version)
+                        .accessibilityIdentifier("app-version")
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Bq.page.ignoresSafeArea())
             .navigationTitle("설정")
-            .sheet(item: $web) { SafariView(url: $0.url).ignoresSafeArea() }
-            .task { await auth.refresh() }
+            .commonDestinations()
+            .task {
+                await auth.refresh()
+                bgm.sync()
+            }
             .refreshable { await auth.refresh() }
+        }
+        .environment(\.bqGo, BqGoAction(run: handle))
+        .bqAppearance()
+    }
+
+    /// 화면 안 링크 — 공통 화면은 쌓고, 설정·계정·로그인은 이 화면 맨 위(계정 칸)로, 첫 화면은 홈 탭으로
+    private func handle(_ p: String) {
+        if let r = CommonRoute(path: p) { path.append(r); return }
+        path = NavigationPath()
+        if p == "/" { openHome() }
+    }
+
+    private func route(_ title: String, _ r: CommonRoute) -> some View {
+        NavigationLink(value: r) {
+            Text(title).foregroundStyle(Bq.body)
         }
     }
 
-    private func link(_ title: String, _ path: String) -> some View {
-        Button {
-            web = WebPage(url: URL(string: ApiClient.shared.origin.absoluteString + path)!)
-        } label: {
-            HStack {
+    private func soundToggle(_ title: String, _ detail: String, _ on: Binding<Bool>, id: String) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(Bq.body)
-                Spacer()
-                Image(systemName: "arrow.up.right.square").foregroundStyle(Bq.muted)
+                Text(detail).font(.footnote).foregroundStyle(Bq.muted)
             }
         }
+        .tint(Bq.accent)
+        .accessibilityIdentifier(id)
     }
+}
+
+/// 밝기 모드 — 안드로이드 UiSettings(라이트·다크·시스템, 기본 시스템). 루트 뷰에 `.bqAppearance()` 를 붙이면 앱 전체에 걸린다.
+enum AppTheme {
+    static let key = "theme"
+    static let system = "system"
+    static let options: [(String, String)] = [("light", "라이트"), ("dark", "다크"), ("system", "시스템")]
+
+    static func scheme(_ raw: String) -> ColorScheme? {
+        switch raw {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
+        }
+    }
+}
+
+struct AppearanceModifier: ViewModifier {
+    @AppStorage(AppTheme.key) private var theme = AppTheme.system
+    func body(content: Content) -> some View { content.preferredColorScheme(AppTheme.scheme(theme)) }
+}
+
+extension View {
+    func bqAppearance() -> some View { modifier(AppearanceModifier()) }
 }
 
 struct WebPage: Identifiable {

@@ -70,7 +70,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
           mkdir -p build/shots
-          for tab in home quiz bible garden settings; do
+          for tab in home quiz bible garden group settings; do
             xcrun simctl terminate "$UDID" com.biblequiznote.app || true
             xcrun simctl launch "$UDID" com.biblequiznote.app -startTab "$tab" -quizMode quiz
             sleep 12
