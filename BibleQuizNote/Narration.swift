@@ -14,38 +14,82 @@ enum TTSPath {
 
 /// 구절 낭독기. /api/tts 는 공개 음원 주소로 넘겨 준다(302) — AVPlayer 가 그대로 따라간다.
 /// 여러 절을 차례로(성경 한 장) 읽을 수 있고, 잠금 화면·제어 센터에서 멈추고 다시 들을 수 있다.
+/// 성경 듣기 학습(FEATURE_LISTENING)의 한 절 반복·따라 말할 시간·취침 타이머도 여기서 한다(안드로이드 BibleViewModel.listen 과 같은 순서).
 @MainActor
 final class Narrator: ObservableObject {
     static let shared = Narrator()
 
+    /// 듣기 설정 — 반복은 1~10, 따라 말할 시간은 0~30초(웹 clamp 와 같다). 속도는 성경 0.9(lib/tts.ts BIBLE_SPEED_FACTOR)
+    struct Options: Equatable {
+        var repeats = 1
+        var gapSeconds = 0
+        var speed: Float = 1
+    }
+
     @Published private(set) var current: Int?
     @Published private(set) var playing = false
+    /// 따라 말할 시간(절 사이 쉼) 중인가
+    @Published private(set) var inGap = false
+    @Published private(set) var round = 0
+    @Published private(set) var repeats = 1
+    /// 마지막으로 소리가 난 절 — 「읽기가 어색해요」 는 이 절에만 보인다(웹 heard)
+    @Published private(set) var heard: Int?
+    /// 끝까지 다 읽은 묶음의 마지막 절(장 끝 안내용). 새로 읽기 시작하면 지운다
+    @Published private(set) var finishedAt: Int?
+    /// 실패한 절
+    @Published private(set) var failedVerse: Int?
     @Published var error: String?
+    /// 취침 타이머 — 이 시각이 지나면 멈춘다
+    @Published private(set) var sleepAt: Date?
+    @Published private(set) var sleepMinutes = 0
+    /// 취침 타이머로 멈춘 절(안내용)
+    @Published private(set) var sleptAt: Int?
 
     private var queue: [(id: Int, path: String)] = []
+    private var options = Options()
     private var title = ""
     private let player = AVPlayer()
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
+    private var gapTask: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
 
     private init() {
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.advance() }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            Task { @MainActor in
+                guard let self, item == nil || item === self.player.currentItem else { return }
+                self.itemEnded()
+            }
         }
-        failObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.fail() }
+        failObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            Task { @MainActor in
+                guard let self, item == nil || item === self.player.currentItem else { return }
+                self.fail()
+            }
         }
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in Task { @MainActor in self?.resume() }; return .success }
         center.pauseCommand.addTarget { [weak self] _ in Task { @MainActor in self?.pause() }; return .success }
-        center.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.advance() }; return .success }
+        center.nextTrackCommand.addTarget { [weak self] _ in Task { @MainActor in self?.skip() }; return .success }
     }
 
-    func play(verses: [(id: Int, path: String)], title: String) {
+    var busy: Bool { current != nil }
+
+    func play(verses: [(id: Int, path: String)], title: String, options: Options = Options()) {
         guard !verses.isEmpty else { return }
+        if sleepDue() { sleepDone(); return }
+        stopPlayback()
+        self.options = Options(repeats: min(max(options.repeats, 1), 10), gapSeconds: min(max(options.gapSeconds, 0), 30), speed: options.speed)
+        repeats = self.options.repeats
         queue = verses
         self.title = title
         error = nil
+        failedVerse = nil
+        finishedAt = nil
+        sleptAt = nil
+        round = 1
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         startHead()
@@ -60,39 +104,123 @@ final class Narrator: ObservableObject {
     }
 
     func resume() {
-        guard current != nil else { return }
-        player.play()
+        guard current != nil, !inGap else { return }
+        player.playImmediately(atRate: options.speed)
         playing = true
         updateNowPlaying()
     }
 
     func stop() {
+        stopPlayback()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func stopPlayback() {
+        gapTask?.cancel()
+        gapTask = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []
         current = nil
         playing = false
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        inGap = false
+        round = 0
     }
+
+    // MARK: 취침 타이머 — 벽시계 기준. 시각이 되면 멈추고 알린다
+
+    func setSleep(minutes: Int, now: Date = Date()) {
+        sleepTask?.cancel()
+        sleepMinutes = minutes
+        sleepAt = minutes > 0 ? now.addingTimeInterval(TimeInterval(minutes * 60)) : nil
+        guard let at = sleepAt else { return }
+        sleepTask = Task { [weak self] in
+            let wait = at.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if Task.isCancelled { return }
+            self?.sleepDone()
+        }
+    }
+
+    private func sleepDue() -> Bool { sleepAt.map { Date() >= $0 } ?? false }
+
+    private func sleepDone() {
+        guard let at = sleepAt, Date() >= at else { return }
+        let verse = current
+        stop()
+        sleepAt = nil
+        sleepMinutes = 0
+        sleptAt = verse
+    }
+
+    // MARK: 차례
 
     private func startHead() {
         guard let head = queue.first, let url = URL(string: ApiClient.shared.origin.absoluteString + head.path) else { stop(); return }
         current = head.id
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        player.play()
+        inGap = false
+        let item = AVPlayerItem(url: url)
+        item.audioTimePitchAlgorithm = .spectral
+        player.replaceCurrentItem(with: item)
+        player.playImmediately(atRate: options.speed)
         playing = true
+        heard = head.id
         updateNowPlaying()
+    }
+
+    /// 한 번 다 읽었다 — 반복이 남았으면 같은 절을, 아니면 다음 절. 따라 말할 시간이 있으면 쉬고 간다
+    private func itemEnded() {
+        guard !queue.isEmpty else { return }
+        if sleepDue() { sleepDone(); return }
+        let gap = options.gapSeconds
+        if gap > 0 {
+            inGap = true
+            playing = false
+            gapTask?.cancel()
+            gapTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(gap) * 1_000_000_000)
+                if Task.isCancelled { return }
+                self?.proceed()
+            }
+        } else {
+            proceed()
+        }
+    }
+
+    private func proceed() {
+        guard !queue.isEmpty else { return }
+        if sleepDue() { sleepDone(); return }
+        if round < options.repeats {
+            round += 1
+            startHead()
+            return
+        }
+        advance()
     }
 
     private func advance() {
         guard !queue.isEmpty else { return }
-        queue.removeFirst()
-        if queue.isEmpty { stop() } else { startHead() }
+        let done = queue.removeFirst()
+        round = 1
+        if queue.isEmpty {
+            stop()
+            finishedAt = done.id
+        } else {
+            startHead()
+        }
+    }
+
+    /// 잠금 화면 「다음」 — 반복을 건너뛰고 다음 절로
+    private func skip() {
+        gapTask?.cancel()
+        round = options.repeats
+        advance()
     }
 
     private func fail() {
-        error = "낭독을 불러오지 못했어요. 잠시 후 다시 들어 주세요."
+        failedVerse = current
+        error = "음성을 불러오지 못했어요. 연결을 확인하고 다시 들어 보세요."
         stop()
     }
 
@@ -100,7 +228,7 @@ final class Narrator: ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: "성경 퀴즈 노트",
-            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? Double(options.speed) : 0.0,
         ]
     }
 }

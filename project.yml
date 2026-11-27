@@ -16,6 +16,11 @@ targets:
     platform: iOS
     sources:
       - path: BibleQuizNote
+      # 위젯과 같은 날짜·구절 규칙 — 앱 쪽에도 넣어 단위 시험이 본다
+      - path: TodayVerseWidget/TodayVerseCore.swift
+    dependencies:
+      - target: TodayVerseWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.biblequiznote.app
@@ -46,6 +51,36 @@ targets:
           - audio
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        # 위젯이 그 장을 여는 주소(biblequiznote://open/bible/43/3) — 서명 없이 되는 사용자 지정 주소
+        CFBundleURLTypes:
+          - CFBundleURLName: com.biblequiznote.app.open
+            CFBundleURLSchemes:
+              - biblequiznote
+        BQApiOrigin: https://play.biblequiznote.com
+  # 홈 화면 「오늘의 말씀」 위젯. App Group 없이(서명 불필요) 공개 장 API 를 직접 읽는다
+  TodayVerseWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TodayVerseWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biblequiznote.app.TodayVerseWidget
+        PRODUCT_NAME: TodayVerseWidget
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: TodayVerseWidget/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+    info:
+      path: TodayVerseWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 오늘의 말씀
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ko
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
         BQApiOrigin: https://play.biblequiznote.com
   BibleQuizNoteTests:
     type: bundle.unit-test
