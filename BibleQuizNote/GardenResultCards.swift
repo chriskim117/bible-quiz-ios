@@ -1,0 +1,541 @@
+import SwiftUI
+
+// 퀴즈 결과 카드 셋(선물 → 해설 → 나눔) — 안드로이드 ResultCards.kt·ResultCardModels.kt(웹 ResultView 와 같은 순서).
+// 판매하지 않는 앱이라 구독 권유 단추는 두지 않는다(사실 문장만). 해설 열기는 서버가 한도·달란트를 따진다.
+
+// MARK: - 해설(말씀 더 깊이)
+
+struct DeeperTrial: Decodable, Equatable { var available: Bool? = nil; var used: Int? = nil; var total: Int? = nil; var note: String? = nil }
+struct DeeperCommentaryStatus: Decodable, Equatable {
+    var cached: Bool? = nil
+    var unlocked: Bool? = nil
+    var canOpenToday: Bool? = nil
+    var openedToday: Int? = nil
+    var remainingToday: Int? = nil
+    var trial: DeeperTrial? = nil
+    var cost: Int? = nil
+}
+struct DeeperStatus: Decodable, Equatable {
+    var balance: Int? = nil
+    var premium: Bool? = nil
+    var commentary: DeeperCommentaryStatus? = nil
+    var commentaryDailyVerses: Int? = nil
+}
+struct DeeperKeyword: Decodable, Equatable, Identifiable { let word: String; var meaning: String? = nil; var id: String { word } }
+struct DeeperCommentary: Decodable, Equatable {
+    var background: String? = nil
+    var keywords: [DeeperKeyword]? = nil
+    var meditation: String? = nil
+    var prayer: String? = nil
+    var valid: Bool { !(background ?? "").isEmpty && !(meditation ?? "").isEmpty && keywords != nil }
+}
+struct DeeperReply: Decodable { var content: DeeperCommentary? = nil; var balance: Int? = nil }
+struct DeeperError: Decodable { var error: String? = nil; var code: String? = nil; var retryable: Bool? = nil }
+struct DeeperReportReply: Decodable { var content: DeeperCommentary? = nil; var regenerated: Bool? = nil; var accepted: Bool? = nil }
+
+enum DeeperText {
+    static let unknownReport = "접수 여부를 확인하지 못했어요. 중복 제보를 막기 위해 문의 내역에서 먼저 확인해 주세요."
+
+    /** 무료 이용으로 열 수 없는 경우의 안내. nil 이면 단추를 보인다 */
+    static func lockedNotice(_ st: DeeperStatus) -> String? {
+        let c = st.commentary ?? DeeperCommentaryStatus()
+        let premium = st.premium == true
+        if !premium && c.cached != true {
+            return "이 구절은 아직 해설이 준비되지 않았어요. 해설이 있는 구절에서 무료로 맛볼 수 있어요(맛보기 횟수는 쓰지 않았어요)."
+        }
+        if !premium && c.unlocked != true && c.trial?.available != true && (st.balance ?? 0) < (c.cost ?? 30) {
+            return "해설 카드는 구독 회원부터 열려요."
+        }
+        return nil
+    }
+
+    /** 단추 문구 — 웹 DeeperCard 와 같은 우선순위 */
+    static func openLabel(_ st: DeeperStatus?, opening: Bool) -> String {
+        guard let st else { return "해설 카드 열기" }
+        let c = st.commentary ?? DeeperCommentaryStatus()
+        if opening { return "해설을 불러오고 있어요…" }
+        if c.unlocked == true { return "해설 카드 다시 열기" }
+        if c.trial?.available == true { return "해설 카드 무료 맛보기" }
+        if st.premium == true { return "해설 카드 열기 · 구독 무료" }
+        return "해설 카드 열기 · \(c.cost ?? 30) 달란트"
+    }
+}
+
+@MainActor
+final class DeeperModel: ObservableObject {
+    let verseId: Int
+    @Published var status: DeeperStatus?
+    @Published var statusFailed = false
+    @Published var content: DeeperCommentary?
+    @Published var opening = false
+    @Published var error: String?
+    @Published var retryable = false
+    @Published var report: String?
+    @Published var reporting = false
+
+    init(verseId: Int) { self.verseId = verseId }
+
+    func load() async {
+        statusFailed = false; content = nil; error = nil; retryable = false
+        let r = await GardenNet.get("/api/deeper/status?verseId=\(verseId)")
+        if let r, r.ok, let st = r.decode(DeeperStatus.self), st.commentary != nil, (st.balance ?? 0) >= 0 {
+            status = st
+            if st.commentary?.unlocked == true && (st.premium == true || st.commentary?.cached == true) { await open() }
+        } else {
+            status = nil
+            statusFailed = true
+        }
+    }
+
+    func open() async {
+        guard let st = status, !opening, !reporting, DeeperText.lockedNotice(st) == nil else { return }
+        if st.commentary?.unlocked != true && st.commentary?.canOpenToday == false { return }
+        opening = true; content = nil; error = nil; retryable = false
+        let r = await GardenNet.post("/api/deeper/commentary", ["verseId": verseId])
+        opening = false
+        guard let r else { error = "연결이 끊겨 해설을 불러오지 못했어요"; retryable = true; return }
+        if r.ok {
+            if let rep = r.decode(DeeperReply.self), let c = rep.content, c.valid {
+                content = c
+                status?.balance = rep.balance ?? status?.balance
+                status?.commentary?.unlocked = true
+            } else {
+                error = "해설 응답을 확인하지 못했어요. 다시 열어 주세요."; retryable = true
+            }
+        } else {
+            let e = r.decode(DeeperError.self)
+            error = e?.error ?? "해설을 불러오지 못했어요"; retryable = e?.retryable == true
+        }
+    }
+
+    func sendReport(_ reason: String) async {
+        guard !reporting, !opening, content != nil, report == nil else { return }
+        reporting = true; error = nil; retryable = false
+        var body: [String: Any] = ["verseId": verseId]
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["reason"] = String(trimmed.prefix(300)) }
+        let r = await GardenNet.post("/api/deeper/commentary/report", body)
+        reporting = false
+        let rep = (r?.ok == true) ? r?.decode(DeeperReportReply.self) : nil
+        if let rep, rep.accepted == true {
+            if rep.regenerated == true, let c = rep.content, c.valid {
+                content = c
+                report = "새 해설로 바꿨어요. 살펴봐 주셔서 감사해요 🌿"
+            } else {
+                report = "검토할 수 있도록 제보를 접수했어요. 기존 해설은 유지됩니다."
+            }
+        } else if r == nil || r?.ok == true || (r?.status ?? 0) >= 500 {
+            report = DeeperText.unknownReport
+        } else {
+            error = r?.error?.error ?? "신고를 접수하지 못했어요"
+        }
+    }
+}
+
+/// 해설 카드 — 퀴즈 결과와 여정 「해설 살펴보기」 단계가 같이 쓴다
+struct DeeperCardView: View {
+    @StateObject private var model: DeeperModel
+    @State private var reportOpen = false
+    @State private var reason = ""
+
+    init(verseId: Int) { _model = StateObject(wrappedValue: DeeperModel(verseId: verseId)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("🌱 말씀 더 깊이").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(model.status == nil ? "보유 달란트 확인 중" : model.status?.premium == true ? "구독 이용 중 🌿" : "보유 \(model.status?.balance ?? 0) 달란트")
+                    .font(.footnote).foregroundStyle(Bq.muted)
+            }
+            main
+            if let e = model.error {
+                Text(e).font(.body).foregroundColor(GardenStyle.warn)
+                if model.retryable { Button(model.opening ? "다시 여는 중…" : "다시 열기") { Task { await model.open() } }.buttonStyle(SecondaryButtonStyle()).disabled(model.opening) }
+            }
+        }
+        .bqCard()
+        .task { await model.load() }
+        .alert("어떤 점이 어색했나요? (선택)", isPresented: $reportOpen) {
+            TextField("예: 본문과 다른 이야기가 섞여 있어요", text: $reason)
+            Button("제보 보내기") { Task { await model.sendReport(reason) } }
+            Button("그만두기", role: .cancel) {}
+        } message: {
+            Text("사유를 적지 않아도 제보할 수 있어요. 적어 주신 내용은 해설 검토에 도움이 됩니다.")
+        }
+    }
+
+    @ViewBuilder private var main: some View {
+        if let st = model.status {
+            let c = st.commentary ?? DeeperCommentaryStatus()
+            let daily = st.commentaryDailyVerses ?? 5
+            if let content = model.content {
+                section("배경 이야기", content.background ?? "")
+                if let k = content.keywords, !k.isEmpty {
+                    Text("열쇠말").font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                    ForEach(k) { kw in Text("\(kw.word) — \(kw.meaning ?? "")").font(.callout).foregroundStyle(Bq.body) }
+                }
+                section("오늘의 묵상", content.meditation ?? "")
+                if let p = content.prayer, !p.isEmpty { Text("🙏 \(p)").font(Bq.display(16, relativeTo: .body)).foregroundStyle(Bq.body) }
+                Text("AI 가 본문·문맥과 공개 주석(매튜 헨리 등, 저작권 만료)을 바탕으로 쓴 해설이에요").font(.footnote).foregroundStyle(Bq.muted)
+                Button(model.report ?? (model.reporting ? "제보를 접수하고 있어요…" : "해설이 어색한가요? 제보하기")) { reason = ""; reportOpen = true }
+                    .font(.footnote).foregroundStyle(Bq.accentStrong)
+                    .disabled(model.reporting || model.report != nil)
+            } else {
+                Text("이 구절의 배경과 열쇠말, 오늘의 묵상을 만나보세요. 한 번 열면 언제든 다시 볼 수 있어요.").font(.body).foregroundStyle(Bq.body)
+                if let locked = DeeperText.lockedNotice(st) {
+                    Text(locked).font(.body).foregroundStyle(Bq.body)
+                } else {
+                    if st.premium == true && c.unlocked != true {
+                        Text("새 해설은 하루 \(daily)구절까지 열 수 있어요 · 오늘 \(c.remainingToday ?? 0)구절 남았어요. 이미 연 해설은 다시 보기가 자유예요.").font(.footnote).foregroundStyle(Bq.muted)
+                    }
+                    Button(DeeperText.openLabel(st, opening: model.opening)) { Task { await model.open() } }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(model.opening || !(c.unlocked == true || c.canOpenToday != false))
+                }
+                if c.unlocked != true && c.canOpenToday == false {
+                    Text("오늘 새 해설 \(daily)구절을 모두 열었어요. 이미 연 해설은 계속 볼 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+                }
+                if st.premium != true {
+                    if let t = c.trial, c.cached == true {
+                        Text("무료 맛보기 \(t.used ?? 0)/\(t.total ?? 3)구절 사용 · 저장된 해설만 열려요. 해설이 없는 구절은 생성하거나 횟수를 쓰지 않아요.").font(.footnote).foregroundStyle(Bq.muted)
+                        if let n = t.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Bq.muted) }
+                    }
+                    Text("구독 회원은 새 해설을 하루 \(daily)구절까지 열 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+                }
+            }
+            if model.report != nil {
+                Text("접수 내용은 설정의 문의 내역에서 확인할 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+            }
+        } else if model.statusFailed {
+            Text("해설 상태를 확인하지 못했어요. 다시 시도해 주세요.").font(.body)
+            Button("다시 확인하기") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
+        } else {
+            Text("해설 상태를 확인하고 있어요…").font(.body).foregroundStyle(Bq.muted)
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ text: String) -> some View {
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text(title).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+            Text(text).font(.body).foregroundStyle(Bq.body).lineSpacing(5)
+        }
+    }
+}
+
+// MARK: - 말씀 선물
+
+struct VerseGiftReply: Decodable, Equatable { let code: String; let url: String; var paidWith: String? = nil; var balance: Int? = nil }
+
+@MainActor
+final class VerseGiftModel: ObservableObject {
+    let verseId: Int
+    @Published var open = false
+    @Published var message = ""
+    @Published var busy = false
+    @Published var gift: VerseGiftReply?
+    @Published var error: String?
+
+    init(verseId: Int, open: Bool = false) { self.verseId = verseId; self.open = open }
+
+    func create() async {
+        guard !busy else { return }
+        busy = true; error = nil
+        var body: [String: Any] = ["verseId": verseId]
+        let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !m.isEmpty { body["message"] = String(m.prefix(100)) }
+        let r = await GardenNet.post("/api/gift", body)
+        busy = false
+        if let r, r.ok, let g = r.decode(VerseGiftReply.self) {
+            gift = g
+        } else if r?.error?.code == "INSUFFICIENT" {
+            error = "이번 주 무료 선물 1번을 보냈어요. 이후에는 달란트 100이 필요해요. 구독 회원은 말씀 선물이 무제한이에요."
+        } else if r == nil {
+            error = "연결에 실패했어요"
+        } else {
+            error = r?.error?.error ?? "선물을 만들지 못했어요"
+        }
+    }
+}
+
+struct VerseGiftCardView: View {
+    @StateObject private var model: VerseGiftModel
+    @State private var copied = false
+
+    init(verseId: Int, open: Bool = false) { _model = StateObject(wrappedValue: VerseGiftModel(verseId: verseId, open: open)) }
+
+    var body: some View {
+        if !model.open {
+            Button("🎁 이 말씀 선물하기 — 카톡으로 마음 전하기") { model.open = true }.buttonStyle(SecondaryButtonStyle())
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("🎁 말씀 선물").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                if let g = model.gift, let url = URL(string: g.url) {
+                    Text("선물이 준비됐어요! 링크를 보내면 받는 분이 바로 열어볼 수 있어요.").font(.body).foregroundStyle(Bq.body)
+                    Text(g.url).font(.footnote.monospaced()).foregroundStyle(Bq.muted).textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        Button(copied ? "복사됐어요! 카톡에 붙여넣어 주세요" : "링크 복사하기") {
+                            UIPasteboard.general.string = g.url
+                            copied = true
+                            Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        ShareLink(item: url, subject: Text("말씀 선물")) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
+                    }
+                    if g.paidWith == "talent" { Text("달란트로 보냈어요 (잔액 \(g.balance ?? 0))").font(.footnote).foregroundStyle(Bq.muted) }
+                } else {
+                    TextField("한 줄 마음 얹기 (선택) — 예: 오늘 이 말씀이 너를 지키길", text: $model.message)
+                        .padding(.horizontal, 12).frame(minHeight: 48)
+                        .background(Bq.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
+                    Button(model.busy ? "만드는 중…" : "선물 만들기") { Task { await model.create() } }
+                        .buttonStyle(PrimaryButtonStyle()).disabled(model.busy)
+                    Text("매주 1개 무료 · 이후 달란트 100 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
+                }
+                if let e = model.error { Text(e).font(.body).foregroundColor(GardenStyle.warn) }
+            }
+            .bqCard()
+        }
+    }
+}
+
+// MARK: - 나눔
+
+struct NoteReactions: Decodable, Equatable { var amen: Int? = nil; var grace: Int? = nil; var pray: Int? = nil }
+struct VerseNote: Decodable, Equatable, Identifiable {
+    let id: String
+    let nickname: String
+    let content: String
+    var mine: Bool? = nil
+    var createdAt: String? = nil
+    var reactions: NoteReactions? = nil
+    var myReaction: String? = nil
+}
+struct NotesPage: Decodable, Equatable {
+    var canWrite: Bool? = nil
+    var writeAccess: String? = nil
+    var page: Int? = nil
+    var pageCount: Int? = nil
+    var total: Int? = nil
+    var notes: [VerseNote] = []
+}
+struct NoteSaved: Decodable { var id: String? = nil; var content: String? = nil; var hidden: Bool? = nil }
+struct NoteReactReply: Decodable { var myReaction: String? = nil; var reactions: NoteReactions? = nil }
+
+@MainActor
+final class VerseNotesModel: ObservableObject {
+    let verseId: Int
+    @Published var open = false
+    @Published var loading = false
+    @Published var page: NotesPage?
+    @Published var draft = ""
+    @Published var saving = false
+    @Published var error: String?
+    @Published var notice: String?
+    @Published var unsaved: String?
+    private var pageNumber = 0
+
+    init(verseId: Int) { self.verseId = verseId }
+
+    func load(_ p: Int, notice: String? = nil) async {
+        guard !saving else { return }
+        open = true; loading = true; error = nil
+        pageNumber = max(p, 0)
+        let r = await GardenNet.get("/api/notes?verseId=\(verseId)&page=\(pageNumber)")
+        loading = false
+        self.notice = notice
+        if r?.status == 401 { page = nil; error = "로그인이 필요해요."; return }
+        if let r, r.ok, let v = r.decode(NotesPage.self), (v.pageCount ?? 0) > 0,
+           ["allowed", "login_required", "premium_required"].contains(v.writeAccess ?? "") {
+            page = v
+            pageNumber = v.page ?? 0
+            if v.writeAccess == "login_required" { draft = ""; unsaved = nil }
+            if draft.isEmpty { draft = v.notes.first { $0.mine == true }?.content ?? "" }
+        } else {
+            page = nil
+            if !draft.isEmpty { unsaved = draft }
+            error = "나눔을 불러오지 못했어요. 연결을 확인하고 다시 불러와 주세요."
+        }
+    }
+
+    func save() async {
+        let content = draft.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard (2...120).contains(content.count), page?.canWrite == true, !saving, !loading else { return }
+        saving = true; error = nil; notice = nil
+        let r = await GardenNet.post("/api/notes", ["verseId": verseId, "content": content])
+        saving = false
+        if let r, r.ok, let s = r.decode(NoteSaved.self), !(s.id ?? "").isEmpty, s.content == content, let hidden = s.hidden {
+            draft = content; unsaved = nil
+            await load(pageNumber, notice: hidden ? "저장했지만 숨김 처리된 나눔이라 공개되지 않아요." : "나눔을 저장했어요.")
+        } else if r?.error?.code == "PREMIUM_REQUIRED" {
+            page?.canWrite = false
+            page?.writeAccess = "premium_required"
+            unsaved = draft
+            error = "나눔 글쓰기는 구독 회원의 기능이에요. 입력한 내용은 아래에서 복사할 수 있어요. 앱을 닫기 전에 필요한 내용을 복사해 주세요."
+        } else {
+            error = r?.error?.error ?? "저장 결과를 확인하지 못했어요. 입력을 보관했으니 내역을 다시 불러와 확인해 주세요."
+        }
+    }
+
+    func delete() async {
+        guard page?.notes.contains(where: { $0.mine == true }) == true, !saving, !loading else { return }
+        saving = true; error = nil
+        let r = await GardenNet.delete("/api/notes", ["verseId": verseId])
+        saving = false
+        if let r, r.ok, r.decode(DecorOk.self)?.ok == true {
+            draft = ""; unsaved = nil
+            await load(pageNumber, notice: "나눔을 지웠어요.")
+        } else {
+            error = r?.error?.error ?? "삭제 결과를 확인하지 못했어요. 입력을 보관했으니 내역을 다시 확인해 주세요."
+        }
+    }
+
+    func react(_ note: VerseNote, kind: String) async {
+        guard ["amen", "grace", "pray"].contains(kind), !saving, !loading else { return }
+        if page?.writeAccess == "login_required" { error = "리액션을 남기려면 로그인이 필요해요"; return }
+        let next: Any
+        if note.myReaction == kind { next = NSNull() } else { next = kind }
+        saving = true; error = nil
+        let r = await GardenNet.post("/api/notes/react", ["noteId": note.id, "kind": next])
+        saving = false
+        if let r, r.ok, let rep = r.decode(NoteReactReply.self), let idx = page?.notes.firstIndex(where: { $0.id == note.id }) {
+            page?.notes[idx].myReaction = rep.myReaction
+            page?.notes[idx].reactions = rep.reactions
+        } else {
+            error = r?.error?.error ?? "반응을 확인하지 못했어요. 나눔을 다시 불러와 주세요."
+        }
+    }
+
+    func report(_ note: VerseNote) async {
+        guard note.mine != true, !saving, !loading else { return }
+        if page?.writeAccess == "login_required" { error = "신고하려면 로그인이 필요해요"; return }
+        saving = true; error = nil
+        let r = await GardenNet.post("/api/notes/report", ["noteId": note.id])
+        saving = false
+        if let r, r.ok, r.decode(DecorOk.self)?.ok == true {
+            await load(pageNumber, notice: "신고를 접수했어요.")
+        } else {
+            error = r?.error?.error ?? "신고 결과를 확인하지 못했어요. 나눔을 다시 불러와 주세요."
+        }
+    }
+}
+
+struct VerseNotesCardView: View {
+    @StateObject private var model: VerseNotesModel
+    @State private var confirmReport: VerseNote?
+
+    init(verseId: Int) { _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId)) }
+
+    var body: some View {
+        if !model.open {
+            Button("🙏 이 말씀의 나눔 — 함께 은혜 나누기") { Task { await model.load(0) } }.buttonStyle(SecondaryButtonStyle())
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("🙏 이 말씀의 나눔").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if let p = model.page { Text("\(p.total ?? 0)개").font(.footnote).foregroundStyle(Bq.muted) }
+                }
+                writeArea
+                if let e = model.error { Text(e).font(.body).foregroundColor(GardenStyle.warn) }
+                if let n = model.notice { Text(n).font(.footnote).foregroundStyle(Bq.muted) }
+                Button("나눔 다시 불러오기") { Task { await model.load(model.page?.page ?? 0) } }
+                    .font(.footnote).foregroundStyle(Bq.accentStrong).disabled(model.saving || model.loading)
+                if let u = model.unsaved {
+                    Text("보관한 나눔 입력 — 내용을 선택해 복사하세요").font(.footnote).foregroundStyle(Bq.muted)
+                    Text(u).font(.body).textSelection(.enabled).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Bq.line, lineWidth: 1))
+                }
+                if let p = model.page {
+                    GardenPager(page: p.page ?? 0, pages: p.pageCount ?? 1, label: "나눔") { n in Task { await model.load(n) } }
+                    if p.notes.isEmpty {
+                        Text("아직 나눔이 없어요. 첫 은혜를 나눠보세요 🌱").font(.body).foregroundStyle(Bq.body)
+                    }
+                    ForEach(p.notes) { n in noteRow(n) }
+                } else if model.loading {
+                    Text("나눔을 불러오고 있어요…").font(.body).foregroundStyle(Bq.muted)
+                }
+            }
+            .bqCard()
+            .confirmationDialog("이 나눔을 신고할까요? 신고가 쌓이면 자동으로 숨겨져요.", isPresented: Binding(get: { confirmReport != nil }, set: { if !$0 { confirmReport = nil } }), titleVisibility: .visible) {
+                Button("신고", role: .destructive) { if let n = confirmReport { Task { await model.report(n) } }; confirmReport = nil }
+                Button("취소", role: .cancel) { confirmReport = nil }
+            }
+        }
+    }
+
+    @ViewBuilder private var writeArea: some View {
+        switch model.page?.writeAccess ?? "" {
+        case "allowed":
+            let mine = model.page?.notes.contains { $0.mine == true } == true
+            TextField("이 말씀에서 받은 은혜를 한 줄로…", text: Binding(get: { model.draft }, set: { model.draft = String($0.prefix(120)); model.unsaved = nil; model.notice = nil }))
+                .disabled(model.saving || model.loading)
+                .padding(.horizontal, 12).frame(minHeight: 48)
+                .background(Bq.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
+            HStack {
+                Text("구절마다 한 줄씩, 닉네임으로 공개돼요 · \(model.draft.count)/120").font(.footnote).foregroundStyle(Bq.muted)
+                Spacer()
+                Button(mine ? "고치기" : "남기기") { Task { await model.save() } }
+                    .buttonStyle(PrimaryButtonStyle()).frame(width: 96)
+                    .disabled(model.saving || model.loading || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+            }
+        case "premium_required":
+            Text("나눔 글쓰기는 구독 회원의 기능이에요. 읽기와 로그인 후 반응 남기기는 무료예요.").font(.footnote).foregroundStyle(Bq.muted)
+        case "login_required":
+            Text("로그인하면 한 줄 나눔을 남길 수 있어요").font(.footnote).foregroundStyle(Bq.muted)
+        default:
+            EmptyView()
+        }
+    }
+
+    private func noteRow(_ n: VerseNote) -> some View {
+        let busy = model.saving || model.loading
+        let r = n.reactions ?? NoteReactions()
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(n.nickname + (n.mine == true ? " (나)" : "")).font(.footnote.weight(.bold)).foregroundStyle(Bq.title)
+                Spacer()
+                if n.mine == true {
+                    Button("지우기") { Task { await model.delete() } }.font(.footnote).disabled(busy)
+                } else {
+                    Button("신고") { confirmReport = n }.font(.footnote).foregroundStyle(Bq.bad).disabled(busy)
+                }
+            }
+            Text(n.content).font(.body).foregroundStyle(Bq.body)
+            HStack(spacing: 6) {
+                reaction(n, "amen", "🙏 아멘", r.amen ?? 0, busy)
+                reaction(n, "grace", "💚 은혜", r.grace ?? 0, busy)
+                reaction(n, "pray", "🕊️ 기도", r.pray ?? 0, busy)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func reaction(_ n: VerseNote, _ kind: String, _ label: String, _ count: Int, _ busy: Bool) -> some View {
+        let mine = n.myReaction == kind
+        return Button { Task { await model.react(n, kind: kind) } } label: {
+            Text(count > 0 ? "\(label) \(count)" : label).font(.footnote)
+                .foregroundColor(mine ? Bq.onAccent : Bq.accentStrong)
+                .padding(.horizontal, 10).frame(minHeight: 36)
+                .background(mine ? Bq.accent : Bq.softPanel, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityLabel("\(label.split(separator: " ").last.map(String.init) ?? label) \(count)명" + (mine ? ", 내가 누름" : ""))
+    }
+}
+
+/// 결과 화면의 부가 카드 셋 — 퀴즈 결과 아래에 리드가 붙인다(QuizView 는 이 묶음의 소유가 아니다)
+struct GardenResultCards: View {
+    let verseId: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VerseGiftCardView(verseId: verseId)
+            DeeperCardView(verseId: verseId)
+            VerseNotesCardView(verseId: verseId)
+        }
+        .id(verseId)
+    }
+}
