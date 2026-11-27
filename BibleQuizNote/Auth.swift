@@ -1,0 +1,253 @@
+import AuthenticationServices
+import CryptoKit
+import SwiftUI
+
+/// GET /api/auth/me 의 필요한 부분(안드로이드 Me·MeUser, 웹 app/account/account-shared.tsx MeResponse)
+struct MeResponse: Decodable, Equatable {
+    struct User: Decodable, Equatable {
+        var nickname: String?
+        var userCode: String?
+        var plan: String?
+        var providers: Providers?
+    }
+    struct Providers: Decodable, Equatable {
+        var kakao: Bool?
+        var google: Bool?
+        var apple: Bool?
+    }
+    var revoked: Bool?
+    var user: User?
+    var providers: Providers?
+    var deletion: [String]?
+    var blockNotice: [String: String]?
+}
+
+/// 로그인 결과 경로(/api/auth/app/redeem·/api/auth/app/apple 의 {path})를 사용자 문장으로.
+/// 쿼리 이름은 서버 lib/auth/service.ts 의 계약(login=ok·moved=N·restored=1, error=…)을 따른다.
+enum LoginOutcome {
+    static func message(for path: String) -> (ok: Bool, text: String) {
+        let comps = URLComponents(string: "https://x" + (path.hasPrefix("/") ? path : "/" + path))
+        let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        if let error = q["error"] { return (false, errorText(error)) }
+        if q["restored"] == "1" { return (true, "탈퇴 신청을 취소하고 계정을 되살렸어요.") }
+        if let moved = q["moved"], let n = Int(moved), n > 0 { return (true, "로그인했어요. 이 기기에서 푼 기록 \(n)건을 계정으로 옮겼어요.") }
+        return (true, "로그인했어요.")
+    }
+
+    static func errorText(_ code: String) -> String {
+        switch code {
+        case "blocked": return "이용이 제한된 계정이에요. 자세한 내용은 고객지원으로 문의해 주세요."
+        case "login_switch_limit": return "짧은 시간에 로그인을 너무 자주 바꿨어요. 잠시 뒤에 다시 시도해 주세요."
+        case "not_configured": return "이 로그인 수단은 아직 준비 중이에요."
+        case "link_required": return "이미 다른 계정으로 로그인되어 있어요. 로그아웃한 뒤 다시 시도해 주세요."
+        case "cancelled": return "로그인을 취소했어요."
+        default: return "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
+        }
+    }
+}
+
+/// PKCE — 안드로이드 NativeAuthFlow 와 같다: verifier 는 앱만 갖고, challenge(S256)만 브라우저로 나간다.
+enum PKCE {
+    static func verifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64URL
+    }
+    static func challenge(_ verifier: String) -> String {
+        Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+    }
+    static func nonce() -> String { verifier() }
+    static func sha256Hex(_ s: String) -> String {
+        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+extension Data {
+    var base64URL: String {
+        base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// 로그인 콜백 주소 com.biblequiznote.app://auth?code=… 에서 봉인 코드를 꺼낸다(서버 lib/auth/app-handoff.ts APP_RETURN_URL).
+enum AuthCallback {
+    static let scheme = "com.biblequiznote.app"
+    enum Result: Equatable { case code(String), error(String), unrelated }
+
+    static func parse(_ url: URL) -> Result {
+        guard url.scheme == scheme, url.host == "auth", url.path.isEmpty || url.path == "/" else { return .unrelated }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let e = items.first(where: { $0.name == "error" })?.value { return .error(e) }
+        guard let code = items.first(where: { $0.name == "code" })?.value,
+              code.count <= 2048, code.allSatisfy({ $0.isLetter && $0.isASCII || $0.isNumber || $0 == "-" || $0 == "_" }) else { return .error("oauth_failed") }
+        return .code(code)
+    }
+}
+
+@MainActor
+final class AuthModel: ObservableObject {
+    static let shared = AuthModel()
+
+    @Published private(set) var me: MeResponse?
+    @Published private(set) var busy: String?
+    @Published var message: String?
+    @Published var loaded = false
+
+    /// 로그인 수단이 열렸는가 — **Apple 이 켜져 있을 때만** 카카오·구글도 보인다(심사 지침 4.8: 다른 소셜 로그인을 두면 Apple 로그인도 함께).
+    var loginAvailable: Bool { me?.providers?.apple == true }
+    var user: MeResponse.User? { me?.user }
+
+    private let api: ApiClient
+    private var webSession: ASWebAuthenticationSession?
+    private var anchorProvider: AnchorProvider?
+    /// 시작한 로그인 화면 하나의 verifier — 앱이 죽으면 버린다(다시 누르면 새로 만든다).
+    private var pendingVerifier: String?
+    private var pendingAppleNonce: String?
+
+    /// 로그인 시작 주소의 출처 — 본 사이트. 앱 호스트로 시작해도 서버가 본 사이트로 돌려보낸다(lib/auth/app-handoff appLoginBounceUrl).
+    let loginOrigin = URL(string: "https://biblequiznote.com")!
+
+    init(api: ApiClient = .shared) { self.api = api }
+
+    func refresh() async {
+        if case .ok(_, let data) = await api.get("/api/auth/me"), let me = ApiClient.decode(MeResponse.self, data) {
+            self.me = me
+        }
+        loaded = true
+    }
+
+    // MARK: 카카오·구글 — 브라우저(ASWebAuthenticationSession)로 공급자 로그인 → 봉인 코드 → 앱 호스트에서 교환
+
+    func start(provider: String) {
+        guard busy == nil, ["kakao", "google"].contains(provider) else { return }
+        let verifier = PKCE.verifier()
+        pendingVerifier = verifier
+        var comps = URLComponents(url: loginOrigin.appendingPathComponent("api/auth/\(provider)"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "app_challenge", value: PKCE.challenge(verifier))]
+        busy = provider
+        message = nil
+        let session = ASWebAuthenticationSession(url: comps.url!, callbackURLScheme: AuthCallback.scheme) { [weak self] url, error in
+            Task { @MainActor in await self?.finishWeb(url: url, error: error) }
+        }
+        let anchor = AnchorProvider(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor())
+        anchorProvider = anchor
+        session.presentationContextProvider = anchor
+        // 공급자 로그인 화면이 Safari 의 기존 쿠키를 쓰지 않게 — 기기에 남은 다른 사람의 구글 로그인으로 들어가지 않는다.
+        session.prefersEphemeralWebBrowserSession = true
+        webSession = session
+        if !session.start() { busy = nil; message = LoginOutcome.errorText("oauth_failed") }
+    }
+
+    private func finishWeb(url: URL?, error: Error?) async {
+        defer { webSession = nil }
+        let verifier = pendingVerifier
+        pendingVerifier = nil
+        if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin {
+            busy = nil; message = LoginOutcome.errorText("cancelled"); return
+        }
+        guard let url, let verifier else { busy = nil; message = LoginOutcome.errorText("oauth_failed"); return }
+        switch AuthCallback.parse(url) {
+        case .code(let code):
+            await exchange("/api/auth/app/redeem", ["code": code, "verifier": verifier])
+        case .error(let e):
+            busy = nil; message = LoginOutcome.errorText(e)
+        case .unrelated:
+            busy = nil; message = LoginOutcome.errorText("oauth_failed")
+        }
+    }
+
+    // MARK: Apple — 앱이 받은 신원 토큰을 서버가 검증(lib/auth/apple.ts)
+
+    /// SignInWithAppleButton 의 요청 설정 — 이메일·이름을 청하지 않는다(서버도 읽지 않는다), nonce 는 해시만 Apple 로.
+    func prepareApple(_ request: ASAuthorizationAppleIDRequest) {
+        let nonce = PKCE.nonce()
+        pendingAppleNonce = nonce
+        request.requestedScopes = []
+        request.nonce = PKCE.sha256Hex(nonce)
+        message = nil
+    }
+
+    func finishApple(_ result: Result<ASAuthorization, Error>) async {
+        let nonce = pendingAppleNonce
+        pendingAppleNonce = nil
+        switch result {
+        case .failure(let error):
+            if let e = error as? ASAuthorizationError, e.code == .canceled { message = LoginOutcome.errorText("cancelled") }
+            else { message = LoginOutcome.errorText("oauth_failed") }
+        case .success(let auth):
+            guard let credential = auth.credential as? ASAuthorizationAppleIDCredential,
+                  let tokenData = credential.identityToken, let token = String(data: tokenData, encoding: .utf8), let nonce else {
+                message = LoginOutcome.errorText("oauth_failed"); return
+            }
+            busy = "apple"
+            await exchange("/api/auth/app/apple", ["identityToken": token, "nonce": nonce])
+        }
+    }
+
+    private func exchange(_ path: String, _ body: [String: Any]) async {
+        busy = busy ?? "login"
+        let r = await api.postJSON(path, body)
+        switch r {
+        case .ok(_, let data):
+            let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"
+            message = LoginOutcome.message(for: p).text
+        case .http(_, let err):
+            message = LoginOutcome.message(for: err?.path ?? "/login?error=oauth_failed").text
+        case .network(let m):
+            message = m
+        }
+        await refresh()
+        busy = nil
+    }
+
+    // MARK: 로그아웃·탈퇴 (안드로이드 AccountViewModel.logout·withdraw)
+
+    func logout() async {
+        guard busy == nil else { return }
+        busy = "logout"
+        let r = await api.postJSON("/api/auth/logout", [:])
+        message = Self.outcome(r, what: "로그아웃") ?? "로그아웃했어요."
+        await refresh()
+        busy = nil
+    }
+
+    /// 탈퇴 — 30일 유예. 그 사이 다시 로그인하면 되살아난다(서버 lib/auth/service.ts restored).
+    func withdraw(reasons: [String], detail: String) async -> Bool {
+        guard busy == nil else { return false }
+        busy = "delete"
+        var body: [String: Any] = ["reasons": reasons]
+        body["detail"] = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSNull() : String(detail.prefix(500))
+        let r = await api.postJSON("/api/auth/delete", body)
+        let failure = Self.outcome(r, what: "탈퇴")
+        message = failure ?? "탈퇴를 신청했어요. 30일 안에 다시 로그인하면 계정을 되살릴 수 있어요."
+        await refresh()
+        busy = nil
+        return failure == nil
+    }
+
+    /// lib/auth/account-actions.ts interpretAccountAction 과 같은 문장. 성공이면 nil.
+    nonisolated static func outcome(_ r: ApiResult, what: String) -> String? {
+        switch r {
+        case .ok: return nil
+        case .http(let status, _) where status == 401 || status == 403: return "로그인이 풀렸어요. 다시 로그인한 뒤 시도해 주세요."
+        case .http(let status, _) where status == 429: return "요청이 잦아요. 잠시 뒤에 다시 시도해 주세요."
+        case .http(let status, _) where (400..<500).contains(status):
+            return "\(what)하지 못했어요. 계정은 그대로예요. 지금은 처리할 수 없는 요청이에요. 계속 같은 화면이 보이면 고객지원으로 알려 주세요."
+        default:
+            return "\(what == "탈퇴" ? "탈퇴 요청을" : "로그아웃을") 마치지 못했어요. 요청 결과를 확인하지 못했어요. 처리됐을 수도 있으니 계정 상태를 확인해 주세요."
+        }
+    }
+
+    nonisolated static let withdrawReasons: [(String, String)] = [
+        ("not_using", "자주 쓰지 않게 됐어요"), ("content", "문제·본문이 기대와 달랐어요"), ("hard_to_use", "쓰기 불편했어요"),
+        ("price", "가격·결제가 부담됐어요"), ("bugs", "오류가 자주 났어요"), ("privacy", "개인정보·계정이 걱정됐어요"),
+        ("other_app", "다른 앱을 쓰게 됐어요"), ("other", "기타"),
+    ]
+    nonisolated static let oneDeviceNotice = "한 계정은 한 기기에서만 쓸 수 있어요. 다른 기기에서 로그인하면 이전 기기는 자동으로 로그아웃돼요."
+}
+
+/// 로그인 브라우저를 띄울 창 — 시작할 때(주 스레드) 정해 둔다.
+final class AnchorProvider: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private let window: ASPresentationAnchor
+    init(_ window: ASPresentationAnchor) { self.window = window }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
+}

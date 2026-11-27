@@ -41,6 +41,8 @@ struct Quiz: Decodable, Equatable {
     var blanks: [Blank]? = nil
     var choices: [[String]]? = nil
     var todayCount: Int? = nil
+    /** 암송의 힌트 한도(어절 수의 절반) */
+    var hintLimit: Int? = nil
 }
 
 struct GradedBlank: Decodable, Equatable {
@@ -106,6 +108,8 @@ struct Verse: Decodable, Identifiable, Equatable {
     var label: String? = nil
     let text: String
     var heading: String? = nil
+    /** 낭독 음원이 있는 절인가(app/api/bible) */
+    var narratable: Bool? = nil
 }
 
 struct Chapter: Decodable, Equatable {

@@ -46,6 +46,49 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 30), "다음 문제가 뜨지 않았다")
     }
 
+    func testReciteHintAndSubmit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "quiz"]
+        app.launch()
+        let recite = app.segmentedControls.buttons["암송 모드"]
+        XCTAssertTrue(recite.waitForExistence(timeout: 30))
+        recite.tap()
+
+        let hint = app.buttons["recite.hintButton"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 30), "암송 문제가 뜨지 않았다")
+        hint.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "힌트:")).firstMatch.waitForExistence(timeout: 20), "힌트 어절이 보이지 않는다")
+
+        let input = app.textViews["recite.input"]
+        input.tap()
+        input.typeText("태초에 하나님이")
+        shot("recite-typed")
+        app.buttons["quiz.submit"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quiz.result"].waitForExistence(timeout: 30), "암송 채점 결과가 뜨지 않았다")
+        XCTAssertTrue(app.staticTexts["내가 쓴 말씀"].exists)
+        shot("recite-result")
+    }
+
+    func testStatsShowsSummaryAndWrongNotes() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "stats"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["오답 노트"].waitForExistence(timeout: 30), "기록 화면이 뜨지 않았다")
+        XCTAssertTrue(app.staticTexts["푼 문제"].exists)
+        shot("stats")
+    }
+
+    func testSettingsAccountSection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "settings"]
+        app.launch()
+        // 운영 서버가 Apple 로그인을 켜기 전에는 「손님으로 이용 중」, 켠 뒤에는 Apple 로그인 단추 — 둘 중 하나는 있어야 한다
+        let guest = app.staticTexts["손님으로 이용 중"]
+        let apple = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple")).firstMatch
+        XCTAssertTrue(guest.waitForExistence(timeout: 20) || apple.exists, "계정 칸이 보이지 않는다")
+        shot("settings-account")
+    }
+
     func testBibleOpenGenesisOneAndNext() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "bible"]
@@ -70,5 +113,11 @@ final class FlowUITests: XCTestCase {
         next.tap()
         XCTAssertTrue(app.navigationBars["창세기 2장"].waitForExistence(timeout: 30), "다음 장으로 넘어가지 않았다")
         shot("bible-gen-2")
+        // 이 장 듣기 — 낭독이 시작되면 단추가 「낭독 멈추기」로 바뀐다(실제 음원 주소로 재생)
+        let listen = app.buttons["bible.listen"]
+        XCTAssertTrue(listen.waitForExistence(timeout: 10))
+        listen.tap()
+        XCTAssertTrue(app.buttons["낭독 멈추기"].waitForExistence(timeout: 15), "낭독이 시작되지 않았다")
+        app.buttons["낭독 멈추기"].tap()
     }
 }

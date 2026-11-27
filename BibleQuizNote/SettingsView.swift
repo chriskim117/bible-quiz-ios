@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @State private var web: WebPage?
+    @ObservedObject var auth: AuthModel = .shared
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
@@ -24,13 +25,7 @@ struct SettingsView: View {
                         .accessibilityLabel("글자 크기 미리보기")
                 }
 
-                Section("계정") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("손님으로 이용 중").foregroundStyle(Bq.body)
-                        Text("기록은 이 기기에 묶여 있어요. 로그인은 다음 판에서 열려요.")
-                            .font(.footnote).foregroundStyle(Bq.muted)
-                    }
-                }
+                AccountSection(auth: auth)
 
                 // 앱 호스트(play)의 문서만 연다 — 본 사이트는 판매 화면이 있어 앱에서 이어 주지 않는다(안드로이드와 같은 경계).
                 Section("안내") {
@@ -53,6 +48,8 @@ struct SettingsView: View {
             .background(Bq.page.ignoresSafeArea())
             .navigationTitle("설정")
             .sheet(item: $web) { SafariView(url: $0.url).ignoresSafeArea() }
+            .task { await auth.refresh() }
+            .refreshable { await auth.refresh() }
         }
     }
 

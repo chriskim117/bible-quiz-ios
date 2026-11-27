@@ -134,6 +134,7 @@ final class ChapterModel: ObservableObject {
 
 struct ChapterView: View {
     @StateObject private var model: ChapterModel
+    @ObservedObject private var narrator = Narrator.shared
     @Environment(\.textScale) private var scale
 
     init(start: ChapterRef) { _model = StateObject(wrappedValue: ChapterModel(ref: start)) }
@@ -162,7 +163,11 @@ struct ChapterView: View {
                                     .lineSpacing(5)
                                     .textSelection(.enabled)
                             }
+                            .padding(.vertical, 2)
+                            .background(narrator.current == v.id ? Bq.softPanel : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                             .accessibilityElement(children: .combine)
+                            .accessibilityAction(named: "여기부터 듣기") { listen(from: v.id, c) }
+                            .onLongPressGesture { listen(from: v.id, c) }
                         }
                         HStack(spacing: 12) {
                             Button("이전 장") { if let p = c.prev { Task { await model.go(p); proxy.scrollTo("top") } } }
@@ -187,6 +192,29 @@ struct ChapterView: View {
         .background(Bq.page.ignoresSafeArea())
         .navigationTitle(model.chapter.map { "\($0.book.nameKr) \($0.chapter)장" } ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let c = model.chapter, c.verses.contains(where: { $0.narratable != false }) {
+                ToolbarItem(placement: .primaryAction) {
+                    let mine = c.verses.contains { $0.id == narrator.current }
+                    Button {
+                        if mine { narrator.toggle() } else { listen(from: c.verses.first?.id, c) }
+                    } label: {
+                        Image(systemName: mine && narrator.playing ? "pause.circle.fill" : "play.circle.fill")
+                    }
+                    .accessibilityLabel(mine && narrator.playing ? "낭독 멈추기" : "이 장 듣기")
+                    .accessibilityIdentifier("bible.listen")
+                }
+            }
+        }
+        .onChange(of: model.ref) { _ in narrator.stop() }
+        .onDisappear { if model.chapter?.verses.contains(where: { $0.id == narrator.current }) == true { narrator.stop() } }
         .task { if model.chapter == nil { await model.load() } }
+    }
+
+    /// 이 장을 [id] 절부터 끝까지 차례로 읽는다. 낭독 음원이 없는 절은 건너뛴다. 길게 누르면 그 절부터.
+    private func listen(from id: Int?, _ c: Chapter) {
+        guard let id, let start = c.verses.firstIndex(where: { $0.id == id }) else { return }
+        let list = c.verses[start...].filter { $0.narratable != false }.map { ($0.id, TTSPath.bible($0.id)) }
+        narrator.play(verses: list, title: "\(c.book.nameKr) \(c.chapter)장")
     }
 }

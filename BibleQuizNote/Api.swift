@@ -11,6 +11,8 @@ enum ApiResult {
 struct ApiError: Decodable, Equatable {
     var error: String?
     var code: String?
+    /** 로그인 교환 실패의 돌아갈 경로(/login?error=…) */
+    var path: String?
 }
 
 /// 네트워크 실패를 사용자 문장으로. 답이 늦은 것과 연결이 없는 것은 다른 일이다(안드로이드 NetworkMessages).

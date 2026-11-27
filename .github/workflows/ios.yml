@@ -70,9 +70,9 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" "$APP"
           mkdir -p build/shots
-          for tab in home quiz bible settings; do
+          for tab in home quiz bible stats settings; do
             xcrun simctl terminate "$UDID" com.biblequiznote.app || true
-            xcrun simctl launch "$UDID" com.biblequiznote.app -startTab "$tab"
+            xcrun simctl launch "$UDID" com.biblequiznote.app -startTab "$tab" -quizMode quiz
             sleep 12
             xcrun simctl io "$UDID" screenshot "build/shots/$tab.png"
           done

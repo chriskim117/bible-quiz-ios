@@ -10,7 +10,7 @@ struct BibleQuizNoteApp: App {
 }
 
 enum AppTab: String, Hashable {
-    case home, quiz, bible, settings
+    case home, quiz, bible, stats, settings
 }
 
 struct RootView: View {
@@ -32,6 +32,9 @@ struct RootView: View {
             BibleBooksView()
                 .tabItem { Label("성경", systemImage: "book") }
                 .tag(AppTab.bible)
+            StatsView()
+                .tabItem { Label("기록", systemImage: "chart.bar") }
+                .tag(AppTab.stats)
             SettingsView()
                 .tabItem { Label("설정", systemImage: "gearshape") }
                 .tag(AppTab.settings)
