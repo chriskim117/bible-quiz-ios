@@ -186,9 +186,10 @@ struct QuizView: View {
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
     private let embedded: Bool
 
-    init(entry: QuizEntry? = nil) {
+    /// embedded: 바깥이 NavigationStack 을 줄 때 true(홈에서 띄운 퀴즈·오답 다시 풀기). 주지 않으면 entry 가 있을 때만 true.
+    init(entry: QuizEntry? = nil, embedded: Bool? = nil) {
         _model = StateObject(wrappedValue: QuizModel(entry: entry))
-        embedded = entry != nil
+        self.embedded = embedded ?? (entry != nil)
     }
 
     var body: some View {
