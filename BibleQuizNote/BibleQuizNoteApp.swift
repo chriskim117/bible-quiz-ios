@@ -6,6 +6,11 @@ struct BibleQuizNoteApp: App {
     /// 푸시 토큰·알림 누름·App Store 거래 감시(AppDelegate.swift)
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    init() {
+        // 첫 요청 전에 세션 쿠키를 Keychain 에서 되살린다(SessionCookieVault, SEC-20261128 ④). ApiClient.shared 가 시작을 맡는다.
+        _ = ApiClient.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -37,6 +37,7 @@ struct AccountSection: View {
                     .frame(height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(auth.busy != nil)
+                    .task { await auth.fetchAppleNonce() } // 서버 nonce 를 미리 받는다(onRequest 는 동기)
                     providerButton("카카오로 계속하기", provider: "kakao", bg: Bq.rgb(0xFEE500), fg: Bq.rgb(0x191919))
                     providerButton("구글로 계속하기", provider: "google", bg: Bq.card, fg: Bq.body, border: true)
                     Text("계속하면 이용약관과 개인정보처리방침에 동의하는 것으로 봐요. 이름·이메일은 받지 않아요.")
