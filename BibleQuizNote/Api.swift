@@ -30,19 +30,26 @@ enum NetworkMessages {
 /// - Origin 을 앱 호스트로 — 같은 출처 검사(lib/same-origin.ts)를 거는 POST 가 있다
 /// - JSON 본문은 application/json
 /// - 게스트 세션 쿠키(bq_session)는 문서 요청에서만 구워진다(proxy.ts) → 없으면 /offline 문서를 먼저 받는다
-/// - 쿠키는 HTTPCookieStorage.shared 에 남아 앱을 다시 열어도 같은 손님이다
+/// - 쿠키는 HTTPCookieStorage.shared 에 세션 쿠키로만 두고 만료·값은 Keychain 에 둔다(SessionCookieVault) — 앱을 다시 열어도 같은 손님이다
 final class ApiClient {
     static let sessionCookie = "bq_session"
 
     let origin: URL
     private let session: URLSession
     private let userAgent: String
+    /// 앱 표지 머리말 값 — 서버 lib/acquisition.ts platformOf 가 이것만 믿는다(UA 로 앱을 가리지 않는다, 2026-11-30)
+    private let clientTag: String
+    static let clientHeader = "x-bq-client"
+    static func clientTag(version: String) -> String { "ios/\(version)" }
     private let warmPath: String?
     private let warmLock = NSLock()
 
     static let shared: ApiClient = {
         let raw = Bundle.main.object(forInfoDictionaryKey: "BQApiOrigin") as? String ?? "https://play.biblequiznote.com"
-        return ApiClient(origin: URL(string: raw)!)
+        let origin = URL(string: raw)!
+        // 세션 쿠키는 Keychain 에서 되살리고 쿠키 파일에는 남기지 않는다(SessionCookieVault, SEC-20261128 ④)
+        SessionCookieVault.shared.start(origin: origin)
+        return ApiClient(origin: origin)
     }()
 
     init(origin: URL, session: URLSession? = nil, warmPath: String? = "/offline") {
@@ -56,6 +63,7 @@ final class ApiClient {
         self.session = session ?? URLSession(configuration: config)
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         self.userAgent = "BibleQuizNote-iOS/\(version)"
+        self.clientTag = ApiClient.clientTag(version: version)
         self.warmPath = warmPath
     }
 
@@ -69,6 +77,7 @@ final class ApiClient {
         var req = URLRequest(url: origin.appendingPathComponent(String(path.dropFirst())))
         req.setValue("text/html", forHTTPHeaderField: "Accept")
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(clientTag, forHTTPHeaderField: ApiClient.clientHeader)
         _ = try? await session.data(for: req)
     }
 
@@ -91,6 +100,7 @@ final class ApiClient {
         req.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(clientTag, forHTTPHeaderField: ApiClient.clientHeader)
         return req
     }
 
