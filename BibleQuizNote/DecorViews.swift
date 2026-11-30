@@ -397,7 +397,7 @@ struct DecorSharePanel: View {
                     .disabled(!confirmed || model.busy || model.shares.count >= 10)
                 if let token = model.selected, let url = URL(string: ApiClient.shared.origin.absoluteString + "/decor-share/\(token)") {
                     HStack(spacing: 8) {
-                        ShareLink(item: url, subject: Text("내가 꾸민 정원"), message: Text("내가 꾸민 정원 구경하러 와요!")) {
+                        BqShareButton(request: .decor(url: url, token: token, origin: ApiClient.shared.origin.absoluteString)) {
                             Text("보내기").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(PrimaryButtonStyle())

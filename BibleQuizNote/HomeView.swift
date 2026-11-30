@@ -55,6 +55,13 @@ struct HomeEntryPlan: Equatable {
     }
 }
 
+/// 홈 칸의 순서 — 안드로이드 1.1.23 HomeTopSection(계정 줄·쇼츠 카드) → 퀴즈 → HomeEntrySection(이어서 하기·여정·절기·말씀 더 깊이).
+/// 오늘의 말씀(위젯과 같은 구절)은 안드로이드 홈에 없는 iOS 칸이라 그 뒤에 둔다.
+enum HomeSection: CaseIterable, Hashable {
+    case account, shorts, quiz, due, journey, seasons, deeper, today
+    static let order: [HomeSection] = [.account, .shorts, .quiz, .due, .journey, .seasons, .deeper, .today]
+}
+
 @MainActor
 final class HomeModel: ObservableObject {
     @Published var seasons: [SeasonSlot] = []
@@ -79,7 +86,9 @@ final class HomeModel: ObservableObject {
     }
 }
 
-/// 첫 화면 — 안드로이드 HomeScreen 의 배열: 머리줄 → 계정 줄 → 진입 줄(이어서 하기 → 여정) → 절기 → 오늘의 말씀 → 말씀 더 깊이 → 퀴즈·성경 → 사업자 정보.
+/// 첫 화면 — 안드로이드 1.1.23 HomeScreen 의 배열(HomeTopSection → 퀴즈 → HomeEntrySection):
+/// 머리줄 → 계정 줄 → 말씀 쇼츠 카드 → 퀴즈 → 이어서 하기(물 줄 말씀) → 오늘의 말씀 여정 → 절기 → 말씀 더 깊이
+/// → (iOS 덧붙임) 오늘의 말씀 · 성경 읽기 · 앱 사용 정보 → 사업자 정보. 순서는 HomeSection.order 가 정하고 ShortsTests 가 잠근다.
 /// 다른 작업자 화면으로 가는 단추는 클로저로만 받는다 — 넘기지 않으면(nil) 그 줄을 그리지 않는다.
 struct HomeView: View {
     var openQuiz: () -> Void
@@ -96,6 +105,8 @@ struct HomeView: View {
     var openSolved: (() -> Void)? = nil
     /// 「오류 제보」(설정의 문제 제보하기)
     var openReport: (() -> Void)? = nil
+    /// 말씀 쇼츠(전체 화면)
+    var openShorts: (() -> Void)? = nil
 
     @StateObject private var model = HomeModel()
     @ObservedObject private var auth = AuthModel.shared
@@ -127,21 +138,7 @@ struct HomeView: View {
                     }
                     .padding(.top, 12)
 
-                    entries
-
-                    if let t = model.today { todayCard(t) }
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("빈칸 퀴즈").font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-                        Text("구절의 핵심 단어를 골라 채우며 말씀을 외워요. 하루 몇 문제면 충분해요.")
-                            .font(.callout).foregroundStyle(Bq.body)
-                        Button("오늘의 문제 풀기", action: openQuiz)
-                            .buttonStyle(PrimaryButtonStyle())
-                            .accessibilityIdentifier("home.startQuiz")
-                    }
-                    .bqCard()
-
-                    if auth.loaded { deeperCard }
+                    ForEach(HomeSection.order, id: \.self) { section($0) }
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("성경 읽기").font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
@@ -189,7 +186,33 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var entries: some View {
+    private func section(_ s: HomeSection) -> some View {
+        switch s {
+        case .account: accountRow
+        case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open) }
+        case .quiz: quizCard
+        case .due: dueRow
+        case .journey: journeyRow
+        case .seasons: seasonsCard
+        case .deeper: if auth.loaded { deeperCard }
+        case .today: if let t = model.today { todayCard(t) }
+        }
+    }
+
+    private var quizCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("빈칸 퀴즈").font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
+            Text("구절의 핵심 단어를 골라 채우며 말씀을 외워요. 하루 몇 문제면 충분해요.")
+                .font(.callout).foregroundStyle(Bq.body)
+            Button("오늘의 문제 풀기", action: openQuiz)
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("home.startQuiz")
+        }
+        .bqCard()
+    }
+
+    @ViewBuilder
+    private var accountRow: some View {
         let p = plan
         if auth.loaded, p.showAccount, let open = openAccount {
             VStack(alignment: .leading, spacing: 6) {
@@ -213,13 +236,21 @@ struct HomeView: View {
                 }
             }
         }
-        if p.showDue, let open = openDue {
+    }
+
+    @ViewBuilder
+    private var dueRow: some View {
+        if plan.showDue, let open = openDue {
             entryRow(action: open) {
                 Text("💧 이어서 하기 · ").foregroundColor(Bq.muted) + Text("물 줄 말씀 \(model.due)개").bold() + Text("가 기다려요").foregroundColor(Bq.muted)
             }
             .accessibilityIdentifier("home.due")
         }
-        if p.showJourney, let open = openJourney {
+    }
+
+    @ViewBuilder
+    private var journeyRow: some View {
+        if plan.showJourney, let open = openJourney {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("오늘의 말씀 여정").font(.body.weight(.bold)).foregroundStyle(Bq.title)
@@ -233,6 +264,10 @@ struct HomeView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("home.journey")
         }
+    }
+
+    @ViewBuilder
+    private var seasonsCard: some View {
         if !model.seasons.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(model.seasons.enumerated()), id: \.element.id) { i, s in

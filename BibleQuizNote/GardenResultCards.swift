@@ -280,7 +280,7 @@ struct VerseGiftCardView: View {
                             Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
                         }
                         .buttonStyle(PrimaryButtonStyle())
-                        ShareLink(item: url, subject: Text("말씀 선물")) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
+                        BqShareButton(request: .verseGift(url: url, origin: ApiClient.shared.origin.absoluteString)) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
                     }
                     if g.paidWith == "talent" { Text("달란트로 보냈어요 (잔액 \(g.balance ?? 0))").font(.footnote).foregroundStyle(Bq.muted) }
                 } else {
@@ -406,6 +406,17 @@ final class VerseNotesModel: ObservableObject {
         }
     }
 
+    /// 사용자 차단 — 이 사람의 나눔이 내 화면에서 사라진다(서버가 거른다). 상대에게 알리지 않는다
+    func block(_ note: VerseNote, client: UserBlockClient = .live) async {
+        guard UserBlockRules.canBlock(note: note), !saving, !loading else { return }
+        if page?.writeAccess == "login_required" { error = UserBlockText.loginRequired; return }
+        saving = true; error = nil
+        let r = await client.block(.note(note.id))
+        saving = false
+        let out = UserBlockRules.noteOutcome(r)
+        if r == .blocked { await load(pageNumber, notice: out.notice) } else { error = out.error }
+    }
+
     func report(_ note: VerseNote) async {
         guard note.mine != true, !saving, !loading else { return }
         if page?.writeAccess == "login_required" { error = "신고하려면 로그인이 필요해요"; return }
@@ -423,11 +434,20 @@ final class VerseNotesModel: ObservableObject {
 struct VerseNotesCardView: View {
     @StateObject private var model: VerseNotesModel
     @State private var confirmReport: VerseNote?
+    @State private var confirmBlock: VerseNote?
 
-    init(verseId: Int) { _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId)) }
+    /// 말씀 쇼츠의 나눔 시트처럼 열자마자 목록을 보일 때 true — 「나눔 열기」 단추를 건너뛴다
+    private let autoload: Bool
+
+    init(verseId: Int, autoload: Bool = false) {
+        _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId))
+        self.autoload = autoload
+    }
 
     var body: some View {
-        if !model.open {
+        if !model.open && autoload {
+            ProgressView("나눔을 불러오고 있어요…").frame(maxWidth: .infinity, minHeight: 80).task { await model.load(0) }
+        } else if !model.open {
             Button("🙏 이 말씀의 나눔 — 함께 은혜 나누기") { Task { await model.load(0) } }.buttonStyle(SecondaryButtonStyle())
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -457,6 +477,10 @@ struct VerseNotesCardView: View {
                 }
             }
             .bqCard()
+            .confirmationDialog(UserBlockText.confirmNote, isPresented: Binding(get: { confirmBlock != nil }, set: { if !$0 { confirmBlock = nil } }), titleVisibility: .visible) {
+                Button(UserBlockText.confirmLabel, role: .destructive) { if let n = confirmBlock { Task { await model.block(n) } }; confirmBlock = nil }
+                Button("취소", role: .cancel) { confirmBlock = nil }
+            }
             .confirmationDialog("이 나눔을 신고할까요? 신고가 쌓이면 자동으로 숨겨져요.", isPresented: Binding(get: { confirmReport != nil }, set: { if !$0 { confirmReport = nil } }), titleVisibility: .visible) {
                 Button("신고", role: .destructive) { if let n = confirmReport { Task { await model.report(n) } }; confirmReport = nil }
                 Button("취소", role: .cancel) { confirmReport = nil }
@@ -500,6 +524,11 @@ struct VerseNotesCardView: View {
                     Button("지우기") { Task { await model.delete() } }.font(.footnote).disabled(busy)
                 } else {
                     Button("신고") { confirmReport = n }.font(.footnote).foregroundStyle(Bq.bad).disabled(busy)
+                    if UserBlockRules.canBlock(note: n) {
+                        Button(UserBlockText.button) { confirmBlock = n }.font(.footnote).foregroundStyle(Bq.muted).disabled(busy)
+                            .accessibilityLabel("\(n.nickname) 차단")
+                            .accessibilityIdentifier("notes.block")
+                    }
                 }
             }
             Text(n.content).font(.body).foregroundStyle(Bq.body)
