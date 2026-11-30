@@ -773,7 +773,7 @@ struct GroupRelayTab: View {
     @State private var books: [BookPublic] = []
     @State private var bookId: Int?
     @State private var chapter: String?
-    @State private var share: GroupShareItem?
+    @State private var share: BqShareRequest?
     @Environment(\.groupPush) private var push
 
     private var fits: Bool {
@@ -785,7 +785,7 @@ struct GroupRelayTab: View {
         VStack(alignment: .leading, spacing: 8) {
             if let relay = b.relay { running(relay) } else { starter }
         }
-        .sheet(item: $share) { GroupShareSheet(items: $0.items) }
+        .bqShareHost($share)
         .alert("", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { s in
             Button("비우기", role: .destructive) { Task { await b.reclaim(s, staleDays: b.relay?.staleDays) } }
             Button("취소", role: .cancel) {}
@@ -852,7 +852,7 @@ struct GroupRelayTab: View {
                 Text("\(relay.open ?? 0)자리가 비었어요").bold()
                 Text("함께 외울 사람을 부르면 이번 장을 마칠 수 있어요.").font(.subheadline)
                 Button("친구 초대하고 자리 채우기") {
-                    if let u = inviteUrl { share = GroupShareItem(items: ["한 절만 맡아줄래요? 함께 외우고 있어요\n\(u)"]) }
+                    if let u = inviteUrl { share = .relayInvite(url: u, origin: ApiClient.shared.origin.absoluteString) }
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(inviteUrl == nil)
             }

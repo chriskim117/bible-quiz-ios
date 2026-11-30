@@ -280,7 +280,7 @@ struct VerseGiftCardView: View {
                             Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
                         }
                         .buttonStyle(PrimaryButtonStyle())
-                        ShareLink(item: url, subject: Text("말씀 선물")) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
+                        BqShareButton(request: .verseGift(url: url, origin: ApiClient.shared.origin.absoluteString)) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
                     }
                     if g.paidWith == "talent" { Text("달란트로 보냈어요 (잔액 \(g.balance ?? 0))").font(.footnote).foregroundStyle(Bq.muted) }
                 } else {
@@ -424,10 +424,18 @@ struct VerseNotesCardView: View {
     @StateObject private var model: VerseNotesModel
     @State private var confirmReport: VerseNote?
 
-    init(verseId: Int) { _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId)) }
+    /// 말씀 쇼츠의 나눔 시트처럼 열자마자 목록을 보일 때 true — 「나눔 열기」 단추를 건너뛴다
+    private let autoload: Bool
+
+    init(verseId: Int, autoload: Bool = false) {
+        _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId))
+        self.autoload = autoload
+    }
 
     var body: some View {
-        if !model.open {
+        if !model.open && autoload {
+            ProgressView("나눔을 불러오고 있어요…").frame(maxWidth: .infinity, minHeight: 80).task { await model.load(0) }
+        } else if !model.open {
             Button("🙏 이 말씀의 나눔 — 함께 은혜 나누기") { Task { await model.load(0) } }.buttonStyle(SecondaryButtonStyle())
         } else {
             VStack(alignment: .leading, spacing: 8) {

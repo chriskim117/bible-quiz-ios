@@ -548,7 +548,7 @@ struct GoldenbellInvite: View {
     @State private var notified: String?
     @State private var result: String?
     @State private var msg: String?
-    @State private var share: GroupShareItem?
+    @State private var share: BqShareRequest?
 
     var body: some View {
         let groups = room.leaderGroups ?? []
@@ -585,7 +585,7 @@ struct GoldenbellInvite: View {
             if let result { Text(result) }
             HStack(spacing: 8) {
                 // 카카오톡은 공유 시트에서 고른다(앱 안에서 카카오 SDK 를 싣지 않는다)
-                Button("공유") { share = GroupShareItem(items: ["말씀 골든벨에 초대해요\n참여 코드 \(model.code)\n\(link)"]) }.buttonStyle(.bordered)
+                Button("공유") { share = .goldenbell(code: model.code, link: link, origin: ApiClient.shared.origin.absoluteString) }.buttonStyle(.bordered)
                 Button("링크 복사") {
                     UIPasteboard.general.string = link
                     msg = "링크를 복사했어요. 카카오톡으로 붙여 넣어 주세요."
@@ -596,6 +596,6 @@ struct GoldenbellInvite: View {
             if let msg { Text(msg).font(.subheadline) }
         }
         .onAppear { if groupId.isEmpty { groupId = groups.first?.id ?? "" } }
-        .sheet(item: $share) { GroupShareSheet(items: $0.items) }
+        .bqShareHost($share)
     }
 }
