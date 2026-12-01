@@ -47,13 +47,18 @@ final class QuizModel: ObservableObject {
     @Published private(set) var state: QuizState = .loading
     @Published private(set) var hints = ReciteHints()
     @Published private(set) var mode: String
+    /// 들어온 곳(릴레이·이번 주 계획·여정·서재 코스) — 다음 문제로 넘어가도 그대로 남아 결과마다 돌아가기를 보인다(말씀 순환 1-1)
+    let from: String?
+    /// 이 구절의 해설을 이 자격으로 연 적이 있는가(단말 저장본) — 「다음 한 걸음」 규칙
+    @Published private(set) var commentaryOpened = false
     private let api: ApiClient
     private var request = 0
     private var started = false
     private var pendingEntry: QuizEntry?
 
-    init(api: ApiClient = .shared, entry: QuizEntry? = nil) {
+    init(api: ApiClient = .shared, entry: QuizEntry? = nil, from: String? = nil) {
         self.api = api
+        self.from = LoopRules.from(from)
         pendingEntry = entry
         let saved = UserDefaults.standard.string(forKey: "quizMode")
         // 오답 다시 풀기는 빈칸 문제다 — 저장된 모드(암송)와 무관하게
@@ -118,6 +123,19 @@ final class QuizModel: ObservableObject {
         }
     }
 
+    /// 구절 카드 「외우기」 — 그 구절 빈칸 문제로
+    func retry(verseId: Int) async {
+        pendingEntry = .retry(verseId: verseId)
+        if mode != "quiz" { mode = "quiz" }
+        await next()
+    }
+
+    /// 해설을 연 적이 있는지 다시 본다(구절 카드를 닫을 때도)
+    func refreshCommentaryOpened(_ verseId: Int) {
+        let origin = ApiClient.shared.origin
+        commentaryOpened = CommentaryStore.owner(origin: origin).flatMap { CommentaryStore.shared.get(owner: $0, verseId: verseId) } != nil
+    }
+
     func choose(blank no: Int, option: String) {
         guard case .question(let quiz, var answers, let submitting, _) = state, !submitting, answers.indices.contains(no) else { return }
         answers[no] = option
@@ -162,6 +180,7 @@ final class QuizModel: ObservableObject {
         switch r {
         case .ok(_, let data):
             if let grade = ApiClient.decode(Grade.self, data) {
+                refreshCommentaryOpened(grade.verseId)
                 state = .result(quiz, grade, typed: quiz.mode == "recite" ? answers.first ?? nil : nil)
                 // 설정의 소리 스위치(모두 기본 꺼짐) — 채점 효과음·말씀 자동 낭독
                 if grade.isCorrect { Sfx.playCorrect() } else { Sfx.playWrong() }
@@ -197,14 +216,17 @@ struct QuizView: View {
     @StateObject private var model: QuizModel
     @Environment(\.textScale) private var scale
     @State private var typed = ""
+    @State private var card: VerseCardTarget?
+    @Environment(\.dismiss) private var dismiss
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
     private let embedded: Bool
     /** 빈칸/암송 전환 — 오늘의 문제일 때만. 특정 구절로 들어온 문제(다시 풀기·암송하기)는 입구가 모드를 정한다 */
     private let showsModePicker: Bool
 
     /// embedded: 바깥이 NavigationStack 을 줄 때 true(홈에서 띄운 퀴즈·오답 다시 풀기). 주지 않으면 entry 가 있을 때만 true.
-    init(entry: QuizEntry? = nil, embedded: Bool? = nil) {
-        _model = StateObject(wrappedValue: QuizModel(entry: entry))
+    /// from: 들어온 곳(relay·weekly-plan·journey·library) — 결과 맨 위에 돌아가기 한 줄
+    init(entry: QuizEntry? = nil, embedded: Bool? = nil, from: String? = nil) {
+        _model = StateObject(wrappedValue: QuizModel(entry: entry, from: from))
         self.embedded = embedded ?? (entry != nil)
         showsModePicker = entry == nil
     }
@@ -235,6 +257,11 @@ struct QuizView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await model.start() }
             .onChange(of: model.state) { s in if case .loading = s { typed = "" } }
+            .sheet(item: $card, onDismiss: {
+                if case .result(_, let g, _) = model.state { model.refreshCommentaryOpened(g.verseId) }
+            }) { t in
+                VerseCardSheet(target: t, memorize: { v in Narrator.shared.stop(); Task { await model.retry(verseId: v) } }, close: { card = nil })
+            }
     }
 
     @ViewBuilder private var content: some View {
@@ -319,9 +346,10 @@ struct QuizView: View {
 
     private func recite(_ quiz: Quiz, answers: [String?], submitting: Bool, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            OnboardingHint("quiz.recite")
             VStack(alignment: .leading, spacing: 8) {
                 Text(quiz.reference.label).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-                Text("말씀을 기억나는 대로 써 보세요. 막히면 「다음 어절 힌트」로 어절 수의 절반까지 볼 수 있어요.")
+                Text("말씀을 기억나는 대로 써 보세요.")
                     .font(.callout).foregroundStyle(Bq.body)
             }
             .bqCard()
@@ -379,6 +407,12 @@ struct QuizView: View {
 
     private func result(_ quiz: Quiz, _ grade: Grade, typed: String?) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            // 들어온 곳으로 돌아가기(말씀 순환 1-1) — 결과 맨 위 한 줄. 퀴즈를 띄운 시트·화면을 닫으면 그 자리다
+            if let f = model.from, let label = LoopCopy.returnLabel[f] {
+                Button(label) { Narrator.shared.stop(); dismiss() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("quiz.return")
+            }
             VStack(alignment: .leading, spacing: 10) {
                 Text(grade.isCorrect ? "정답이에요" : "아쉬워요, 다시 새겨 봐요")
                     .accessibilityIdentifier("quiz.result")
@@ -421,12 +455,43 @@ struct QuizView: View {
             }
             .bqCard()
 
-            // 말씀 선물·말씀 더 깊이(해설)·구절 나눔 — 안드로이드 ResultCards 와 같은 자리
-            GardenResultCards(verseId: grade.verseId)
+            // 처음 심긴 결과에서 한 번 — 선물 카드를 알려 준다(안드로이드 QuizScreen·웹 result.garden?.event === "planted")
+            OnboardingHint("quiz.firstResult", present: grade.garden?.event == "planted")
+            // 다음 한 걸음(말씀 순환 2-2) — 큰 단추 하나 + 「이 구절 더 보기」 + 다음 문제. 선물·해설·나눔은 구절 카드 안으로
+            nextSteps(quiz, grade)
+        }
+    }
 
-            Button("다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("quiz.next")
+    static func step(from: String?, grade: Grade, commentaryOpened: Bool) -> NextStepKind {
+        LoopRules.nextStep(from: from, gardenEvent: grade.garden?.event,
+                           // 이번에 막 열매가 맺혔을 때만(웹 QuizClient·안드로이드 LoopUi 와 같은 기준) — 이미 맺은 열매의 복습마다 건네기를 권하지 않는다
+                           fruit: grade.isCorrect && grade.garden?.event == "grown" && (grade.garden?.stage ?? 0) >= Garden.maxStage,
+                           commentaryOpened: commentaryOpened, correct: grade.isCorrect)
+    }
+
+    private func cardTarget(_ quiz: Quiz, _ grade: Grade, expand: VerseCardAction?) -> VerseCardTarget {
+        VerseCardTarget(verseId: grade.verseId, reference: quiz.reference.label, text: grade.verseText,
+                        stage: grade.garden?.event == "none" ? nil : grade.garden?.stage, nextReviewAt: grade.garden?.nextReviewAt, expand: expand)
+    }
+
+    @ViewBuilder private func nextSteps(_ quiz: Quiz, _ grade: Grade) -> some View {
+        let kind = Self.step(from: model.from, grade: grade, commentaryOpened: model.commentaryOpened)
+        VStack(spacing: 10) {
+            if let action = LoopRules.cardAction(kind), let label = LoopCopy.nextStepLabel[kind] {
+                Button(label) { card = cardTarget(quiz, grade, expand: action) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("quiz.step.\(kind.rawValue)")
+            }
+            VerseCardMoreButton { card = cardTarget(quiz, grade, expand: nil) }
+            if kind == .next {
+                Button(LoopCopy.nextStepLabel[.next] ?? "다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("quiz.next")
+            } else {
+                Button(LoopCopy.nextStepLabel[.next] ?? "다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("quiz.next")
+            }
         }
     }
 

@@ -76,6 +76,7 @@ final class Onboarding: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        Self.migrateLegacy(defaults)
         let intro = defaults.bool(forKey: Self.introKey)
         for key in Self.seedWrites(introSeen: intro, done: { defaults.bool(forKey: Self.storeKey($0)) }) {
             defaults.set(true, forKey: Self.storeKey(key))
@@ -85,6 +86,23 @@ final class Onboarding: ObservableObject {
     }
 
     static func storeKey(_ id: String) -> String { "onboarding.\(id)" }
+
+    /// 공용 저장으로 합치기 전 화면마다 따로 쓰던 키(모임 GroupHintCard 의 `hint.<id>`, 골든벨 `hint.goldenbell.guide`, 정원 펼침 `onb.gardenFirst.seen`)
+    static let legacyKeys: [(old: String, hint: Hint)] = [
+        ("hint.group.first", .groupFirst),
+        ("hint.group.start", .groupStart),
+        ("hint.meeting.first", .meetingFirst),
+        ("hint.goldenbell.guide", .goldenbellGuide),
+        ("onb.gardenFirst.seen", .gardenFirst),
+    ]
+
+    /// 옛 키에 「본 것」이 남은 기기는 공용 저장에도 본 것으로 적는다 — 한 번 본 안내가 다시 뜨지 않게. 옛 키는 지운다(「앱 사용법 다시 보기」 뒤에 되살아나지 않게).
+    static func migrateLegacy(_ defaults: UserDefaults) {
+        for (old, h) in legacyKeys where defaults.object(forKey: old) != nil {
+            if defaults.bool(forKey: old) { defaults.set(true, forKey: storeKey(h.id)) }
+            defaults.removeObject(forKey: old)
+        }
+    }
 
     // MARK: 순수 규칙 (안드로이드와 같은 판정 — OnboardingTests 가 잠근다)
 
@@ -139,6 +157,8 @@ final class Onboarding: ObservableObject {
     /// 설정 「앱 사용법 다시 보기」 — 환영 안내와 모든 카드를 처음 상태로
     func resetAll() {
         for h in Hint.allCases { defaults.removeObject(forKey: Self.storeKey(h.id)) }
+        // 앱 전용 안내(공용 목록 밖) — 말씀 쇼츠 코치마크
+        defaults.removeObject(forKey: ShortsCoachMark.key)
         for g in Self.generations { defaults.set(true, forKey: Self.storeKey(Self.seedKey(g))) }
         defaults.set(false, forKey: Self.introKey)
         seen = []
@@ -212,6 +232,36 @@ struct OnboardingHint: View {
     }
 }
 
+/// 카드 대신 화면 안의 펼침 설명(정원 「정원은 이렇게 자라요」·골든벨 「이렇게 진행돼요」)을 첫 진입 안내로 쓸 때 — 안드로이드 `rememberHint` 가 돌려주는 Bool.
+/// 같은 규칙(등록·한 화면 한 장·처음 보인 순간 기록·떠나면 이번 방문 표시를 지운다)을 따른다.
+struct FirstVisitGate<Content: View>: View {
+    let hint: Onboarding.Hint
+    var present: Bool = true
+    @ViewBuilder let content: (Bool) -> Content
+    @ObservedObject private var store = Onboarding.shared
+
+    init(_ hint: Onboarding.Hint, present: Bool = true, @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.hint = hint
+        self.present = present
+        self.content = content
+    }
+
+    var body: some View {
+        let visible = present && store.show(hint)
+        content(visible)
+            .onAppear {
+                guard present else { return }
+                store.register(hint)
+                if store.show(hint) { store.markShown(hint) }
+            }
+            .onDisappear { store.unregister(hint) }
+            .onChange(of: present) { now in
+                if now { store.register(hint) } else { store.unregister(hint) }
+            }
+            .onChange(of: visible) { now in if now { store.markShown(hint) } }
+    }
+}
+
 extension View {
     /// `.firstVisitHint("journey")` — 이 뷰 위에 그 메뉴의 첫 진입 안내 카드를 한 번 띄운다(화면 이름이나 카드 id)
     func firstVisitHint(_ key: String, present: Bool = true) -> some View {
@@ -223,16 +273,47 @@ extension View {
 }
 
 /// 홈의 첫 방문 안내(안드로이드 HomeScreen OnboardingIntro) — 닫으면 다시 뜨지 않는다. 바깥을 눌러도 닫힌다.
+/// 2026-12-01 말씀 순환: 세 줄 대신 「한 구절이 자라는 길」 8단계(LoopCopy, 웹 lib/loop-copy.ts LOOP_STEPS) + 무료 한도 한 줄 + 시작 단추.
 struct OnboardingIntroView: View {
     /// 무료인가 — 모르는 동안(nil)은 숫자를 말하지 않는다
     let free: Bool?
     let onDismiss: () -> Void
 
+    static let freeLimit = 3
+    static let paidLimit = 50
+
     static func limitLine(_ free: Bool?) -> String? {
-        switch free {
-        case .none: return nil
-        case .some(true): return "하루 3구절씩 무료예요."
-        case .some(false): return "구독 중이라 하루 50구절까지 풀 수 있어요."
+        free.map { LoopCopy.onboardingLimit(free: $0, freeLimit: freeLimit, paidLimit: paidLimit) }
+    }
+
+    private var introContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(LoopCopy.onboardingTitle)
+                .font(Bq.display(20, relativeTo: .title3))
+                .foregroundStyle(Bq.title)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            Text(LoopCopy.onboardingLead).font(.body.weight(.semibold)).foregroundStyle(Bq.accentStrong)
+                .frame(maxWidth: .infinity)
+            // 두 칸 4줄 격자 — 칸마다 「아이콘 번호. 제목」 + 짧은 설명 한 줄. 한 줄 문장 여덟 개는 아이폰 SE 에서 7·8번째 줄이 잘렸다(12-01 CI 캡처)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 10) {
+                ForEach(Array(LoopCopy.steps.enumerated()), id: \.offset) { i, step in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(step.icon)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("\(i + 1). \(step.title)").bold().foregroundStyle(Bq.body)
+                            Text(step.body).foregroundStyle(Bq.muted)
+                        }
+                    }
+                    .font(.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if let limit = Self.limitLine(free) {
+                Text(limit).font(.callout).foregroundStyle(Bq.muted).padding(.top, 4)
+            }
         }
     }
 
@@ -242,26 +323,14 @@ struct OnboardingIntroView: View {
                 .onTapGesture(perform: onDismiss)
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("성경 퀴즈 노트에 오신 것을 환영해요 🌿")
-                            .font(Bq.display(20, relativeTo: .title3))
-                            .foregroundStyle(Bq.title)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .accessibilityAddTraits(.isHeader)
-                        line("✏️", Text("빈칸을 채우면").bold() + Text(" 그 구절이 내 ") + Text("정원에 심겨요").bold()
-                             + Text(".") + Text(Self.limitLine(free).map { " " + $0 } ?? ""))
-                        line("💧", Text("며칠 뒤 ") + Text("물 줄 때").bold() + Text("가 오면 다시 풀어보세요 — 씨앗이 ")
-                             + Text("열매").bold() + Text("가 될 때까지 말씀이 기억에 남아요."))
-                        line("🎁", Text("마음에 남은 구절은 ") + Text("카드로 선물").bold() + Text("하고, 하단 ")
-                             + Text("‘성경’").bold() + Text(" 에서 본문을 무료로 읽어 보세요."))
-                    }
+                // 내용이 들어가면 스크롤 없이 내용 높이만큼, 넘치면(큰 글자) 440 까지 스크롤 — 고정 440 이면 짧은 내용 아래가 비었다(12-01 CI 캡처)
+                ViewThatFits(in: .vertical) {
+                    introContent
+                    ScrollView { introContent }.frame(maxHeight: 440)
                 }
-                .frame(maxHeight: 360)
-                Button("첫 구절 심으러 가기", action: onDismiss)
+                Button(LoopCopy.onboardingCta, action: onDismiss)
                     .buttonStyle(PrimaryButtonStyle())
-                    .padding(.top, 20)
+                    .padding(.top, 16)
                     .accessibilityIdentifier("onboarding.intro.start")
             }
             .padding(24)
@@ -270,13 +339,6 @@ struct OnboardingIntroView: View {
             .padding(16)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("첫 방문 안내")
-        }
-    }
-
-    private func line(_ icon: String, _ text: Text) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(icon).font(.title3)
-            text.font(.body).foregroundColor(Bq.body).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

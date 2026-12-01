@@ -413,10 +413,4 @@ enum GroupText {
         ("🏆", "종료하면 1·2·3위 입상자가 기록으로 남아요."),
     ]
 
-    static let hintFirstTitle = "나눔 게시판에는 세 칸이 있어요"
-    static let hintFirstBody = "아래 「나눔 게시판」을 펼치면 나와요. 「이번 달 나눔」에서 마음에 남은 말씀을 나누고, 「들어주기」에서 조원의 암송을 들어 주고, 「함께 외우기」에서 한 장을 나눠 외워요."
-    static let hintStartTitle = "모임은 조원과 말씀을 함께 나누는 곳이에요"
-    static let hintStartBody = "직접 모임을 만들거나, 리더가 보낸 초대 링크로 들어가요. 들어가면 나눔 게시판과 모임 시간을 함께 써요."
-    static let hintMeetingTitle = "모임 시간은 함께 모였을 때 펴는 화면이에요"
-    static let hintMeetingBody = "모두 이 화면을 열어 두면 지금 하는 순서가 함께 보여요. 각자의 답과 기도 제목은 아래에 적어 나눠요."
 }

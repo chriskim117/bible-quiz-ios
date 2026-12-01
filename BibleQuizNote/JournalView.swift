@@ -57,6 +57,10 @@ struct JournalReply: Decodable {
 struct JournalAnchorReply: Decodable { var anchor: JournalAnchor? = nil; var reference: String? = nil }
 
 enum JournalText {
+    /// 구절 나눔 한 줄 한도(lib/constants NOTE_MAX_LENGTH, 나눔 카드 입력과 같다)
+    static let noteMax = 120
+    static let noteLength = "나눔은 2~120자로 적어 주세요. 길면 줄여 주세요."
+    static let noteConfirm = "이 글을 이 구절 나눔에 닉네임으로 올릴까요? 묵상 기록 원본은 바뀌지 않아요."
     static let checkingAccount = "로그인 상태를 확인하고 있어요."
     static let scopeUnavailable = "계정을 확인하지 못했어요. 다시 확인할 때까지 개인 기록을 가립니다."
     static let status: [(String, String)] = [("praying", "기도 중"), ("answered", "응답 기록"), ("archived", "보관")]
@@ -300,6 +304,32 @@ final class JournalModel: ObservableObject {
     }
 
     func copyAllowed() async -> Bool { await sameAccount() }
+
+    /// 나눔으로 올릴 구절 — 지금 기록의 본문 자리(없으면 새 기록이 붙은 자리). 첫 절의 id 는 그 장에서 찾는다
+    var noteAnchor: JournalAnchor? { current?.passageAnchor ?? (current == nil ? anchor : nil) }
+
+    /// 묵상 → 나눔 바로(말씀 순환 1-3) — 확인 뒤 /api/notes 로 바로 올린다(클립보드 단계 없음). 닉네임 확정은 NicknameGate 가 맡는다
+    func postNote() async {
+        guard let a = noteAnchor, !busy else { return }
+        let content = (copyDraft ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard (2...JournalText.noteMax).contains(content.count) else { message = JournalText.noteLength; return }
+        guard await sameAccount() else { return }
+        busy = true
+        defer { busy = false }
+        var found: Int? = (self.verseId != nil && anchor == a) ? self.verseId : nil
+        if found == nil {
+            let ch = GroupApi.decode(Chapter.self, await ApiClient.shared.get("/api/bible/\(a.bookId)/\(a.chapter)"))
+            found = ch?.verses.first { $0.verse == a.verseStart }?.id
+        }
+        guard let vid = found else { message = "이 기록의 구절을 찾지 못했어요. 성경 화면에서 나눔을 남겨 주세요."; return }
+        let r = await NicknameGate.send({ (r: GardenRaw?) in NicknameGate.isRequired(r) }) { await GardenNet.post("/api/notes", ["verseId": vid, "content": content]) }
+        if let r, r.ok, let s = r.decode(NoteSaved.self), !(s.id ?? "").isEmpty {
+            copyDraft = nil
+            message = s.hidden == true ? "저장했지만 숨김 처리된 나눔이라 공개되지 않아요." : "이 구절 나눔에 올렸어요."
+        } else {
+            message = r?.error?.error ?? "나눔에 올리지 못했어요. 잠시 후 다시 시도해 주세요."
+        }
+    }
 }
 
 struct JournalView: View {
@@ -317,6 +347,7 @@ struct JournalView: View {
                     Color.clear.frame(height: 0).id("top")
                     Text("나의 묵상·기도 기록").font(.title2.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                     Text("나만 읽는 기록입니다. 공개 나눔에 자동으로 올라가지 않아요.").font(.footnote).foregroundStyle(Bq.muted)
+                    OnboardingHint("journal")
                     if !model.message.isEmpty { Text(model.message).font(.body).foregroundStyle(Bq.body) }
                     if !model.verified || phase != .active {
                         Text("계정을 확인한 뒤 개인 기록을 보여 드립니다.").font(.body).foregroundStyle(Bq.body)
@@ -521,18 +552,15 @@ struct JournalEditor: View {
                 .background(Bq.card, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Bq.line, lineWidth: 1))
                 .accessibilityLabel("나눔용 복사본")
-            HStack(spacing: 12) {
-                JournalButton(title: "검토한 내용 복사") {
-                    let text = model.copyDraft ?? ""
-                    Task {
-                        guard await model.copyAllowed() else { return }
-                        UIPasteboard.general.string = text
-                        model.message = "검토한 복사본을 복사했습니다. 공개 나눔은 성경 화면에서 직접 작성해 주세요."
-                    }
+            Text("\((model.copyDraft ?? "").count)/\(JournalText.noteMax)").font(.footnote).foregroundStyle(Bq.muted)
+            if model.noteAnchor != nil {
+                // 묵상 → 나눔 바로(말씀 순환 1-3) — 복사·성경 화면 이동 없이 확인 한 번으로
+                JournalButton(title: LoopCopy.journalToNote, enabled: !model.busy && (2...JournalText.noteMax).contains((model.copyDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count)) {
+                    confirm = JournalConfirm(message: JournalText.noteConfirm) { Task { await model.postNote() } }
                 }
-                GardenTextLink(title: "성경의 구절 나눔으로 이동") {
-                    if let a = model.current?.passageAnchor { go("/bible/\(a.bookId)/\(a.chapter)") } else { go("/bible") }
-                }
+                .accessibilityIdentifier("journal.toNote")
+            } else {
+                GardenTextLink(title: "성경의 구절 나눔으로 이동") { go("/bible") }
             }
         }
         .padding(16)

@@ -102,6 +102,7 @@ struct StatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("📊 내 기록").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                OnboardingHint("stats")
                 Text("틀려도 심은 말씀은 사라지지 않아요. 성장 단계가 뒤로 가지도 않고요. 다음 복습이 하루 당겨질 뿐이에요.")
                     .font(.body).foregroundStyle(Bq.accentStrong)
                     .padding(.horizontal, 14).padding(.vertical, 10)
