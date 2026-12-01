@@ -195,6 +195,7 @@ struct BibleQtView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(model.qt?.title ?? "오늘의 QT").font(Bq.display(24)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                OnboardingHint("qt")
                 if model.loading {
                     Text("QT를 확인하고 있어요…").foregroundStyle(Bq.body)
                 } else if let e = model.error {
@@ -325,6 +326,7 @@ struct BibleParallelView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 BibleTextLink(title: "성경 읽기로") { nav.go("/bible/\(model.bookId)/\(model.chapter)") }
                 Text("번역본 나란히 읽기").font(Bq.display(24)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                OnboardingHint("parallel")
                 if model.loading { Text("본문 이용 권한을 확인하고 있어요…").foregroundStyle(Bq.body) }
                 if let e = model.error { Text(e).foregroundStyle(Bq.body) }
                 Button("다시 확인") { Task { await model.load() } }

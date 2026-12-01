@@ -3,7 +3,8 @@ import SwiftUI
 
 /// 설정 — 안드로이드 SettingsScreen.kt 와 같은 칸: 화면(밝기·글자·앱 사용법 다시 보기)·소리(전부 기본 꺼짐)·문제 제보·안내 문서.
 /// 계정 칸은 iOS 1판처럼 맨 위에 둔다(로그인 단추가 첫 화면에 보이게).
-/// 알림(푸시·오늘의 퀴즈·알림 종류) 칸은 M6(APNs) 에서 채운다 — 지금은 자리를 두지 않는다(아무 일도 하지 않는 스위치를 두지 않는다).
+/// 알림 칸은 「알림 · 이용권 › 알림」 화면 하나에 안드로이드 「알림과 오늘의 퀴즈」 카드처럼 모았다 — 기기 알림 켜기·끄기(APNs, PushSettings.swift)와
+/// 오늘의 퀴즈 시각·알림 종류(/api/notify/daily-quiz·/api/notify/kinds, NotifySettings.swift).
 /// 앱 안 구독·결제 칸은 두지 않는다(M7 StoreKit 전까지 판매 화면·웹 결제 링크 없음).
 struct SettingsView: View {
     /// 「앱 사용법 다시 보기」·「퀴즈로 돌아가기」 — 홈 탭으로 보내는 일은 탭을 가진 쪽이 정한다
@@ -18,6 +19,8 @@ struct SettingsView: View {
     @ObservedObject var auth: AuthModel = .shared
     @ObservedObject private var bgm = Bgm.shared
     @State private var path = NavigationPath()
+    /// 바깥 링크·알림이 연 공통 화면(RootView.open → AppLinkInbox) — 도움말·고객지원·문의 내역·약관
+    @ObservedObject private var inbox = AppLinkInbox.shared
 
     init(openHome: @escaping () -> Void = {}) {
         self.openHome = openHome
@@ -40,6 +43,9 @@ struct SettingsView: View {
                 .listRowBackground(Color.clear)
 
                 AccountSection(auth: auth)
+
+                // 사용자 차단(App Store 1.2) — 로그인했을 때만. 차단은 나눔·모임 글의 「차단」 단추로, 여기서는 보고 푼다
+                if auth.user != nil { BlockedUsersSection() }
 
                 // 알림(APNs)·내 이용권(App Store 구독) — PushSettings.swift·StoreSubscriptionView.swift
                 Section("알림 · 이용권") {
@@ -144,6 +150,11 @@ struct SettingsView: View {
             .refreshable { await auth.refresh() }
         }
         .environment(\.bqGo, BqGoAction(run: handle))
+        .onReceive(inbox.$settings.compactMap { $0 }) { p in
+            inbox.settings = nil
+            path = NavigationPath()
+            if let r = CommonRoute(path: p) { path.append(r) }
+        }
         .bqAppearance()
     }
 

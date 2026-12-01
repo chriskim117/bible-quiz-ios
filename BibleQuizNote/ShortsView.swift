@@ -1,0 +1,644 @@
+import SwiftUI
+import UIKit
+
+/// 말씀 쇼츠 — 전체 화면 전용(안드로이드 1.1.23 Shorts.kt). 배경 그림이 화면 끝까지, 위에 겹침막, 흰 글자.
+/// 본문은 맨 위 줄 바로 아래부터 · 한 화면 자동 글자 크기 · 스크롤 없음. 오른쪽 세로 단추 줄(좋아요·나눔·해설·듣기·공유).
+/// 맨 위 줄: ✕ · 오늘의 말씀 진행 막대 · 출처 표지. 두 번 두드리면 좋아요(취소는 오른쪽 하트로만).
+/// 대비 높이기·투명도 줄이기면 그림 없이 단색+짙은 글자. 소리는 누를 때만, 넘기면 멈춘다.
+/// 닫기: ✕ · 왼쪽 끝에서 오른쪽으로 밀기 · VoiceOver 두 손가락 문지르기 — 모두 들어오기 전 화면으로.
+struct ShortsView: View {
+    let close: () -> Void
+    let openLogin: () -> Void
+
+    @StateObject private var model: ShortsModel
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var pageIndex = 0
+    @State private var sheet: ShortsSheetTarget?
+    @State private var openedSheet: ShortsSheetTarget?
+    @State private var quiz: QuizLaunch?
+    @State private var coach = false
+
+    init(start: Int?, close: @escaping () -> Void, openLogin: @escaping () -> Void) {
+        self.close = close
+        self.openLogin = openLogin
+        _model = StateObject(wrappedValue: ShortsModel(start: start, loggedIn: {
+            AuthModel.shared.loaded ? AuthModel.shared.user != nil : nil
+        }))
+    }
+
+    private var useBackground: Bool {
+        ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Bq.page.ignoresSafeArea()
+            content
+            // 구절이 없는 화면(불러오는 중·오류)에도 닫는 길은 같은 자리에
+            if model.items.isEmpty { ShortsCloseButton(onBg: false, action: close).padding(8) }
+            if coach {
+                ShortsCoachMarkView(animate: !reduceMotion) { withAnimation { coach = false } }
+                    .transition(.opacity)
+            }
+        }
+        .task { await model.open() }
+        .task { if !AuthModel.shared.loaded { await AuthModel.shared.refresh() } }
+        .onAppear { if !coach { coach = ShortsCoachMark.takeTurn(introSeen: Onboarding.shared.introSeen) } }
+        .onDisappear { model.stopAudio() }
+        .sheet(item: $sheet, onDismiss: {
+            // 나눔을 남기거나 지웠을 수 있다 — 그 절의 나눔 수를 다시 읽는다(계약 §4)
+            if let s = openedSheet, s.kind == .notes { Task { await model.refreshNoteCount(s.verseId) } }
+            openedSheet = nil
+        }) { target in
+            let item = model.items.first { $0.verseId == target.verseId }
+            ShortsSheetView(target: target, ref: item?.ref ?? "", text: item?.text ?? "", memorize: { v in
+                sheet = nil
+                VerseCardSheet.afterDismiss { openQuiz(v) }
+            }) { sheet = nil }
+        }
+        .fullScreenCover(item: $quiz) { launch in
+            NavigationStack {
+                QuizView(entry: launch.entry, embedded: true)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { quiz = nil } } }
+            }
+        }
+        .accessibilityAction(.escape) { close() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if model.off {
+            ShortsMessage(title: ShortsCopy.offTitle, text: ShortsCopy.offBody) {
+                Button("다시 보기") { Task { await model.retry() } }.buttonStyle(SecondaryButtonStyle())
+            }
+        } else if !model.loaded, let e = model.error {
+            ShortsMessage(title: "말씀을 불러오지 못했어요", text: e) {
+                Button("다시 시도") { Task { await model.retry() } }.buttonStyle(PrimaryButtonStyle())
+            }
+        } else if !model.loaded {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.items.isEmpty {
+            ShortsMessage(title: ShortsCopy.end, text: ShortsCopy.empty) {
+                Button(ShortsCopy.close, action: close).buttonStyle(SecondaryButtonStyle())
+            }
+        } else {
+            pager
+        }
+    }
+
+    private var pager: some View {
+        let bg = useBackground
+        return GeometryReader { outer in
+            let insets = outer.safeAreaInsets
+            ZStack(alignment: .top) {
+                ShortsPager(count: model.pageCount, index: $pageIndex, animate: !reduceMotion, onEdgeBack: close,
+                            next: { step(+1) }, previous: { step(-1) }) { i in
+                    page(i, bg: bg, insets: insets)
+                }
+                .ignoresSafeArea()
+                ShortsTopBar(model: model, page: pageIndex, onBg: bg, close: close)
+            }
+        }
+        // 다시 받은 목록(다시 시도·bad_cursor)은 새 넘김으로 — 첫 절이 바뀌면 처음 자리부터
+        .id(model.items.first?.verseId)
+        .onChange(of: model.items.first?.verseId) { _ in pageIndex = model.pages.pageOf(item: model.page) }
+        .onChange(of: pageIndex) { i in Task { await model.onPageIndex(i) } }
+    }
+
+    private func step(_ d: Int) {
+        let target = min(max(pageIndex + d, 0), max(model.pageCount - 1, 0))
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.28)) { pageIndex = target }
+    }
+
+    @ViewBuilder private func page(_ i: Int, bg: Bool, insets: EdgeInsets) -> some View {
+        switch model.pages.kind(i) {
+        case .item(let k):
+            if model.items.indices.contains(k) {
+                ShortsPageView(item: model.items[k], current: k == model.page && pageIndex == i, model: model,
+                               background: bg ? ShortsBackgrounds.name(forVerse: model.items[k].verseId) : nil,
+                               insets: insets, animate: !reduceMotion, origin: ApiClient.shared.origin.absoluteString,
+                               openSheet: presentSheet(_:), openQuiz: openQuiz(_:), openLogin: openLogin, next: { step(+1) })
+            }
+        case .summary:
+            summary(more: { step(+1) }, close: nil).padding(EdgeInsets(top: insets.top + 60, leading: 0, bottom: insets.bottom, trailing: 0))
+                .background(Bq.page)
+        case .tail:
+            tail.padding(EdgeInsets(top: insets.top + 60, leading: 0, bottom: insets.bottom, trailing: 0)).background(Bq.page)
+        }
+    }
+
+    private func presentSheet(_ target: ShortsSheetTarget) {
+        model.stopAudio()
+        openedSheet = target
+        sheet = target
+    }
+
+    private func openQuiz(_ verseId: Int) {
+        model.stopAudio()
+        quiz = QuizLaunch(entry: ShortsCopy.memorizeEntry(verseId))
+    }
+
+    /// 끝 카드 — 「오늘 n절을 읽었어요 · 마음에 담은 구절 k」 + 더 넘기기(더 있을 때) + 담은 구절로 퀴즈 풀기(담은 것이 있을 때)
+    private func summary(more: (() -> Void)?, close: (() -> Void)?) -> some View {
+        ShortsMessage(title: ShortsCopy.end, text: ShortsCopy.summary(read: model.seen.count, liked: model.likedNow.count)) {
+            VStack(spacing: 8) {
+                if let more { Button(ShortsCopy.more, action: more).buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("shorts.more") }
+                if let v = model.likedNow.last {
+                    if more == nil {
+                        Button(ShortsCopy.quizLiked) { openQuiz(v) }.buttonStyle(PrimaryButtonStyle())
+                    } else {
+                        Button(ShortsCopy.quizLiked) { openQuiz(v) }.buttonStyle(SecondaryButtonStyle())
+                    }
+                }
+                if let close { Button(ShortsCopy.close, action: close).buttonStyle(SecondaryButtonStyle()) }
+            }
+        }
+    }
+
+    /// 묶음 끝 — 다 봤어요(끝 카드) · 다음 묶음 실패 · 받는 중
+    @ViewBuilder private var tail: some View {
+        if let e = model.moreError {
+            ShortsMessage(title: "다음 말씀을 불러오지 못했어요", text: e) {
+                Button("다시 시도") { Task { await model.retryMore() } }.buttonStyle(PrimaryButtonStyle())
+            }
+        } else if model.loadingMore {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            summary(more: nil, close: close)
+        }
+    }
+}
+
+/// 세로 넘김 — iOS 16 에는 ScrollView 페이징(17+)이 없어 끌기로 한 장씩 넘긴다. 보이는 장 앞뒤 하나씩만 그린다.
+/// 왼쪽 끝(30pt 안)에서 오른쪽으로 밀면 닫는다(뒤로 가기). VoiceOver 는 세 손가락 쓸기로 넘긴다.
+struct ShortsPager<Content: View>: View {
+    let count: Int
+    @Binding var index: Int
+    let animate: Bool
+    let onEdgeBack: () -> Void
+    let next: () -> Void
+    let previous: () -> Void
+    @ViewBuilder let content: (Int) -> Content
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = max(geo.size.height, 1)
+            ZStack(alignment: .top) {
+                if count > 0 {
+                    let cur = min(max(index, 0), count - 1)
+                    ForEach(max(0, cur - 1)...min(count - 1, cur + 1), id: \.self) { i in
+                        content(i)
+                            .frame(width: geo.size.width, height: h)
+                            .clipped()
+                            .offset(y: CGFloat(i - cur) * h + drag)
+                            .accessibilityHidden(i != cur)
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: h, alignment: .top)
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 14)
+                    .onChanged { v in
+                        let dx = v.translation.width, dy = v.translation.height
+                        guard abs(dy) > abs(dx) else { return }
+                        // 처음·끝에서는 덜 따라온다
+                        drag = (index == 0 && dy > 0) || (index >= count - 1 && dy < 0) ? dy / 3 : dy
+                    }
+                    .onEnded { v in
+                        let dx = v.translation.width, dy = v.translation.height
+                        if v.startLocation.x < 30 && dx > 80 && abs(dx) > abs(dy) * 1.5 { drag = 0; onEdgeBack(); return }
+                        let p = v.predictedEndTranslation.height
+                        var target = index
+                        if (dy < -h * 0.18 || p < -h * 0.45) && index < count - 1 { target += 1 }
+                        else if (dy > h * 0.18 || p > h * 0.45) && index > 0 { target -= 1 }
+                        withAnimation(animate ? .interactiveSpring(response: 0.32, dampingFraction: 0.9) : nil) {
+                            index = target
+                            drag = 0
+                        }
+                    }
+            )
+        }
+        .accessibilityScrollAction { edge in
+            switch edge {
+            case .bottom: next()
+            case .top: previous()
+            default: break
+            }
+        }
+    }
+}
+
+/// 맨 위 줄 — ✕ · 진행 막대(오늘의 말씀 n/10) · 출처 표지. 그림 위에서는 반투명 흰색
+private struct ShortsTopBar: View {
+    @ObservedObject var model: ShortsModel
+    let page: Int
+    let onBg: Bool
+    let close: () -> Void
+
+    var body: some View {
+        let kind = model.pages.kind(page)
+        let index: Int? = { if case .item(let k) = kind { return k }; return nil }()
+        let item = index.flatMap { model.items.indices.contains($0) ? model.items[$0] : nil }
+        let bgNow = onBg && item != nil
+        let ink: Color = bgNow ? .white.opacity(0.92) : Bq.body
+        HStack(spacing: 10) {
+            ShortsCloseButton(onBg: bgNow, action: close)
+            if let k = index, k < ShortsPages.today {
+                let n = k + 1
+                let total = min(ShortsPages.today, model.items.count)
+                HStack(spacing: 3) {
+                    ForEach(0..<total, id: \.self) { i in
+                        Capsule().fill(ink.opacity(i < n ? 0.95 : 0.35)).frame(height: 4)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(ShortsCopy.progress(n))
+            } else {
+                Spacer(minLength: 0)
+            }
+            if let label = item.flatMap({ ShortsCopy.sourceLabel($0.source) }) {
+                Text(label).font(.footnote.weight(.semibold)).foregroundStyle(ink)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(bgNow ? Color.white.opacity(0.22) : Bq.softPanel, in: Capsule())
+            }
+        }
+        .padding(.leading, 8).padding(.trailing, 16).padding(.top, 8)
+    }
+}
+
+struct ShortsCloseButton: View {
+    let onBg: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text("✕").font(.body.weight(.bold))
+                .foregroundStyle(onBg ? Color.white : Bq.body)
+                .frame(width: 44, height: 44)
+                .background(onBg ? Color.black.opacity(0.35) : Bq.softPanel, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(ShortsCopy.close)
+        .accessibilityIdentifier("shorts.close")
+    }
+}
+
+private struct HeartAt: Equatable { let id = UUID(); let point: CGPoint }
+
+/// 한 절 한 장
+private struct ShortsPageView: View {
+    let item: ShortsItem
+    let current: Bool
+    @ObservedObject var model: ShortsModel
+    let background: String?
+    let insets: EdgeInsets
+    let animate: Bool
+    let origin: String
+    let openSheet: (ShortsSheetTarget) -> Void
+    let openQuiz: (Int) -> Void
+    let openLogin: () -> Void
+    let next: () -> Void
+    @ObservedObject private var narrator = Narrator.shared
+    @State private var heart: HeartAt?
+
+    var body: some View {
+        let onBg = background != nil
+        let ink: Color = onBg ? .white : Bq.title
+        let soft: Color = onBg ? .white.opacity(0.88) : Bq.muted
+        ZStack(alignment: .topLeading) {
+            if let name = background {
+                GeometryReader { g in
+                    Image(name).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
+                }
+                .accessibilityHidden(true)
+                LinearGradient(stops: ShortsLook.scrim.map { Gradient.Stop(color: .black.opacity($0.alpha), location: $0.at) }, startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 0) {
+                    LinearGradient(stops: ShortsLook.topScrim.map { Gradient.Stop(color: .black.opacity($0.alpha), location: $0.at) }, startPoint: .top, endPoint: .bottom)
+                        .frame(height: insets.top + 120)
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Bq.page
+            }
+            // 2026-11-29 사용자 지시(안드로이드 1.1.22): 본문은 맨 위 줄 바로 아래부터, 스크롤 없이 한 화면에 — 남는 높이에 맞춰 글자 크기를 줄인다
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(item.ref).font(.body.weight(.bold)).foregroundStyle(soft)
+                        ShortsFittedVerse(text: item.text, color: ink)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(ShortsCopy.pageDescription(item))
+                    .accessibilityAction(named: item.liked ? "좋아요 취소" : "좋아요") { Task { await model.toggleLike(item.verseId) } }
+                    .accessibilityAction(named: "다음 구절", next)
+                    Button { openQuiz(item.verseId) } label: {
+                        Text("✏️ \(ShortsCopy.memorize)").font(.body.weight(.bold))
+                            .foregroundStyle(onBg ? Bq.rgb(0x2C3627) : Bq.onAccent)
+                            .padding(.horizontal, 20).padding(.vertical, 12)
+                            .frame(minHeight: 44)
+                            .background(onBg ? Color.white.opacity(0.92) : Bq.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("shorts.memorize")
+                    if current { notes(onBg: onBg) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                sideButtons(onBg: onBg)
+                    .padding(.bottom, 8)
+            }
+            .padding(EdgeInsets(top: insets.top + 44 + 16, leading: 20, bottom: insets.bottom + 24, trailing: 12))
+            if let h = heart {
+                ShortsHeartBurst(at: h.point, animate: animate) { if heart == h { heart = nil } }
+                    .id(h.id)
+            }
+        }
+        .contentShape(Rectangle())
+        .gesture(SpatialTapGesture(count: 2).onEnded { v in
+            // 두 번 두드리면 좋아요 — 이미 누른 절은 취소하지 않고 하트만 피운다
+            if model.likeByDoubleTap(item.verseId, send: { work in Task { await work() } }) {
+                heart = HeartAt(point: v.location)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        })
+    }
+
+    @ViewBuilder private func notes(onBg: Bool) -> some View {
+        let warn: Color = onBg ? Bq.rgb(0xFDE68A) : Bq.amberFg
+        if model.loginPrompt {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(ShortsCopy.login).font(.body).foregroundStyle(onBg ? Color.white : Bq.body)
+                Button("로그인하기") { model.dismissNotice(); openLogin() }
+                    .buttonStyle(PrimaryButtonStyle()).frame(maxWidth: 200)
+            }
+        }
+        if let n = model.notice { Text(n).font(.body).foregroundStyle(warn) }
+        if model.audioVerse == item.verseId, narrator.failedVerse == item.verseId {
+            Text(ShortsCopy.audioFailed).font(.body).foregroundStyle(warn)
+        }
+    }
+
+    private func sideButtons(onBg: Bool) -> some View {
+        let playing = model.audioVerse == item.verseId && narrator.current == item.verseId
+        return VStack(spacing: 14) {
+            ShortsSideButton(glyph: item.liked ? "♥" : "♡", label: "\(item.likeCount)", description: ShortsCopy.likeDescription(item.likeCount, liked: item.liked),
+                             onBg: onBg, highlight: item.liked) { Task { await model.toggleLike(item.verseId) } }
+                .accessibilityIdentifier("shorts.like")
+            ShortsSideButton(glyph: "💬", label: "\(item.noteCount)", description: ShortsCopy.notesDescription(item.noteCount), onBg: onBg) {
+                openSheet(ShortsSheetTarget(kind: .notes, verseId: item.verseId))
+            }
+            ShortsSideButton(glyph: "🌱", label: "해설", description: "해설 보기", onBg: onBg) {
+                openSheet(ShortsSheetTarget(kind: .deeper, verseId: item.verseId))
+            }
+            ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: playing ? "듣기 정지" : "듣기", onBg: onBg) {
+                model.toggleAudio(item.verseId)
+            }
+            BqShareButton(request: .shorts(item, origin: origin, userCode: AuthModel.shared.user?.userCode)) {
+                ShortsSideButtonLabel(glyph: "↗", label: "공유", onBg: onBg, highlight: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("공유하기")
+            // 「…」 — 이 구절 카드(외우기·해설·내 말로 한 줄·나눔·건네기)
+            ShortsSideButton(glyph: "…", label: "더 보기", description: LoopCopy.verseCardMore, onBg: onBg) {
+                openSheet(ShortsSheetTarget(kind: .card, verseId: item.verseId))
+            }
+            .accessibilityIdentifier("shorts.card")
+        }
+    }
+}
+
+/// 반투명 원 위 흰 아이콘, 숫자는 아래. 누르는 영역 52
+private struct ShortsSideButton: View {
+    let glyph: String
+    let label: String
+    let description: String
+    let onBg: Bool
+    var highlight = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { ShortsSideButtonLabel(glyph: glyph, label: label, onBg: onBg, highlight: highlight) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(description)
+    }
+}
+
+private struct ShortsSideButtonLabel: View {
+    let glyph: String
+    let label: String
+    let onBg: Bool
+    let highlight: Bool
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(glyph).font(.title3.weight(.semibold))
+                .foregroundStyle(highlight ? (onBg ? Bq.rgb(0xFF7A8A) : Bq.accent) : (onBg ? Color.white : Bq.body))
+                .frame(width: 52, height: 52)
+                .background(onBg ? Color.black.opacity(ShortsLook.buttonAlpha) : Bq.softPanel, in: Circle())
+            Text(label).font(.footnote).foregroundStyle(onBg ? Color.white : Bq.muted)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(minWidth: 56)
+        .accessibilityElement(children: .ignore)
+    }
+}
+
+/// 본문을 주어진 칸 안에 스크롤 없이 — 길이 기준 크기(ShortsLook.fontPt, 사용자 글자 크기 반영)에서 시작해 칸 높이에 들어갈 때까지
+/// 0.5pt 눈금으로 줄인다(ShortsLook.fitPt, 바닥 10pt). 바닥에서도 넘치면 끝을 자른다.
+struct ShortsFittedVerse: View {
+    let text: String
+    let color: Color
+
+    static func size(_ text: String, width: CGFloat, height: CGFloat) -> CGFloat {
+        let base = UIFontMetrics(forTextStyle: .title2).scaledValue(for: ShortsLook.fontPt(text.count))
+        return ShortsLook.fitPt(base) { pt in ShortsLook.textHeight(text, pt: pt, width: width) <= height - 2 }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let pt = Self.size(text, width: g.size.width, height: g.size.height)
+            Text(text)
+                .font(.custom(ShortsLook.verseFontName, fixedSize: pt))
+                .lineSpacing(ShortsLook.lineSpacing(pt))
+                .foregroundStyle(color)
+                .frame(width: g.size.width, alignment: .topLeading)
+                .frame(maxHeight: g.size.height, alignment: .topLeading)
+                .clipped()
+        }
+    }
+}
+
+/// 두 번 두드린 자리에서 하트가 피어오른다
+private struct ShortsHeartBurst: View {
+    let at: CGPoint
+    let animate: Bool
+    let done: () -> Void
+    @State private var t: CGFloat = 0
+
+    var body: some View {
+        Text("♥").font(.system(size: 80)).foregroundStyle(Bq.rgb(0xFF5A6E))
+            .scaleEffect(0.6 + 0.6 * min(1, t * 2))
+            .opacity(t < 0.99 ? 1 : 0)
+            .position(x: at.x, y: at.y - t * 120)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                if animate { withAnimation(.easeOut(duration: 0.65)) { t = 1 } } else { t = 0.5 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (animate ? 0.7 : 0.4)) { done() }
+            }
+    }
+}
+
+private struct ShortsMessage<Action: View>: View {
+    let title: String
+    let text: String
+    @ViewBuilder let action: () -> Action
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(title).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
+                .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+            Text(text).font(.body).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
+            action()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 첫 진입 안내 — 손가락이 위로 미는 동작을 1.5초 한 번 보이고, 누르면 사라진다(안드로이드 CoachMark)
+private struct ShortsCoachMarkView: View {
+    let animate: Bool
+    let dismiss: () -> Void
+    @State private var lift: CGFloat = 0
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 12) {
+                Text("☝️").font(.system(size: 56))
+                    .offset(y: -lift * 140)
+                    .opacity(lift < 0.85 ? 1 : max(0, 1 - (lift - 0.85) / 0.3))
+                Text(ShortsCopy.hintTitle).font(Bq.display(20, relativeTo: .title3)).foregroundStyle(.white).multilineTextAlignment(.center)
+                Text(ShortsCopy.hintBody).font(.body).foregroundStyle(.white.opacity(0.9)).multilineTextAlignment(.center)
+                Text("화면을 누르면 시작해요").font(.footnote).foregroundStyle(.white.opacity(0.8))
+            }
+            .padding(32)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: dismiss)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(ShortsCopy.hintTitle). \(ShortsCopy.hintBody) 누르면 닫혀요.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { dismiss() }
+        .accessibilityIdentifier("shorts.coach")
+        .onAppear {
+            if animate { withAnimation(.easeInOut(duration: 1.5)) { lift = 1 } } else { lift = 1 }
+        }
+    }
+}
+
+/// 나눔·해설 — 바닥 시트. 60% 로 올라오고 끌어올리면 거의 전체. 위로 남는 자리에 구절이 보인다
+private struct ShortsSheetView: View {
+    let target: ShortsSheetTarget
+    let ref: String
+    var text: String = ""
+    var memorize: (Int) -> Void = { _ in }
+    let close: () -> Void
+
+    var body: some View {
+        let head: String = {
+            switch target.kind {
+            case .notes: return "이 말씀의 나눔"
+            case .deeper: return "말씀 더 깊이"
+            case .card: return LoopCopy.verseCardMore
+            }
+        }()
+        let title = head + (ref.isEmpty ? "" : " · \(ref)")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title).font(Bq.display(19, relativeTo: .headline)).foregroundStyle(Bq.title).lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: close) {
+                    Text("✕").font(.body).foregroundStyle(Bq.muted).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("닫기")
+            }
+            ScrollView {
+                switch target.kind {
+                case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true)
+                case .deeper: DeeperCardView(verseId: target.verseId)
+                case .card: VerseCardBody(target: VerseCardTarget(verseId: target.verseId, reference: ref, text: text), memorize: memorize)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .padding(.horizontal, 16).padding(.top, 12)
+        .background(Bq.page.ignoresSafeArea())
+        .presentationDetents([.fraction(0.6), .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// 홈 표지 카드 — 오늘 첫 구절의 그림 + 본문 첫 줄 + 「말씀 쇼츠 · 오늘 10절」 + 참조. 글 높이만큼만(최소 높이·위 여백 없음, 1.1.23).
+/// 그림을 못 쓰거나 피드를 못 받으면 그림 없는 카드. 쇼츠가 꺼진 배포(503 shorts_off)면 카드를 숨긴다.
+struct ShortsCoverCard: View {
+    let onOpen: () -> Void
+    @State private var outcome: ShortsCover.Outcome?
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        // 꺼져 자식이 없어도 task 가 돌도록 늘 있는 빈 칸에 붙인다
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(width: 0, height: 0).task { if outcome == nil { outcome = await ShortsCover.load() } }
+            if outcome != .off { card }
+        }
+    }
+
+    private var cover: ShortsCover.Cover? { if case .cover(let c)? = outcome { return c }; return nil }
+
+    private var card: some View {
+        let c = cover
+        let useBg = ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
+        let bg = c.flatMap { useBg ? ShortsBackgrounds.name(forVerse: $0.verseId) : nil }
+        let ink: Color = bg != nil ? .white : Bq.title
+        let soft: Color = bg != nil ? .white.opacity(0.88) : Bq.muted
+        let label = [c.map { ShortsCopy.coverLine($0.count) } ?? ShortsCopy.homeTitle, c?.ref, ShortsCopy.homeLine].compactMap { $0 }.joined(separator: " — ")
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return Button(action: onOpen) {
+            HStack(spacing: 12) {
+                if bg == nil { Text("🎬").font(.system(size: 34)) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(c.map { ShortsCopy.coverLine($0.count) } ?? ShortsCopy.homeTitle)
+                        .font(Bq.display(19, relativeTo: .headline)).foregroundStyle(ink)
+                    if let c { Text(c.text).font(.custom(ShortsLook.verseFontName, size: 17, relativeTo: .body)).foregroundStyle(ink).lineLimit(1) }
+                    Text(c?.ref ?? ShortsCopy.homeLine).font(.body.weight(.medium)).foregroundStyle(soft)
+                }
+                Spacer(minLength: 0)
+                Text("→").font(.body.weight(.bold)).foregroundStyle(soft)
+            }
+            // 그림이 있어도 글 높이만큼만 — 최소 높이로 글 위가 비지 않게(2026-11-30 사용자 지시, 안드로이드 1.1.23)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if let n = bg {
+                    Image(n).resizable().scaledToFill()
+                        .overlay(LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.62)], startPoint: .top, endPoint: .bottom))
+                } else {
+                    Bq.card
+                }
+            }
+            .clipShape(shape)
+            .overlay(shape.stroke(Bq.line.opacity(bg == nil ? 0.6 : 0), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("home.shorts")
+    }
+}

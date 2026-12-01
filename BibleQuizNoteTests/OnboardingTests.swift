@@ -73,4 +73,56 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(OnboardingIntroView.limitLine(nil), nil)
         XCTAssertEqual(OnboardingIntroView.limitLine(true), "하루 3구절씩 무료예요.")
     }
+
+    /// 화면에 붙인 키(안드로이드 ScreenHint·rememberHint 자리와 같은 22곳) — 모두 공용 안내로 풀리고, 22종을 빠짐없이 덮는다
+    static let attachedKeys = [
+        "access", "bible", "cert", "garden.first", "goldenbell.guide", "group.first", "group.start", "journal", "journey",
+        "library", "marks", "meadow", "meeting.first", "parallel", "plan", "qt", "quiz.firstResult", "quiz.recite",
+        "ranking", "settings", "stats", "topics",
+    ]
+
+    func testAttachedKeysResolve() {
+        var resolved: Set<Onboarding.Hint> = []
+        for key in Self.attachedKeys {
+            guard let h = Onboarding.Hint.forKey(key) else { return XCTFail("풀리지 않는 키 \(key)") }
+            resolved.insert(h)
+        }
+        XCTAssertEqual(resolved, Set(Onboarding.Hint.allCases), "모든 안내가 어느 화면엔가 붙어 있다")
+        XCTAssertEqual(Onboarding.Hint.forKey("cert"), .certFirst)
+        XCTAssertEqual(Onboarding.Hint.forKey("access"), .accessFirst)
+    }
+
+    func testLegacyGroupHintsMigrate() {
+        let d = freshDefaults()
+        d.set(true, forKey: "hint.group.first")
+        d.set(true, forKey: "hint.meeting.first")
+        d.set(false, forKey: "hint.group.start")
+        d.set(true, forKey: "hint.goldenbell.guide")
+        d.set(true, forKey: "onb.gardenFirst.seen")
+        let store = Onboarding(defaults: d)
+        XCTAssertTrue(store.isSeen(.groupFirst), "옛 모임 카드에서 본 안내는 다시 뜨지 않는다")
+        XCTAssertTrue(store.isSeen(.meetingFirst))
+        XCTAssertTrue(store.isSeen(.goldenbellGuide))
+        XCTAssertTrue(store.isSeen(.gardenFirst))
+        XCTAssertFalse(store.isSeen(.groupStart), "false 는 본 것이 아니다")
+        for (old, _) in Onboarding.legacyKeys { XCTAssertNil(d.object(forKey: old), "옛 키는 지운다 — \(old)") }
+        // 다시 보기 뒤 다시 열어도 옛 키가 되살리지 않는다
+        store.resetAll()
+        let reopened = Onboarding(defaults: d)
+        XCTAssertFalse(reopened.isSeen(.groupFirst))
+        XCTAssertFalse(d.bool(forKey: Onboarding.storeKey("group.first")))
+    }
+
+    func testLegacyNothingStoredIsNoop() {
+        let d = freshDefaults()
+        let store = Onboarding(defaults: d)
+        XCTAssertFalse(store.isSeen(.groupFirst))
+        XCTAssertFalse(store.isSeen(.meetingFirst))
+    }
+
+    func testGradeGardenEventDecodes() throws {
+        let json = #"{"score":100,"isCorrect":true,"verseText":"본문","verseId":1,"garden":{"event":"planted","stage":1,"nextReviewAt":null}}"#
+        let g = try JSONDecoder().decode(Grade.self, from: Data(json.utf8))
+        XCTAssertEqual(g.garden?.event, "planted")
+    }
 }

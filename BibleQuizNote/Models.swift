@@ -67,6 +67,15 @@ struct Grade: Decodable, Equatable {
     let verseId: Int
     var blanks: [GradedBlank]? = nil
     var talents: Talents? = nil
+    /// 정원 변화(planted·grew·…) — 첫 심김 결과 안내 조건(안드로이드 GardenEvent)
+    var garden: GradeGarden? = nil
+}
+
+struct GradeGarden: Decodable, Equatable {
+    var event: String? = nil
+    /// 채점 뒤 단계(0 씨앗 … 4 열매) — 결과 「다음 한 걸음」의 열매 판정·구절 카드의 정원 상태
+    var stage: Int? = nil
+    var nextReviewAt: String? = nil
 }
 
 /// 출제 본문의 어절 하나. 빈칸 어절은 번호와 빈칸 뒤에 붙은 글자(조사·구두점)를 갖는다.

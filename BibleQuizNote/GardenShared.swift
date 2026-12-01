@@ -28,7 +28,8 @@ enum GardenPath: Hashable {
 enum GardenAction: Equatable {
     case push(GardenPath)
     /** 그 말씀으로 퀴즈 한 판(/?retry=, /?verse=) — 정원 화면이 시트로 띄운다 */
-    case quiz(verseId: Int, recite: Bool = false)
+    /** from: 들어온 곳(journey·library…) — 결과 맨 위 돌아가기(말씀 순환 1-1) */
+    case quiz(verseId: Int, recite: Bool = false, from: String? = nil)
     /** 새 말씀 심기·퀴즈로(/, /?new=1) — 퀴즈 탭으로 */
     case newQuiz
     /** 정원 첫 화면으로(/garden) */
@@ -53,7 +54,7 @@ enum GardenRouter {
         let q = query(noFragment)
         let parts = pathOnly.split(separator: "/").map(String.init)
         if parts.isEmpty {
-            if let v = q["retry"].flatMap(Int.init) ?? q["verse"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite") }
+            if let v = q["retry"].flatMap(Int.init) ?? q["verse"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite", from: LoopRules.from(q["from"])) }
             return .newQuiz
         }
         switch parts[0] {
@@ -62,7 +63,8 @@ enum GardenRouter {
         case "stats": return .push(.stats)
         case "ranking": return .push(.ranking)
         case "meadow": return .push(.meadow)
-        case "cert", "recover": return .push(.cert)
+        // /recover 는 계정 복구다(인증서 화면이 아니다) — 토큰이 링크 해시에 있어 앱(RootView, RecoveryLink)이 연다
+        case "cert": return .push(.cert)
         case "advent": return .push(.advent)
         case "login": return .login
         case "group": return .group
@@ -80,7 +82,8 @@ enum GardenRouter {
             if parts.count > 1 { return .push(.decorShare(token: parts[1])) }
             return .unknown
         case "gift-pass":
-            if parts.count > 1 { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
+            // 맛보기(/gift-pass/preview)는 웹 화면이다(안드로이드 NativeRoutes 와 같다)
+            if parts.count > 1, parts[1] != "preview" { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
             return .unknown
         case "bible":
             if parts.count > 2, let b = Int(parts[1]), let c = Int(parts[2]) { return .push(.chapter(bookId: b, chapter: c)) }
@@ -209,7 +212,9 @@ enum GardenNet {
         config.httpShouldSetCookies = true
         config.httpCookieAcceptPolicy = .always
         config.timeoutIntervalForRequest = 20
+        // 사용자별 응답만 오가는 통로 — 늘 새로 받고(정책) 디스크에도 남기지 않는다(urlCache=nil, 2026-12-01 Api.swift 와 같은 규칙)
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         return URLSession(configuration: config)
     }()
 
