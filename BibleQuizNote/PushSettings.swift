@@ -100,7 +100,9 @@ enum PushApi {
         config.httpShouldSetCookies = true
         config.httpCookieAcceptPolicy = .always
         config.timeoutIntervalForRequest = 20
+        // 사용자별 응답만 오가는 통로 — 늘 새로 받고(정책) 디스크에도 남기지 않는다(urlCache=nil, 2026-12-01 Api.swift 와 같은 규칙)
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         return URLSession(configuration: config)
     }()
 

@@ -139,6 +139,8 @@ final class Onboarding: ObservableObject {
     /// 설정 「앱 사용법 다시 보기」 — 환영 안내와 모든 카드를 처음 상태로
     func resetAll() {
         for h in Hint.allCases { defaults.removeObject(forKey: Self.storeKey(h.id)) }
+        // 앱 전용 안내(공용 목록 밖) — 말씀 쇼츠 코치마크
+        defaults.removeObject(forKey: ShortsCoachMark.key)
         for g in Self.generations { defaults.set(true, forKey: Self.storeKey(Self.seedKey(g))) }
         defaults.set(false, forKey: Self.introKey)
         seen = []

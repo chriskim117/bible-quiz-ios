@@ -69,6 +69,26 @@ final class FlowUITests: XCTestCase {
         shot("recite-result")
     }
 
+    /// 말씀 쇼츠 — 실제 피드(GET /api/shorts/feed)로 한 장이 뜨고, 위로 밀어 넘기고, ✕ 로 홈에 돌아온다
+    func testShortsSwipeAndClose() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "shorts"]
+        app.launch()
+        let quizButton = app.buttons["shorts.memorize"].firstMatch
+        XCTAssertTrue(quizButton.waitForExistence(timeout: 30), "쇼츠 첫 장이 뜨지 않았다")
+        let coach = app.descendants(matching: .any)["shorts.coach"]
+        if coach.exists { coach.tap() }
+        XCTAssertTrue(quizButton.label.contains("퀴즈로 풀어보기"))
+        XCTAssertTrue(app.buttons["shorts.like"].firstMatch.exists, "좋아요 단추가 없다")
+        shot("shorts-1")
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["shorts.memorize"].firstMatch.waitForExistence(timeout: 10), "넘긴 장이 보이지 않는다")
+        shot("shorts-2")
+        app.buttons["shorts.close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["home.startQuiz"].firstMatch.waitForExistence(timeout: 15), "닫은 뒤 홈으로 돌아오지 않았다")
+        shot("shorts-closed-home")
+    }
+
     func testGardenThenStats() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "garden"]
@@ -103,6 +123,10 @@ final class FlowUITests: XCTestCase {
         let apple = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple")).firstMatch
         XCTAssertTrue(guest.waitForExistence(timeout: 20) || apple.exists, "계정 칸이 보이지 않는다")
         shot("settings-account")
+        // 사용자 차단(App Store 1.2) — 「차단한 사용자」 칸은 로그인한 회원에게만. CI 는 손님이라 없어야 한다
+        if guest.exists {
+            XCTAssertFalse(app.staticTexts["차단한 사용자"].exists, "손님에게 차단 목록 칸이 보인다")
+        }
     }
 
     func testBibleOpenGenesisOneAndNext() {

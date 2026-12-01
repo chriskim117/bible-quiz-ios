@@ -175,11 +175,19 @@ struct GardenView: View {
     @State private var path: [GardenPath] = []
     @State private var sheet: GardenSheet?
     @State private var refresh = 0
+    /// 바깥 링크·알림이 연 정원 하위 화면(RootView.open → AppLinkInbox)
+    @ObservedObject private var inbox = AppLinkInbox.shared
 
     var body: some View {
         NavigationStack(path: $path) {
             GardenHome(model: model)
                 .navigationDestination(for: GardenPath.self) { GardenDestination(path: $0) }
+        }
+        .onReceive(inbox.$garden.compactMap { $0 }) { p in
+            inbox.garden = nil
+            sheet = nil
+            path = []
+            route(p)
         }
         .environment(\.gardenGo, GardenGo(run: route))
         .environment(\.gardenRefresh, refresh)
