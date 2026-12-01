@@ -6,18 +6,93 @@ struct AccountSection: View {
     @ObservedObject var auth: AuthModel
     @State private var showWithdraw = false
     @Environment(\.colorScheme) private var scheme
+    /// 닉네임·출석·브리핑·수단 연결·공개 설정·문의 답변 수(AccountExtras.swift — 안드로이드 Account.kt 와 같은 API·문장)
+    @StateObject private var extras = AccountExtrasModel()
+    @State private var nicknameAsk: String?
+    @State private var linkAsk: String?
 
     var body: some View {
+        // Group 에 붙인 수식어는 안의 칸마다 붙는다 — 불러오기·확인 창은 계정 칸 하나에만 붙인다
+        Group {
+            accountSectionWithEffects
+            if let me = auth.me, me.user != nil { memberSections(me) }
+        }
+    }
+
+    private var accountSectionWithEffects: some View {
+        accountSection
+        // 사람이 바뀌면(로그인·로그아웃) 다시 읽는다
+        .task(id: auth.user?.userCode ?? "guest") { await extras.load(loggedIn: auth.user != nil) }
+        .confirmationDialog("닉네임을 '\(nicknameAsk ?? "")' 로 정할까요?", isPresented: Binding(get: { nicknameAsk != nil }, set: { if !$0 { nicknameAsk = nil } }),
+                            titleVisibility: .visible) {
+            Button("이 닉네임으로 정하기") {
+                if let name = nicknameAsk { Task { await extras.setNickname(name, auth: auth) } }
+                nicknameAsk = nil
+            }
+            Button("다시 고를게요", role: .cancel) { nicknameAsk = nil }
+        } message: {
+            Text("한 번 정하면 다시는 바꿀 수 없어요.")
+        }
+        .confirmationDialog(AccountLink.confirmTitle, isPresented: Binding(get: { linkAsk != nil }, set: { if !$0 { linkAsk = nil } }),
+                            titleVisibility: .visible) {
+            Button("연결하기") {
+                if let p = linkAsk { Task { await extras.startLink(p, auth: auth) } }
+                linkAsk = nil
+            }
+            Button("취소", role: .cancel) { linkAsk = nil }
+        } message: {
+            Text(AccountLink.confirmMessage)
+        }
+    }
+
+    /// 로그인한 사람의 칸 — 출석·달란트, 내 활동(브리핑·로그인 수단 연결·조원에게 보일 것)
+    @ViewBuilder
+    private func memberSections(_ me: MeResponse) -> some View {
+        Section("출석 · 달란트") {
+            if let t = extras.talents {
+                AttendanceTalentsView(talents: t, busy: extras.busy, error: extras.attendNotice) {
+                    Task { await extras.attend() }
+                }
+            } else if !extras.failed.contains("talents") {
+                Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted)
+            }
+            if !extras.failed.isEmpty && extras.failed != ["briefing"] {
+                Text("일부 계정 정보를 불러오지 못했어요. 다시 확인해 주세요.").font(.footnote).foregroundStyle(Bq.amberFg)
+                Button("계정 정보 다시 불러오기") { Task { await extras.load(loggedIn: true) } }
+                    .accessibilityIdentifier("account.reload")
+            }
+        }
+        Section("내 활동") {
+            BriefingDisclosure(model: extras)
+            ProviderLinkRows(me: me, busy: extras.busy == "link") { provider in
+                if extras.busy == nil { linkAsk = provider }
+            }
+            LastActiveToggle(model: extras)
+        }
+    }
+
+    private var accountSection: some View {
         Section("계정") {
             if let user = auth.user {
+                if auth.me?.loginSwitchWarning == true {
+                    Text("최근 로그인이 반복됐습니다. 본인이 아니라면 연결된 카카오·구글 계정의 보안을 확인하고 고객지원에 문의해 주세요.")
+                        .font(.footnote).foregroundStyle(Bq.amberFg)
+                }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(user.nickname ?? "회원").font(.headline).foregroundStyle(Bq.title)
+                    Text(user.nickname ?? "닉네임을 정해주세요").font(.headline).foregroundStyle(Bq.title)
                     if let code = user.userCode {
                         Text("회원코드 \(code)").font(.footnote).foregroundStyle(Bq.muted).textSelection(.enabled)
                     }
                     Text("로그인 수단: \(providerNames(user.providers))").font(.footnote).foregroundStyle(Bq.muted)
                 }
                 .accessibilityElement(children: .combine)
+                if user.nicknameLocked == false {
+                    NicknameSetterView(busy: extras.busy == "nickname") { name in
+                        if extras.busy == nil { nicknameAsk = name }
+                    }
+                } else if user.nicknameLocked == true {
+                    Text("닉네임은 한 번 정하면 바꿀 수 없어요.").font(.footnote).foregroundStyle(Bq.muted)
+                }
                 Button {
                     Task { await auth.logout() }
                 } label: {
@@ -37,6 +112,7 @@ struct AccountSection: View {
                     .frame(height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(auth.busy != nil)
+                    .task { await auth.fetchAppleNonce() } // 서버 nonce 를 미리 받는다(onRequest 는 동기)
                     providerButton("카카오로 계속하기", provider: "kakao", bg: Bq.rgb(0xFEE500), fg: Bq.rgb(0x191919))
                     providerButton("구글로 계속하기", provider: "google", bg: Bq.card, fg: Bq.body, border: true)
                     Text("계속하면 이용약관과 개인정보처리방침에 동의하는 것으로 봐요. 이름·이메일은 받지 않아요.")
@@ -54,9 +130,25 @@ struct AccountSection: View {
             if let m = auth.message {
                 Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.message")
             }
-            // 제보 답변은 문의 내역으로 온다(안드로이드 계정 화면의 「내 문의 내역 보기」), 로그인 없이 되는 길은 고객지원
-            NavigationLink(value: CommonRoute.reports) { Text("내 문의 내역 보기").foregroundStyle(Bq.body) }
-                .accessibilityIdentifier("account.reports")
+            if let m = extras.notice {
+                Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.extras.message")
+            }
+            // 제보 답변은 문의 내역으로 온다(안드로이드 계정 화면의 「내 문의 내역 보기」), 로그인 없이 되는 길은 고객지원.
+            // 새 답변 수는 안드로이드 계정 화면 종(ReportsBell)의 빨간 점·「새 답변 N건」과 같은 값(GET /api/report/unread)
+            NavigationLink(value: CommonRoute.reports) {
+                HStack {
+                    Text("내 문의 내역 보기").foregroundStyle(Bq.body)
+                    Spacer()
+                    if extras.unread > 0 {
+                        Text("새 답변 \(extras.unread)건").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .background(Color(red: 0.94, green: 0.27, blue: 0.27), in: Capsule())
+                    }
+                }
+            }
+            .accessibilityLabel(extras.unread > 0 ? "내 문의 내역 보기 — 새 답변 \(extras.unread)건" : "내 문의 내역 보기")
+            .accessibilityIdentifier("account.reports")
+            .onAppear { Task { await extras.refreshUnread() } }
             NavigationLink(value: CommonRoute.support) { Text("고객지원").foregroundStyle(Bq.body) }
         }
         .sheet(isPresented: $showWithdraw) { WithdrawView(auth: auth) }

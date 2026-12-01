@@ -6,10 +6,15 @@ options:
   developmentLanguage: ko
 settings:
   base:
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "1.1.25"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
+# 카카오톡 공유(KakaoSDKShare). 키(KAKAO_NATIVE_APP_KEY)가 비면 SDK 를 깨우지 않는다
+packages:
+  KakaoSDK:
+    url: https://github.com/kakao/kakao-ios-sdk
+    exactVersion: 2.30.0
 targets:
   BibleQuizNote:
     type: application
@@ -23,10 +28,25 @@ targets:
       # 위젯과 같은 날짜·구절 규칙 — 앱 쪽에도 넣어 단위 시험이 본다
       - path: TodayVerseWidget/TodayVerseCore.swift
     dependencies:
-      - target: TodayVerseWidget
-        embed: true
+      # 「오늘의 말씀」 위젯(TodayVerseWidget)은 대한성서공회 약정 확인 전까지 출시판에 싣지 않는다 — 안드로이드와 같은 결정
+      # (NATIVE-FULL-DESIGN-20261019 「릴리스 꺼짐 유지 — 약정 확인 전」, 안드로이드 관문 ALLOW_TODAY_WIDGET). 2026-12-01 iOS 출시 점검에서
+      # iOS 만 싣고 있던 것을 뺐다. 약정이 확인되면 아래 두 줄을 되살린다(타깃·코드는 그대로 둔다).
+      #   - target: TodayVerseWidget
+      #     embed: true
+      - package: KakaoSDK
+        product: KakaoSDKCommon
+      - package: KakaoSDK
+        product: KakaoSDKTemplate
+      - package: KakaoSDK
+        product: KakaoSDKShare
     settings:
       base:
+        # 유입 두 줄기(설계 ACQUISITION-KAKAO-INSTAGRAM-DESIGN-20261130) — 둘 다 앱에 실리는 공개 값. 비면 지금처럼 기기 공유 시트만.
+        # 키를 넣을 때는 KAKAO_URL_SCHEME 도 kakao<키> 로 함께 준다(예: xcodebuild KAKAO_NATIVE_APP_KEY=abc KAKAO_URL_SCHEME=kakaoabc).
+        # 빈 키일 때의 스킴은 카카오가 쓰지 않는 값이다 — 앱은 키가 비면 어떤 kakaolink 도 받지 않는다(KakaoLinkIn)
+        KAKAO_NATIVE_APP_KEY: ""
+        KAKAO_URL_SCHEME: bqkakao-unset
+        META_APP_ID: ""
         PRODUCT_BUNDLE_IDENTIFIER: com.biblequiznote.app
         PRODUCT_NAME: BibleQuizNote
         TARGETED_DEVICE_FAMILY: "1"
@@ -60,6 +80,19 @@ targets:
           - CFBundleURLName: com.biblequiznote.app.open
             CFBundleURLSchemes:
               - biblequiznote
+          # 카카오톡 「앱에서 열기」 실행 값(kakao<키>://kakaolink?path=…)
+          - CFBundleURLName: com.biblequiznote.app.kakao
+            CFBundleURLSchemes:
+              - $(KAKAO_URL_SCHEME)
+        # 카카오 SDK(카카오톡 공유)·인스타 스토리 공유가 여는 앱이 있는지 묻는 주소
+        LSApplicationQueriesSchemes:
+          - kakaokompassauth
+          - kakaolink
+          - kakaotalk
+          - kakaoplus
+          - instagram-stories
+        KAKAO_NATIVE_APP_KEY: $(KAKAO_NATIVE_APP_KEY)
+        META_APP_ID: $(META_APP_ID)
         BQApiOrigin: https://play.biblequiznote.com
   # 홈 화면 「오늘의 말씀」 위젯. App Group 없이(서명 불필요) 공개 장 API 를 직접 읽는다
   TodayVerseWidget:

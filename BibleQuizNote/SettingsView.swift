@@ -18,6 +18,8 @@ struct SettingsView: View {
     @ObservedObject var auth: AuthModel = .shared
     @ObservedObject private var bgm = Bgm.shared
     @State private var path = NavigationPath()
+    /// 바깥 링크·알림이 연 공통 화면(RootView.open → AppLinkInbox) — 도움말·고객지원·문의 내역·약관
+    @ObservedObject private var inbox = AppLinkInbox.shared
 
     init(openHome: @escaping () -> Void = {}) {
         self.openHome = openHome
@@ -40,6 +42,9 @@ struct SettingsView: View {
                 .listRowBackground(Color.clear)
 
                 AccountSection(auth: auth)
+
+                // 사용자 차단(App Store 1.2) — 로그인했을 때만. 차단은 나눔·모임 글의 「차단」 단추로, 여기서는 보고 푼다
+                if auth.user != nil { BlockedUsersSection() }
 
                 // 알림(APNs)·내 이용권(App Store 구독) — PushSettings.swift·StoreSubscriptionView.swift
                 Section("알림 · 이용권") {
@@ -144,6 +149,11 @@ struct SettingsView: View {
             .refreshable { await auth.refresh() }
         }
         .environment(\.bqGo, BqGoAction(run: handle))
+        .onReceive(inbox.$settings.compactMap { $0 }) { p in
+            inbox.settings = nil
+            path = NavigationPath()
+            if let r = CommonRoute(path: p) { path.append(r) }
+        }
         .bqAppearance()
     }
 

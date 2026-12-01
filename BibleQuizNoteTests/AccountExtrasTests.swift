@@ -1,0 +1,133 @@
+import XCTest
+@testable import BibleQuizNote
+
+/// 계정 칸 계약 — 서버 app/api/{talents,attendance,briefing,account/privacy,report/unread,auth/nickname,auth/link,auth/app/redeem}
+/// 의 응답 모양과 안드로이드 Account.kt·NativeAuthFlow.kt 의 해석이 iOS 와 같은지 잠근다.
+final class AccountExtrasTests: XCTestCase {
+    private func data(_ s: String) -> Data { Data(s.utf8) }
+
+    // MARK: 닉네임 규칙 — 웹이 만든 기대값(안드로이드 AccountTest 와 같은 파일)
+
+    func testNicknameRulesMatchWebFixture() throws {
+        struct Case: Decodable { let name: String; let error: String? }
+        let url = try XCTUnwrap(Bundle(for: AccountExtrasTests.self).url(forResource: "NicknameCases", withExtension: "json"))
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        XCTAssertGreaterThanOrEqual(cases.count, 20)
+        for c in cases { XCTAssertEqual(Nickname.validate(c.name), c.error, "닉네임 \(c.name)") }
+        XCTAssertEqual(Nickname.normalize("  새벽   이슬  "), "새벽 이슬")
+    }
+
+    func testNicknameReplyMustEchoSentNameAndLock() {
+        XCTAssertNotNil(AccountDecode.nickname(data(#"{"nickname":"새벽 이슬","nicknameLocked":true}"#), sent: "새벽 이슬"))
+        XCTAssertNil(AccountDecode.nickname(data(#"{"nickname":"다른이름","nicknameLocked":true}"#), sent: "새벽 이슬"))
+        XCTAssertNil(AccountDecode.nickname(data(#"{"nickname":"새벽 이슬","nicknameLocked":false}"#), sent: "새벽 이슬"))
+        XCTAssertNil(AccountDecode.nickname(data(#"{"error":"이미 누군가 쓰고 있는 닉네임이에요. 다른 이름으로 정해주세요","code":"TAKEN"}"#), sent: "새벽 이슬"))
+    }
+
+    func testMeDecodesNicknameLockedAndSwitchWarning() throws {
+        let json = #"{"revoked":false,"loginSwitchWarning":true,"user":{"nickname":null,"nicknameLocked":false,"userCode":"AB12CD34","isAdult":false,"plan":null,"providers":{"kakao":true,"google":false,"apple":false}},"providers":{"kakao":true,"google":true,"apple":true}}"#
+        let me = try JSONDecoder().decode(MeResponse.self, from: data(json))
+        XCTAssertEqual(me.user?.nicknameLocked, false)
+        XCTAssertEqual(me.loginSwitchWarning, true)
+    }
+
+    // MARK: 출석·달란트
+
+    func testTalentsDecodesServerShape() throws {
+        // app/api/talents 의 실제 모양(tiers·cert:null·plantedToday 같은 더 있는 필드는 무시한다)
+        let json = #"{"balance":1250,"attendedToday":false,"canEarn":true,"premium":true,"remaining":{"quiz":7,"quizLimit":10,"retry":3,"retryLimit":5,"commentary":4,"commentaryLimit":5,"cert":null,"certLimit":3},"tiers":{"free":{"quiz":3}},"plantedToday":2,"plantedTotal":40}"#
+        let t = try XCTUnwrap(AccountDecode.talents(data(json)))
+        XCTAssertEqual(t.balance, 1250)
+        XCTAssertTrue(t.premium)
+        XCTAssertEqual(TalentCopy.cells(t.remaining).map(\.1), ["3/10", "2/5", "1/5"]) // 웹처럼 쓴 수/한도
+        XCTAssertEqual(TalentCopy.earnLine(t), "출석하면 50 달란트가 쌓이고 그날이 출석표에 남아요.")
+        XCTAssertNil(AccountDecode.talents(data(#"{"balance":-1,"attendedToday":false,"premium":false,"remaining":{"quiz":0,"quizLimit":3,"retry":0,"retryLimit":3,"commentary":0,"commentaryLimit":1}}"#)))
+        XCTAssertNil(AccountDecode.talents(data(#"{"balance":10,"attendedToday":false,"premium":false}"#))) // remaining 없음
+        XCTAssertNil(AccountDecode.talents(data(#"{"error":"잠시 후 다시 시도해 주세요."}"#)))
+    }
+
+    func testFreeTalentCopy() throws {
+        let t = TalentsReply(balance: 0, attendedToday: true, premium: false,
+                             remaining: .init(quiz: 0, quizLimit: 3, retry: 0, retryLimit: 3, commentary: 0, commentaryLimit: 1))
+        XCTAssertEqual(TalentCopy.earnLine(t), "오늘 출석이 기록에 남았어요 — 기록 화면의 출석표에서 볼 수 있어요.")
+        XCTAssertEqual(TalentCopy.noticeFree, "달란트는 구독 회원부터 모여요")
+    }
+
+    func testAttendanceNeedsAllFields() {
+        let a = AccountDecode.attendance(data(#"{"attendedToday":true,"eligible":true,"granted":true,"earned":50,"balance":1300}"#))
+        XCTAssertEqual(a, AttendanceReply(attendedToday: true, granted: true, earned: 50, balance: 1300))
+        XCTAssertNil(AccountDecode.attendance(data(#"{"attendedToday":true,"balance":1300}"#)))
+    }
+
+    // MARK: 브리핑·공개 설정·문의 답변 수
+
+    func testBriefingNullAndFull() throws {
+        let none = try XCTUnwrap(AccountDecode.briefing(data(#"{"briefing":null}"#)))
+        XCTAssertNil(none.briefing)
+        XCTAssertNil(AccountDecode.briefing(data(#"{"premium":false}"#))) // briefing 키가 없으면 응답이 아니다
+        let json = #"{"premium":true,"briefing":{"weekKey":"2026-W49","stats":{"planted":3,"fruits":12,"dawn":1,"notes":0},"dueTop":[{"verseId":45318,"reference":"요한복음 3:16"}],"suggestion":{"kind":"water","label":"잊히기 전에 물 줄 말씀부터 돌봐요","href":"/garden"},"coach":null}}"#
+        let b = try XCTUnwrap(AccountDecode.briefing(data(json))?.briefing)
+        XCTAssertEqual(b.stats.fruits, 12)
+        XCTAssertEqual(b.dueTop.first?.verseId, 45318)
+        XCTAssertEqual(b.suggestion?.href, "/garden")
+        // /?retry= 는 앱 경로에서 그 절의 퀴즈다(브리핑 「물주기 →」)
+        XCTAssertEqual(AppRoute.of("/?retry=45318"), .quiz(.of(verseId: 45318, recite: false)))
+    }
+
+    func testPrivacyAndUnread() {
+        XCTAssertEqual(AccountDecode.privacy(data(#"{"showLastActive":false}"#)), PrivacyReply(showLastActive: false))
+        XCTAssertNil(AccountDecode.privacy(data(#"{"error":"로그인이 필요해요"}"#)))
+        XCTAssertEqual(AccountDecode.unread(data(#"{"unread":2}"#)), 2)
+        XCTAssertEqual(AccountDecode.unread(data(#"{"unread":0}"#)), 0)
+        XCTAssertNil(AccountDecode.unread(data(#"{"unread":-1}"#)))
+        XCTAssertNil(AccountDecode.unread(data(#"{"unread":"3"}"#)))
+    }
+
+    // MARK: 로그인 수단 연결
+
+    private let state = "link_" + String(repeating: "A", count: 43)
+    private let origin = URL(string: "https://biblequiznote.com")!
+
+    func testLinkStartURLFromAuthorizeURL() throws {
+        XCTAssertEqual(AccountDecode.linkURL(data(#"{"url":"https://kauth.kakao.com/oauth/authorize?state=x"}"#)), "https://kauth.kakao.com/oauth/authorize?state=x")
+        XCTAssertNil(AccountDecode.linkURL(data(#"{"error":"로그인 수단이 준비되지 않았습니다."}"#)))
+
+        let google = "https://accounts.google.com/o/oauth2/v2/auth?client_id=c&state=\(state)&prompt=login"
+        let url = try XCTUnwrap(AccountLink.startURL(authorize: google, origin: origin, challenge: "ch"))
+        let c = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(c.host, "biblequiznote.com")
+        XCTAssertEqual(c.path, "/api/auth/app/link-start")
+        let q = Dictionary(uniqueKeysWithValues: (c.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(q, ["provider": "google", "state": state, "app_challenge": "ch"])
+
+        let kakao = "https://kauth.kakao.com/oauth/authorize?state=\(state)"
+        XCTAssertEqual(AccountLink.startURL(authorize: kakao, origin: origin, challenge: "ch")
+            .flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "provider" }?.value }, "kakao")
+    }
+
+    func testLinkStartRejectsForeignOrMalformed() {
+        XCTAssertNil(AccountLink.startURL(authorize: "https://evil.example/oauth?state=\(state)", origin: origin, challenge: "ch"))
+        XCTAssertNil(AccountLink.startURL(authorize: "http://kauth.kakao.com/oauth?state=\(state)", origin: origin, challenge: "ch"))
+        XCTAssertNil(AccountLink.startURL(authorize: "https://kauth.kakao.com:8443/oauth?state=\(state)", origin: origin, challenge: "ch"))
+        XCTAssertNil(AccountLink.startURL(authorize: "https://kauth.kakao.com/oauth?state=login_abc", origin: origin, challenge: "ch"))
+        XCTAssertNil(AccountLink.startURL(authorize: "https://kauth.kakao.com/oauth", origin: origin, challenge: "ch"))
+    }
+
+    func testRedeemPathOutcome() {
+        // continueSocialLink: 끝 → 절대 주소 /login?linked=, 다음 재인증 → 공급자 인가 URL, 실패 → /login?error=
+        XCTAssertEqual(AccountLink.outcome("https://biblequiznote.com/login?linked=google"), .linked("google"))
+        XCTAssertEqual(AccountLink.outcome("/login?linked=kakao"), .linked("kakao"))
+        let next = "https://kauth.kakao.com/oauth/authorize?state=\(state)"
+        XCTAssertEqual(AccountLink.outcome(next), .next(next))
+        XCTAssertEqual(AccountLink.outcome("https://biblequiznote.com/login?error=link_conflict"), .failed("link_conflict"))
+        XCTAssertEqual(AccountLink.outcome("/login?error=link_expired"), .failed("link_expired"))
+        XCTAssertEqual(AccountLink.outcome("/account"), .failed("oauth_failed"))
+    }
+
+    func testLinkSentencesMatchWeb() {
+        XCTAssertEqual(AccountLink.linkedMessage("kakao"), "카카오 계정이 연결됐어요. 어느 쪽으로 로그인해도 같은 기록을 만나요.")
+        XCTAssertEqual(AccountLink.error("link_conflict"), "그 계정은 이미 다른 사용자에 연결돼 있어요. 계정 복구가 필요하면 로그인 없이도 되는 고객지원(/support)으로 알려주세요.")
+        XCTAssertEqual(AccountLink.error("unknown"), "문제가 생겼어요. 다시 시도해 주세요.")
+        XCTAssertEqual(AccountLink.errorMessages.count, 9)
+    }
+}

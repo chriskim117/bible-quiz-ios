@@ -175,11 +175,19 @@ struct GardenView: View {
     @State private var path: [GardenPath] = []
     @State private var sheet: GardenSheet?
     @State private var refresh = 0
+    /// 바깥 링크·알림이 연 정원 하위 화면(RootView.open → AppLinkInbox)
+    @ObservedObject private var inbox = AppLinkInbox.shared
 
     var body: some View {
         NavigationStack(path: $path) {
             GardenHome(model: model)
                 .navigationDestination(for: GardenPath.self) { GardenDestination(path: $0) }
+        }
+        .onReceive(inbox.$garden.compactMap { $0 }) { p in
+            inbox.garden = nil
+            sheet = nil
+            path = []
+            route(p)
         }
         .environment(\.gardenGo, GardenGo(run: route))
         .environment(\.gardenRefresh, refresh)
@@ -280,6 +288,8 @@ struct GardenHome: View {
             explainCard(due: due)
             summaryTiles(s, due: due.count, fruits: fruits.count)
             SeasonGardenCard()
+            // 내 정원 듣기 — 안드로이드 PlaylistCard 와 같은 자리(절기 카드 다음)
+            GardenPlaylistCard(premium: s.premium == true, plantedCount: s.planted.count)
             GardenPaperLink(title: "📚 말씀 서재 — 산상수훈·사랑장·믿음장, 120권을 한 권씩", bg: 0xF7F3E6, line: 0xD8CFAE, fg: 0x7B6534) { go("/library") }
             GardenPaperLink(title: "🏅 암송 인증 도전 — 한 장을 통째로, 통과하면 인증서", bg: 0xFAF7EE, line: 0xE3D9BB, fg: 0x8A6D2F) { go("/cert") }
             if let d = s.dawn, (d.streak ?? 0) > 0 || d.everWatered == true { GardenDawnCard(dawn: d) }
