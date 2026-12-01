@@ -184,7 +184,7 @@ struct GroupHomeView: View {
     @State private var closeOpen = false
     @State private var closeName = ""
     @State private var login = false
-    @State private var share: GroupShareItem?
+    @State private var share: BqShareRequest?
     @State private var boardOpen = false
     @State private var forestOpen = false
     @State private var recordsOpen = false
@@ -230,7 +230,7 @@ struct GroupHomeView: View {
             Button("취소", role: .cancel) {}
         } message: { c in Text(c.message) }
         .sheet(item: $card) { GroupMemberCardSheet(nickname: $0.id, model: model, go: go) }
-        .sheet(item: $share) { GroupShareSheet(items: $0.items) }
+        .bqShareHost($share)
         .sheet(isPresented: $login, onDismiss: { Task { await model.load() } }) { GroupLoginSheet() }
     }
 
@@ -359,7 +359,7 @@ struct GroupHomeView: View {
         GroupCard {
             Text(g.name).font(Bq.display(19, relativeTo: .headline)).bold()
             Text("조원 \(g.members?.count ?? 0) / \(g.maxMembers ?? 0)명").font(.subheadline).foregroundStyle(Bq.muted)
-            Button("카카오톡으로 초대하기") { if let u = inviteUrl { share = GroupShareItem(items: ["\(GroupText.inviteText(g.name))\n\(u)"]) } }
+            Button("카카오톡으로 초대하기") { if let u = inviteUrl { share = .groupInvite(name: g.name, url: u, origin: origin) } }
                 .buttonStyle(PrimaryButtonStyle())
             if let u = inviteUrl { Text(u).font(.subheadline).textSelection(.enabled).frame(maxWidth: .infinity) }
             GroupLink("새 링크 만들기 (지금 링크는 못 쓰게 돼요)") {
@@ -373,7 +373,7 @@ struct GroupHomeView: View {
                     Text(url).font(.subheadline).textSelection(.enabled)
                     if let exp = r.inviteExpiresAt { Text("이 링크는 \(GroupDate.monthDay(exp))까지 쓸 수 있어요.").font(.subheadline) }
                     HStack(spacing: 16) {
-                        Button("새 링크 다시 보내기") { share = GroupShareItem(items: ["\(GroupText.inviteText(g.name))\n\(url)"]) }.font(.body.bold())
+                        Button("새 링크 다시 보내기") { share = .groupInvite(name: g.name, url: url, origin: origin) }.font(.body.bold())
                         Button("확인했어요") { model.rotated = nil }
                     }
                     .frame(minHeight: 44)

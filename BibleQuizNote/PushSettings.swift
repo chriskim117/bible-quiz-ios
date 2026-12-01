@@ -100,7 +100,9 @@ enum PushApi {
         config.httpShouldSetCookies = true
         config.httpCookieAcceptPolicy = .always
         config.timeoutIntervalForRequest = 20
+        // 사용자별 응답만 오가는 통로 — 늘 새로 받고(정책) 디스크에도 남기지 않는다(urlCache=nil, 2026-12-01 Api.swift 와 같은 규칙)
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         return URLSession(configuration: config)
     }()
 
@@ -258,9 +260,16 @@ final class PushController: ObservableObject {
     }
 }
 
-/// 알림 설정 화면 — 안드로이드 설정의 「알림과 오늘의 퀴즈」 카드 중 기기 알림 켜기·끄기(PushToggleNative).
+/// 알림 설정 화면 — 안드로이드 설정의 「알림과 오늘의 퀴즈」 카드: 기기 알림 켜기·끄기(PushToggleNative) 아래 구분선,
+/// 오늘의 퀴즈 시각(DailyQuizSetting)·알림 종류(NotifyKindsSetting) — 뒤 둘은 NotifySettings.swift.
+/// 안드로이드처럼 서버 알림이 준비 안 됨(unconfigured)·휴대폰 권한 꺼짐이어도 뒤 둘은 늘 보인다(계정에 저장되는 설정이라).
+/// 받을 수단이 없으면 오늘의 퀴즈 칸이 pushReady=false 로 「먼저 허용해 주세요」를 띄운다.
 struct PushSettingsView: View {
     @StateObject private var push = PushController()
+    @StateObject private var daily = DailyQuizController()
+    @StateObject private var kinds = NotifyKindsController()
+    /// 서버 설정 둘은 30초 안에 돌아오면 다시 읽지 않는다(안드로이드 OnReturn(ReturnGap.BROWSE_MS))
+    @State private var settingsLoadedAt: Date?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -272,6 +281,9 @@ struct PushSettingsView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(PushCopy.intro).foregroundStyle(Bq.muted)
                     toggle
+                    Divider()
+                    DailyQuizSettingView(c: daily)
+                    NotifyKindsSettingView(c: kinds)
                 }
                 .bqCard()
             }
@@ -280,11 +292,29 @@ struct PushSettingsView: View {
         .background(Bq.page.ignoresSafeArea())
         .navigationTitle("알림")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await push.load() }
-        // 권한은 시스템 설정에서 바뀌어 돌아오므로 앞으로 올 때마다 다시 본다
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { Task { await push.load() } }
+        .task {
+            async let p: Void = push.load()
+            async let s: Void = loadSettings()
+            _ = await (p, s)
         }
+        // 권한은 시스템 설정에서 바뀌어 돌아오므로 앞으로 올 때마다 다시 본다. 서버 설정 둘은 30초 안 복귀면 건너뛴다
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active else { return }
+            Task { await push.load() }
+            if let at = settingsLoadedAt, Date().timeIntervalSince(at) < 30 { return }
+            Task { await loadSettings() }
+        }
+        // 이 화면에서 알림을 켜거나 끄면 「받을 수단이 있는지」(pushReady)가 바뀐다 — 오늘의 퀴즈만 다시 읽는다
+        .onChange(of: push.ui.server?.subscribed) { _ in
+            Task { await daily.load() }
+        }
+    }
+
+    private func loadSettings() async {
+        settingsLoadedAt = Date()
+        async let d: Void = daily.load()
+        async let k: Void = kinds.load()
+        _ = await (d, k)
     }
 
     @ViewBuilder private var toggle: some View {

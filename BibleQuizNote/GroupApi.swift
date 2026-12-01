@@ -67,6 +67,24 @@ enum GroupApi {
         }
     }
 
+    /// 조건부 조회 — `etag` 가 있으면 If-None-Match 로 보낸다. 응답은 no-store 라 URLCache 가 저장하지 않고,
+    /// 직접 붙인 조건부 요청의 304 는 URLSession 이 그대로 넘겨준다.
+    static func getVersioned(_ path: String, etag: String?) async -> VersionedGet {
+        await ApiClient.shared.ensureSession()
+        var req = makeRequest(path, method: "GET", body: nil)
+        if let etag, !etag.isEmpty { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        do {
+            let (data, response) = try await session.data(for: req)
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            if status == 304 { return .notModified }
+            if (200..<300).contains(status) { return .fresh(.ok(status: status, data: data), etag: http?.value(forHTTPHeaderField: "ETag")) }
+            return .fresh(.http(status: status, error: try? JSONDecoder().decode(ApiError.self, from: data)), etag: nil)
+        } catch {
+            return .fresh(.network(message: NetworkMessages.of(error)), etag: nil)
+        }
+    }
+
     static func decode<T: Decodable>(_ type: T.Type, _ r: ApiResult) -> T? {
         if case .ok(_, let data) = r { return ApiClient.decode(type, data) }
         return nil

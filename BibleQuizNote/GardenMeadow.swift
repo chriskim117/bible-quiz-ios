@@ -291,7 +291,7 @@ struct MeadowInviteCard: View {
                     Task { try? await Task.sleep(nanoseconds: 2_500_000_000); copied = false }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                ShareLink(item: message, subject: Text("성경 퀴즈 노트")) { Text("공유") }
+                BqShareButton(request: .meadowInvite(code: code, url: url, message: message, origin: ApiClient.shared.origin.absoluteString)) { Text("공유") }
                     .buttonStyle(SecondaryButtonStyle())
                     .frame(width: 88)
                     .accessibilityLabel("공유하기")

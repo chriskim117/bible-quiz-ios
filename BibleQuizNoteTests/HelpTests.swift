@@ -23,6 +23,21 @@ final class HelpTests: XCTestCase {
         XCTAssertNil(ios.sections.first { $0.id == "premium" }?.cta, "앱 안에서 구독 결제로 가는 단추는 없다")
     }
 
+    /// App Store 결제가 켜졌을 때만 「판매하지 않아요」를 바꾼다 — 안드로이드 helpForAltBilling 과 같은 방식(2026-12-01)
+    func testPremiumSectionSaysSoldOnlyWhenAppleIapOn() {
+        let notSold = "말씀 본문과 기본 퀴즈는 언제나 무료예요. \(HelpText.notSold)"
+        let help = HelpReply(consumptionOnly: true, sections: [
+            HelpSection(id: "premium", icon: nil, title: "구독", summary: notSold, points: ["\(HelpText.notSold) 이용권이 있는 계정으로 로그인하면 같은 혜택을 그대로 이용하실 수 있어요.", "혜택 줄"]),
+            HelpSection(id: "other", icon: nil, title: "다른", summary: notSold, points: [HelpText.notSold]),
+        ], business: [])
+        let off = HelpText.adapt(help)
+        XCTAssertEqual(off.sections[0].summary, notSold, "결제가 꺼져 있으면 서버 문장 그대로")
+        let on = HelpText.adapt(help, appleIap: true)
+        XCTAssertEqual(on.sections[0].summary, "말씀 본문과 기본 퀴즈는 언제나 무료예요. \(HelpText.soldInApp)")
+        XCTAssertEqual(on.sections[0].points, [HelpText.soldInAppPoint, "혜택 줄"])
+        XCTAssertEqual(on.sections[1].points, [HelpText.notSold], "구독 항목만 바꾼다")
+    }
+
     func testBoardNoticesCleaned() throws {
         let json = #"{"notices":[{"id":"a","kind":"incident","title":"장애","body":"b","linkUrl":"https://evil.example","startsAt":"2026-11-20T00:00:00.000Z","endsAt":null,"state":"active"},{"id":"b","kind":"zzz","title":"","state":"ended"},{"id":"c","kind":"zzz","title":"c","linkUrl":"/help","startsAt":"2026-11-01T00:00:00.000Z","state":"weird"}]}"#
         let r = try JSONDecoder().decode(NoticeBoardReply.self, from: Data(json.utf8))
