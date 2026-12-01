@@ -1,4 +1,6 @@
+import AVFoundation
 import SwiftUI
+import UIKit
 
 // 앱 사용 정보(/help) — 안드로이드 Help.kt(웹 app/help/page.tsx·HelpIndex·NoticeBoard·HelpChat·BusinessInfoBody).
 // 본문은 GET /api/help(웹과 같은 helpSections·businessRows), 공지는 /api/notice/board,
@@ -78,14 +80,22 @@ enum HelpText {
          "알림이 안 오면 앱의 설정 > 알림에서 다시 켜보거나, iPhone 설정 > 앱 > 성경 퀴즈 노트 > 알림에서 권한을 확인해 주세요."),
     ]
 
-    static func adapt(_ help: HelpReply) -> HelpReply {
+    /// 서버 도움말(앱 호스트는 소비 전용 판)의 「판매하지 않아요」 — lib/help-content.ts CONSUMPTION_OVERRIDES.premium 과 같은 글자.
+    /// 안드로이드 Help.kt HELP_NOT_SOLD·helpForAltBilling 과 같은 방식: 앱 안 결제(App Store)가 켜졌을 때만 사실대로 바꾼다(2026-12-01).
+    static let notSold = "이 앱에서는 구독을 판매하지 않아요."
+    static let soldInApp = "앱에서 바로 구독할 수 있어요."
+    static let soldInAppPoint = "앱에서 바로 구독할 수 있어요(설정 › 내 이용권). 결제와 해지는 App Store 에서 하고, 환불은 Apple 의 환불 절차를 따라요."
+
+    static func adapt(_ help: HelpReply, appleIap: Bool = false) -> HelpReply {
         var out = help
         out.sections = help.sections.map { s in
             var s = s
             s.points = s.points?.compactMap { p in
+                if appleIap, s.id == "premium", p.hasPrefix(notSold) { return soldInAppPoint }
                 guard let rule = iosRules.first(where: { $0.sectionId == s.id && $0.original == p }) else { return p }
                 return rule.replacement
             }
+            if appleIap, s.id == "premium" { s.summary = s.summary?.replacingOccurrences(of: notSold, with: soldInApp) }
             // 앱 안에서 구독 결제로 가는 단추는 두지 않는다
             s.cta = nil
             return s
@@ -126,9 +136,10 @@ final class HelpModel: ObservableObject {
         let api = self.api
         async let h = api.get("/api/help")
         async let n = api.get("/api/notice/board")
-        let (hr, nr) = await (h, n)
+        async let iap = StoreApi.appleIapEnabled()
+        let (hr, nr, iapOn) = await (h, n, iap)
         if case .ok(_, let data) = hr, let parsed = ApiClient.decode(HelpReply.self, data) {
-            help = HelpText.adapt(parsed); failed = false
+            help = HelpText.adapt(parsed, appleIap: iapOn); failed = false
         } else if help == nil { failed = true }
         if case .ok(_, let data) = nr, let parsed = ApiClient.decode(NoticeBoardReply.self, data) {
             notices = HelpText.clean(parsed.notices); noticeFailed = false
@@ -173,6 +184,10 @@ struct HelpView: View {
                     }
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+
+                    // 24초 소개 영상 — 웹 app/help/page.tsx·안드로이드 Help.kt 와 같은 자리(머리 바로 아래·색인 위).
+                    // 안내를 못 불러왔으면(연결 없음) 영상도 못 받으니 자리를 비운다.
+                    if !model.failed { HelpIntroVideoView() }
 
                     if let help = model.help {
                         index(help, proxy: proxy)
@@ -439,5 +454,179 @@ struct HelpBusinessFooter: View {
         .task {
             if help == nil, case .ok(_, let data) = await ApiClient.shared.get("/api/help") { help = ApiClient.decode(HelpReply.self, data) }
         }
+    }
+}
+
+
+// MARK: - 소개 영상(사용자 지시 2026-11-28)
+
+/// 웹 lib/help-video.ts·안드로이드 HelpIntroVideo.kt 와 같은 경로·문구(lib/help-video.android.test.ts 가 대조한다).
+/// 앱 묶음에 넣지 않는다. 파일 이름에 내용 해시가 있어, 처음 한 번 받아 Caches/help-video/ 에 두고 그 로컬 파일을 재생한다
+/// (이름이 같으면 다시 받지 않는다). 받기에 실패하면 원격 주소를 그대로 재생한다.
+enum HelpIntroVideo {
+    static let path = "/help/intro-cdee8ffa.mp4"
+    static let poster = "/help/intro-poster-c62ef908.webp"
+    static let caption = "24초로 보는 성경 퀴즈 노트"
+    static let label = "성경 퀴즈 노트 24초 소개 영상"
+    static let maxHeight: CGFloat = 420
+
+    static func url(_ origin: URL) -> URL? { URL(string: origin.absoluteString.trimmingSuffix("/") + path) }
+    static func posterURL(_ origin: URL) -> URL? { URL(string: origin.absoluteString.trimmingSuffix("/") + poster) }
+    /// 받아 둔 파일 자리 — Caches/help-video/<파일 이름>. 이름이 곧 내용(해시)이라 있으면 그대로 쓴다
+    static func cachedFile() -> URL? {
+        guard let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("help-video", isDirectory: true) else { return nil }
+        return dir.appendingPathComponent((path as NSString).lastPathComponent)
+    }
+
+    /// 로컬 사본이 있으면 그것, 없으면 받아서 두고 그것, 받기에 실패하면 원격 주소
+    static func playableURL(origin: URL) async -> URL? {
+        guard let remote = url(origin) else { return nil }
+        guard let local = cachedFile() else { return remote }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: local.path) { return local }
+        do {
+            let (tmp, response) = try await URLSession.shared.download(from: remote)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return remote }
+            let dir = local.deletingLastPathComponent()
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            // 옛 해시 파일을 지운다 — 영상을 바꾼 앱 판이 처음 받을 때
+            for old in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent != local.lastPathComponent {
+                try? fm.removeItem(at: old)
+            }
+            try? fm.removeItem(at: local)
+            try fm.moveItem(at: tmp, to: local)
+            return local
+        } catch {
+            return remote
+        }
+    }
+
+    /// 「동작 줄이기」를 켰으면 저절로 틀지 않는다 — 포스터와 재생 표시만
+    static func autoplay(reduceMotion: Bool) -> Bool { !reduceMotion }
+}
+
+private extension String {
+    func trimmingSuffix(_ s: String) -> String { var t = self; while t.hasSuffix(s) { t.removeLast(s.count) }; return t }
+}
+
+/// 소리 없는 반복 재생기. AVAudioSession 은 **건드리지 않는다** — 영상에 소리 트랙이 없고 isMuted 라
+/// 세션을 활성화하지 않으므로 배경음악·낭독이 끊기지 않는다.
+@MainActor
+final class HelpIntroVideoModel: ObservableObject {
+    @Published var wanted = HelpIntroVideo.autoplay(reduceMotion: UIAccessibility.isReduceMotionEnabled)
+    @Published private(set) var ready = false
+    @Published private(set) var failed = false
+    private(set) var player: AVQueuePlayer?
+    private var looper: AVPlayerLooper?
+    private var statusObservation: NSKeyValueObservation?
+    private var active = false
+
+    /// 화면에 있고 앱이 앞에 있을 때만 참 — 둘 중 하나라도 거짓이면 멈춘다
+    func setActive(_ value: Bool) { active = value; apply() }
+
+    func toggle() {
+        if failed { failed = false; release(); wanted = true } else { wanted.toggle() }
+        apply()
+    }
+
+    private var loading = false
+
+    private func apply() {
+        guard active, wanted, !failed else { player?.pause(); return }
+        if let p = player { p.play(); return }
+        guard !loading else { return }
+        loading = true
+        Task { @MainActor in
+            let url = await HelpIntroVideo.playableURL(origin: ApiClient.shared.origin)
+            self.loading = false
+            guard let url else { self.failed = true; return }
+            guard self.player == nil else { self.apply(); return }
+            let item = AVPlayerItem(url: url)
+            let p = AVQueuePlayer()
+            p.isMuted = true
+            p.volume = 0
+            p.preventsDisplaySleepDuringVideoPlayback = false
+            self.looper = AVPlayerLooper(player: p, templateItem: item)
+            self.statusObservation = p.observe(\.currentItem?.status, options: [.new]) { [weak self] player, _ in
+                let status = player.currentItem?.status
+                Task { @MainActor in
+                    guard let self else { return }
+                    if status == .readyToPlay { self.ready = true }
+                    if status == .failed {
+                        self.failed = true; self.ready = false; self.player?.pause()
+                        // 받아 둔 사본이 깨졌으면 지운다 — 다시 누르면 새로 받는다
+                        if url.isFileURL { try? FileManager.default.removeItem(at: url) }
+                    }
+                }
+            }
+            self.player = p
+            // 받는 사이 화면을 떠났거나 멈췄으면 틀지 않는다
+            self.apply()
+        }
+    }
+
+    func release() {
+        player?.pause()
+        looper?.disableLooping()
+        looper = nil
+        statusObservation = nil
+        player = nil
+        ready = false
+    }
+}
+
+/// AVPlayerLayer 만 얹은 보기 — 기본 컨트롤(VideoPlayer)은 이 짧은 소개에 과하고, 누르면 재생·멈춤이 바뀐다
+private struct HelpPlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer?
+    final class LayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+    func makeUIView(context: Context) -> LayerView {
+        let v = LayerView()
+        v.playerLayer.videoGravity = .resizeAspectFill
+        v.playerLayer.player = player
+        return v
+    }
+    func updateUIView(_ v: LayerView, context: Context) { v.playerLayer.player = player }
+}
+
+struct HelpIntroVideoView: View {
+    @StateObject private var model = HelpIntroVideoModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var onScreen = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Bq.softPanel
+                if !model.ready || model.failed {
+                    AsyncImage(url: HelpIntroVideo.posterURL(ApiClient.shared.origin)) { img in
+                        img.resizable().scaledToFill()
+                    } placeholder: { Bq.softPanel }
+                }
+                if model.player != nil && !model.failed { HelpPlayerLayerView(player: model.player).opacity(model.ready ? 1 : 0) }
+                if !model.wanted && !model.failed {
+                    Image(systemName: "play.fill").font(.title).foregroundStyle(.white)
+                        .frame(width: 64, height: 64).background(Color.black.opacity(0.35), in: Circle())
+                        .accessibilityHidden(true)
+                }
+            }
+            .aspectRatio(9.0 / 16.0, contentMode: .fit)
+            .frame(maxHeight: HelpIntroVideo.maxHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { model.toggle() }
+            .accessibilityElement()
+            .accessibilityLabel(HelpIntroVideo.label)
+            .accessibilityValue(model.wanted ? "재생 중" : "멈춤")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { model.toggle() }
+            Text(HelpIntroVideo.caption).font(.footnote).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear { onScreen = true; model.setActive(scenePhase == .active) }
+        .onDisappear { onScreen = false; model.setActive(false); model.release() }
+        .onChange(of: scenePhase) { p in model.setActive(onScreen && p == .active) }
     }
 }

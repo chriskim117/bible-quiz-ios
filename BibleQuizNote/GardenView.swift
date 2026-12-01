@@ -175,11 +175,19 @@ struct GardenView: View {
     @State private var path: [GardenPath] = []
     @State private var sheet: GardenSheet?
     @State private var refresh = 0
+    /// 바깥 링크·알림이 연 정원 하위 화면(RootView.open → AppLinkInbox)
+    @ObservedObject private var inbox = AppLinkInbox.shared
 
     var body: some View {
         NavigationStack(path: $path) {
             GardenHome(model: model)
                 .navigationDestination(for: GardenPath.self) { GardenDestination(path: $0) }
+        }
+        .onReceive(inbox.$garden.compactMap { $0 }) { p in
+            inbox.garden = nil
+            sheet = nil
+            path = []
+            route(p)
         }
         .environment(\.gardenGo, GardenGo(run: route))
         .environment(\.gardenRefresh, refresh)
@@ -234,7 +242,6 @@ struct GardenHome: View {
     @ObservedObject var model: GardenModel
     @Environment(\.gardenGo) private var go
     @Environment(\.gardenOpenVerse) private var openVerse
-    @AppStorage("onb.gardenFirst.seen") private var explainSeen = false
     @State private var explain = false
     @State private var duePage = 0
     @State private var plantPage = 0
@@ -273,6 +280,7 @@ struct GardenHome: View {
         if s.planted.count >= 3 && s.loggedIn != true { guestBanner(s) }
         if let q = model.review { GardenReviewPanel(queue: q) }
         if s.planted.isEmpty {
+            OnboardingHint("garden.first")
             emptyCard
             GardenFaithTree(fruits: fruits, page: $treePage)
             SeasonGardenCard()
@@ -321,13 +329,17 @@ struct GardenHome: View {
     }
 
     private func explainCard(due: [PlantedItem]) -> some View {
-        let open = !explainSeen || explain
+        FirstVisitGate(.gardenFirst) { firstVisit in explainBody(due: due, firstVisit: firstVisit) }
+    }
+
+    private func explainBody(due: [PlantedItem], firstVisit: Bool) -> some View {
+        let open = firstVisit || explain || !Onboarding.shared.introSeen
         return VStack(alignment: .leading, spacing: 10) {
-            Button { if explainSeen { explain.toggle() } } label: {
+            Button { if !firstVisit { explain.toggle() } } label: {
                 HStack {
                     Text("정원은 이렇게 자라요").font(GardenStyle.h2).foregroundStyle(Bq.title)
                     Spacer()
-                    if explainSeen { Text(open ? "접기 ▴" : "펼치기 ▾").font(.callout).foregroundStyle(Bq.muted) }
+                    if !firstVisit { Text(open ? "접기 ▴" : "펼치기 ▾").font(.callout).foregroundStyle(Bq.muted) }
                 }
             }
             .buttonStyle(.plain)
@@ -335,8 +347,8 @@ struct GardenHome: View {
                 Text("정답을 맞히면 씨앗이 심겨요. 물 줄 시간이 되면 복습 버튼이 열리고, 다시 정답을 맞히면 한 단계 자라요. 틀려도 이미 심은 말씀은 사라지지 않아요 — 처음 틀린 구절은 오답 노트에 모여요. 열매까지 자라면 믿음의 나무에 하나씩 맺혀요.")
                     .font(.body).foregroundStyle(Bq.muted)
             }
-            if !explainSeen {
-                Button("알겠어요") { explainSeen = true }.buttonStyle(SecondaryButtonStyle())
+            if firstVisit {
+                Button("알겠어요") { Onboarding.shared.dismiss(.gardenFirst) }.buttonStyle(SecondaryButtonStyle())
             }
             GardenTextLink(title: "오답 노트 보기") { go("/stats#wrong") }
             GardenSolidButton(title: due.isEmpty ? "새 말씀 심기" : "물 줄 말씀 \(due.count)개 돌보기") { go(due.isEmpty ? "/?new=1" : "/list?kind=due") }

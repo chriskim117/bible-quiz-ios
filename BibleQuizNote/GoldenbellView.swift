@@ -97,6 +97,8 @@ final class GoldenbellModel: ObservableObject {
     private var generation = 0
     private var answerGeneration = 0
     private var inFlight: Int?
+    /// 마지막으로 받은 방 상태의 버전(방 코드, ETag) — 같으면 서버가 304 를 주고 화면은 그대로 둔다(2026-12-01)
+    private var stateEtag: (code: String, etag: String)?
     private var started = false
 
     func start() async {
@@ -132,8 +134,15 @@ final class GoldenbellModel: ObservableObject {
         if mine != generation || inFlight == mine { return true }
         inFlight = mine
         defer { if inFlight == mine { inFlight = nil } }
-        let r = await GroupApi.get("/api/goldenbell/state?code=\(code)")
+        let known = (stateEtag?.code == code && gb?.code == code) ? stateEtag?.etag : nil
+        let versioned = await GroupApi.getVersioned("/api/goldenbell/state?code=\(code)", etag: known)
         if mine != generation { return true }
+        guard case .fresh(let r, let etag) = versioned else {
+            // 바뀐 것 없음 — 연결은 살아 있다
+            if notice == GoldenbellText.unstable { notice = nil }
+            return true
+        }
+        if case .ok = r, let etag { stateEtag = (code, etag) } else { stateEtag = nil }
         switch r {
         case .ok:
             if let s = GroupApi.decode(GoldenbellRoom.self, r), s.code == code {
@@ -359,7 +368,6 @@ struct GoldenbellLobby: View {
     @State private var name = ""
     @State private var useGoal = false
     @State private var explain = false
-    @AppStorage("hint.goldenbell.guide") private var guideSeen = false
     @Environment(\.groupGo) private var go
 
     var body: some View {
@@ -370,18 +378,21 @@ struct GoldenbellLobby: View {
         .frame(maxWidth: .infinity)
         .onAppear { if joinCode.isEmpty, let c = startCode, GoldenbellText.validCode(c) { joinCode = c } }
         // 첫 진입엔 펼친 채 「알겠어요」, 닫은 뒤로는 제목 줄 「펼치기 ▾」 한 줄로 접는다
-        GroupCard {
-            let open = !guideSeen || explain
-            Button { if guideSeen { explain.toggle() } } label: {
-                HStack {
-                    GroupCardTitle(text: "이렇게 진행돼요")
-                    Spacer()
-                    if guideSeen { Text(open ? "접기 ▴" : "펼치기 ▾").foregroundStyle(Bq.muted) }
+        // 공용 첫 진입 안내(goldenbell.guide) — 처음 보인 순간 본 것으로 적고, 환영 안내 전에는 펼친 채 「알겠어요」 없이 둔다(안드로이드와 같다)
+        FirstVisitGate(.goldenbellGuide) { firstVisit in
+            GroupCard {
+                let open = firstVisit || explain || !Onboarding.shared.introSeen
+                Button { if !firstVisit { explain.toggle() } } label: {
+                    HStack {
+                        GroupCardTitle(text: "이렇게 진행돼요")
+                        Spacer()
+                        if !firstVisit { Text(open ? "접기 ▴" : "펼치기 ▾").foregroundStyle(Bq.muted) }
+                    }
                 }
+                .buttonStyle(.plain)
+                if open { GoldenbellSteps() }
+                if firstVisit { Button("알겠어요") { Onboarding.shared.dismiss(.goldenbellGuide) }.buttonStyle(SecondaryButtonStyle()) }
             }
-            .buttonStyle(.plain)
-            if open { GoldenbellSteps() }
-            if !guideSeen { Button("알겠어요") { guideSeen = true }.buttonStyle(SecondaryButtonStyle()) }
         }
         if let n = model.notice { GoldenbellAmberNote(text: n) }
         GroupCard("참여하기") {
@@ -548,7 +559,7 @@ struct GoldenbellInvite: View {
     @State private var notified: String?
     @State private var result: String?
     @State private var msg: String?
-    @State private var share: GroupShareItem?
+    @State private var share: BqShareRequest?
 
     var body: some View {
         let groups = room.leaderGroups ?? []
@@ -585,7 +596,7 @@ struct GoldenbellInvite: View {
             if let result { Text(result) }
             HStack(spacing: 8) {
                 // 카카오톡은 공유 시트에서 고른다(앱 안에서 카카오 SDK 를 싣지 않는다)
-                Button("공유") { share = GroupShareItem(items: ["말씀 골든벨에 초대해요\n참여 코드 \(model.code)\n\(link)"]) }.buttonStyle(.bordered)
+                Button("공유") { share = .goldenbell(code: model.code, link: link, origin: ApiClient.shared.origin.absoluteString) }.buttonStyle(.bordered)
                 Button("링크 복사") {
                     UIPasteboard.general.string = link
                     msg = "링크를 복사했어요. 카카오톡으로 붙여 넣어 주세요."
@@ -596,6 +607,6 @@ struct GoldenbellInvite: View {
             if let msg { Text(msg).font(.subheadline) }
         }
         .onAppear { if groupId.isEmpty { groupId = groups.first?.id ?? "" } }
-        .sheet(item: $share) { GroupShareSheet(items: $0.items) }
+        .bqShareHost($share)
     }
 }

@@ -118,6 +118,7 @@ private struct BibleIndexView: View {
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
+                OnboardingHint("bible", action: (label: "낭독 켜기", run: { BiblePrefs.narrationOn = true }))
 
                 if let last { BibleRecentCard(last: last) }
                 BibleDailyVideoCard()
@@ -881,7 +882,10 @@ private struct BibleVerseRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        let links = nav.canOpenOutside ? BibleVerseActions.links(verseId: v.id, journal: journalOn, quizzable: v.canQuiz) : []
+        // 「쇼츠로 보기」(안드로이드 VERSE_ACTION_SHORTS) — 그 절부터 말씀 쇼츠를 연다(/shorts?start=)
+        let links = nav.canOpenOutside
+            ? BibleVerseActions.links(verseId: v.id, journal: journalOn, quizzable: v.canQuiz) + [(ShortsCopy.bibleAction, ShortsCopy.startPath(v.id))]
+            : []
         if !links.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(links.enumerated()), id: \.offset) { item in

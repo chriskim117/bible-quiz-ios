@@ -122,6 +122,7 @@ struct BibleTopicsView: View {
 
     @ViewBuilder private func form(_ topics: [BibleScriptureTopic]) -> some View {
         Text("말씀 서재에 수록된 본문을 주제와 성경 좌표로 찾아보세요. 앞뒤 문맥을 함께 읽으며 묵상해 보세요.").foregroundStyle(Bq.muted)
+        OnboardingHint("topics")
         HStack(alignment: .bottom, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("검색어").foregroundStyle(Bq.body)

@@ -76,6 +76,7 @@ final class Onboarding: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        Self.migrateLegacy(defaults)
         let intro = defaults.bool(forKey: Self.introKey)
         for key in Self.seedWrites(introSeen: intro, done: { defaults.bool(forKey: Self.storeKey($0)) }) {
             defaults.set(true, forKey: Self.storeKey(key))
@@ -85,6 +86,23 @@ final class Onboarding: ObservableObject {
     }
 
     static func storeKey(_ id: String) -> String { "onboarding.\(id)" }
+
+    /// 공용 저장으로 합치기 전 화면마다 따로 쓰던 키(모임 GroupHintCard 의 `hint.<id>`, 골든벨 `hint.goldenbell.guide`, 정원 펼침 `onb.gardenFirst.seen`)
+    static let legacyKeys: [(old: String, hint: Hint)] = [
+        ("hint.group.first", .groupFirst),
+        ("hint.group.start", .groupStart),
+        ("hint.meeting.first", .meetingFirst),
+        ("hint.goldenbell.guide", .goldenbellGuide),
+        ("onb.gardenFirst.seen", .gardenFirst),
+    ]
+
+    /// 옛 키에 「본 것」이 남은 기기는 공용 저장에도 본 것으로 적는다 — 한 번 본 안내가 다시 뜨지 않게. 옛 키는 지운다(「앱 사용법 다시 보기」 뒤에 되살아나지 않게).
+    static func migrateLegacy(_ defaults: UserDefaults) {
+        for (old, h) in legacyKeys where defaults.object(forKey: old) != nil {
+            if defaults.bool(forKey: old) { defaults.set(true, forKey: storeKey(h.id)) }
+            defaults.removeObject(forKey: old)
+        }
+    }
 
     // MARK: 순수 규칙 (안드로이드와 같은 판정 — OnboardingTests 가 잠근다)
 
@@ -139,6 +157,8 @@ final class Onboarding: ObservableObject {
     /// 설정 「앱 사용법 다시 보기」 — 환영 안내와 모든 카드를 처음 상태로
     func resetAll() {
         for h in Hint.allCases { defaults.removeObject(forKey: Self.storeKey(h.id)) }
+        // 앱 전용 안내(공용 목록 밖) — 말씀 쇼츠 코치마크
+        defaults.removeObject(forKey: ShortsCoachMark.key)
         for g in Self.generations { defaults.set(true, forKey: Self.storeKey(Self.seedKey(g))) }
         defaults.set(false, forKey: Self.introKey)
         seen = []
@@ -209,6 +229,36 @@ struct OnboardingHint: View {
                     .transition(.opacity)
             }
         }
+    }
+}
+
+/// 카드 대신 화면 안의 펼침 설명(정원 「정원은 이렇게 자라요」·골든벨 「이렇게 진행돼요」)을 첫 진입 안내로 쓸 때 — 안드로이드 `rememberHint` 가 돌려주는 Bool.
+/// 같은 규칙(등록·한 화면 한 장·처음 보인 순간 기록·떠나면 이번 방문 표시를 지운다)을 따른다.
+struct FirstVisitGate<Content: View>: View {
+    let hint: Onboarding.Hint
+    var present: Bool = true
+    @ViewBuilder let content: (Bool) -> Content
+    @ObservedObject private var store = Onboarding.shared
+
+    init(_ hint: Onboarding.Hint, present: Bool = true, @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.hint = hint
+        self.present = present
+        self.content = content
+    }
+
+    var body: some View {
+        let visible = present && store.show(hint)
+        content(visible)
+            .onAppear {
+                guard present else { return }
+                store.register(hint)
+                if store.show(hint) { store.markShown(hint) }
+            }
+            .onDisappear { store.unregister(hint) }
+            .onChange(of: present) { now in
+                if now { store.register(hint) } else { store.unregister(hint) }
+            }
+            .onChange(of: visible) { now in if now { store.markShown(hint) } }
     }
 }
 

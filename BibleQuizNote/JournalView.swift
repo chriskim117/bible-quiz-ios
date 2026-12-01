@@ -317,6 +317,7 @@ struct JournalView: View {
                     Color.clear.frame(height: 0).id("top")
                     Text("나의 묵상·기도 기록").font(.title2.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                     Text("나만 읽는 기록입니다. 공개 나눔에 자동으로 올라가지 않아요.").font(.footnote).foregroundStyle(Bq.muted)
+                    OnboardingHint("journal")
                     if !model.message.isEmpty { Text(model.message).font(.body).foregroundStyle(Bq.body) }
                     if !model.verified || phase != .active {
                         Text("계정을 확인한 뒤 개인 기록을 보여 드립니다.").font(.body).foregroundStyle(Bq.body)

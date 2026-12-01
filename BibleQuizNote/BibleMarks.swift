@@ -111,6 +111,7 @@ struct BibleMarksView: View {
 
     @ViewBuilder private var content: some View {
         Text("칠해 둔 절이 최근 순으로 모여요. 눌러서 그 자리로 가거나 바로 외워요.").foregroundStyle(Bq.muted)
+        OnboardingHint("marks")
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 BiblePill(title: "전체", selected: model.color == nil) { Task { await model.pick(nil) } }

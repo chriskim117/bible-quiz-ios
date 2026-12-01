@@ -50,6 +50,7 @@ struct RankingView: View {
                     Text("함께 걷는 이들의 발자국이에요. 닉네임 외에는 아무것도 보이지 않아요.").font(.footnote).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
+                OnboardingHint("ranking")
                 if let d = model.data {
                     content(d)
                 } else if model.failed {

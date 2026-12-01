@@ -105,6 +105,7 @@ struct LibraryView: View {
                     Spacer()
                     Button("← 정원으로") { go("/garden") }.font(.callout).foregroundStyle(Bq.accentStrong)
                 }
+                OnboardingHint("library")
                 hero
                 if let d = model.data {
                     if d.premium == true { shelves(d) } else { locked(d) }

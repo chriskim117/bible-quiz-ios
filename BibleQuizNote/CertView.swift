@@ -474,6 +474,7 @@ struct CertView: View {
             .frame(maxWidth: .infinity)
             .bqCard()
         }
+        OnboardingHint("cert", present: model.exam == nil)
         if let e = model.exam { CertExamCard(exam: e, model: model) } else { startCard }
         if !model.results.isEmpty && model.exam == nil { resultsCard }
     }

@@ -190,11 +190,21 @@ final class GroupWeeklyModel: ObservableObject {
         }
     }
 
+    /// 마지막으로 받은 모임 상태의 버전(ETag) — 같으면 서버가 304 를 주고 화면은 그대로 둔다(2026-12-01)
+    private var meetingEtag: String?
+
     func loadMeeting() async {
         meetingRequest += 1
         let my = meetingRequest
-        let v = GroupApi.decode(GroupMeetingState.self, await GroupApi.get("/api/group/meeting"))
+        let versioned = await GroupApi.getVersioned("/api/group/meeting", etag: meeting == nil ? nil : meetingEtag)
         guard my == meetingRequest else { return }
+        guard case .fresh(let r, let etag) = versioned else {
+            meetingLoaded = true
+            meetingFailed = false
+            return
+        }
+        let v = GroupApi.decode(GroupMeetingState.self, r)
+        meetingEtag = v == nil ? nil : etag
         meeting = v
         meetingLoaded = true
         meetingFailed = v == nil
