@@ -6,6 +6,11 @@ struct BibleQuizNoteApp: App {
     /// 푸시 토큰·알림 누름·App Store 거래 감시(AppDelegate.swift)
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    init() {
+        // 첫 요청 전에 세션 쿠키를 Keychain 에서 되살린다(SessionCookieVault, SEC-20261128 ④). ApiClient.shared 가 시작을 맡는다.
+        _ = ApiClient.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -16,6 +21,12 @@ struct BibleQuizNoteApp: App {
 /// 하단 탭 — 안드로이드 BottomBar.kt 와 같은 순서(정원 · 모임 · 홈 · 성경 · 설정). 퀴즈는 홈에서 띄운다.
 enum AppTab: String, Hashable {
     case garden, group, home, bible, settings
+}
+
+/// 말씀 쇼츠 한 번 열기 — 들어온 곳(홈 카드·성경 구절·링크)마다 새로
+struct ShortsLaunch: Identifiable, Equatable {
+    let id = UUID()
+    var start: Int?
 }
 
 /// 홈에서 띄우는 퀴즈 한 판. entry 가 없으면 오늘의 문제.
@@ -29,6 +40,8 @@ enum AppRoute: Equatable {
     case tab(AppTab)
     case quiz(QuizEntry?)
     case bible(String)
+    /// 말씀 쇼츠(전체 화면) — start 가 있으면 그 절부터(성경 탭 「쇼츠로 보기」)
+    case shorts(start: Int?)
 
     static func of(_ path: String) -> AppRoute {
         let comps = URLComponents(string: path)
@@ -40,6 +53,7 @@ enum AppRoute: Equatable {
         }
         if p == "/quiz" || p.hasPrefix("/quiz/") || p.hasPrefix("/recite") { return .quiz(nil) }
         if p == "/bible" || p.hasPrefix("/bible/") { return .bible(path) }
+        if p == "/shorts" { return .shorts(start: ShortsCopy.start(fromQuery: q["start"])) }
         for g in ["/group", "/goldenbell", "/join", "/gift"] where p == g || p.hasPrefix(g + "/") { return .tab(.group) }
         for s in ["/settings", "/login", "/account", "/help", "/support", "/terms", "/privacy", "/licenses", "/refund-policy"]
             where p == s || p.hasPrefix(s + "/") { return .tab(.settings) }
@@ -54,13 +68,14 @@ struct RootView: View {
     private static let startArg = UserDefaults.standard.string(forKey: "startTab")
     @State private var tab: AppTab = {
         switch startArg {
-        case "quiz", nil: return .home
+        case "quiz", "shorts", nil: return .home
         case "stats": return .garden
         case let raw?: return AppTab(rawValue: raw) ?? .home
         }
     }()
     @State private var quiz: QuizLaunch? = startArg == "quiz" ? QuizLaunch(entry: nil) : nil
     @State private var bibleIncoming: String?
+    @State private var shorts: ShortsLaunch? = startArg == "shorts" ? ShortsLaunch() : nil
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @ObservedObject private var push = PushRouter.shared
 
@@ -76,7 +91,8 @@ struct RootView: View {
                      openBible: { tab = .bible },
                      openDue: { tab = .garden },
                      openAccount: { tab = .settings },
-                     openChapter: { b, c in open("/bible/\(b)/\(c)") })
+                     openChapter: { b, c in open("/bible/\(b)/\(c)") },
+                     openShorts: { shorts = ShortsLaunch() })
                 .tabItem { Label("홈", systemImage: "house") }
                 .tag(AppTab.home)
             BibleBooksView(openPath: { open($0) }, incoming: $bibleIncoming)
@@ -93,6 +109,11 @@ struct RootView: View {
         .overlay(alignment: .bottomTrailing) {
             BgmFloatingButton().padding(.trailing, 16).padding(.bottom, 64)
         }
+        // 말씀 쇼츠 — 전체 화면 전용(하단 메뉴·음악 단추 없음). ✕·왼쪽 끝 밀기로 들어오기 전 화면으로
+        .fullScreenCover(item: $shorts) { launch in
+            ShortsView(start: launch.start, close: { shorts = nil }, openLogin: { shorts = nil; tab = .settings })
+                .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
+        }
         .fullScreenCover(item: $quiz) { launch in
             NavigationStack {
                 QuizView(entry: launch.entry, embedded: true)
@@ -100,7 +121,17 @@ struct RootView: View {
             }
             .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
         }
-        .onOpenURL { url in
+        .onOpenURL { raw in
+            // 카카오톡 「앱에서 열기」(kakao{키}://kakaolink?path=…) — 허용된 공유 화면이면 앱 호스트 주소로 바꿔 아래 길을 그대로 탄다.
+            // 키가 비었거나 허용 밖 경로면 아무것도 하지 않는다(그냥 앱이 열린 것)
+            let url: URL
+            if KakaoLinkIn.isKakaoLink(raw, appKey: BqShareConfig.kakaoKey) {
+                guard let p = KakaoLinkIn.path(from: raw, appKey: BqShareConfig.kakaoKey),
+                      let u = URL(string: ApiClient.shared.origin.absoluteString + p) else { return }
+                url = u
+            } else {
+                url = raw
+            }
             if handleInviteURL(url) { tab = .group; return }
             if let p = BibleDeepLink.path(from: url) { open(p) }
         }
@@ -122,6 +153,9 @@ struct RootView: View {
         case .bible(let p):
             tab = .bible
             bibleIncoming = p
+        case .shorts(let start):
+            quiz = nil
+            shorts = ShortsLaunch(start: start)
         }
     }
 }
