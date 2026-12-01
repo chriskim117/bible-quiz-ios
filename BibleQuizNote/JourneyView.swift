@@ -99,6 +99,7 @@ struct JourneyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("오늘의 말씀 여정").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                OnboardingHint("journey")
                 if let n = model.notice { Text(n).font(.body).foregroundStyle(Bq.body) }
                 if let e = model.error {
                     Text(e).font(.body).foregroundColor(GardenStyle.warn)

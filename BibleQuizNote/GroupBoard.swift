@@ -262,7 +262,8 @@ final class GroupBoardModel: ObservableObject {
     func post(_ body: [String: Any], firstPage: Bool = false) async -> Bool {
         busy = true
         notice = nil
-        let r = await GroupApi.post("/api/group/comments", body)
+        // 409 NICKNAME_REQUIRED → 닉네임 확정 창, 정하면 같은 글을 다시 보낸다(NicknamePrompt.swift)
+        let r = await NicknameGate.send({ await GroupApi.post("/api/group/comments", body) })
         switch r {
         case .ok:
             limitHit = false
@@ -280,6 +281,15 @@ final class GroupBoardModel: ObservableObject {
     func react(_ commentId: String, kind: String) async {
         if GroupApi.isOk(await GroupApi.post("/api/group/comments/react", ["commentId": commentId, "kind": kind])) { await reload() }
         else { notice = "반응을 확인하지 못했어요. 새 소식을 확인해주세요." }
+    }
+
+    /// 사용자 차단(App Store 1.2) — 계정 전체에 적용, 서버가 그 사람의 글·답을 내 목록에서 뺀다.
+    /// 실패(손님·연결 끊김)하면 웹처럼 이 기기에서만 가린다 — 누른 사람의 기대(눈앞에서 치우기)는 지킨다
+    func block(_ commentId: String, authorCode: String?, client: UserBlockClient = .live) async {
+        let out = UserBlockRules.groupOutcome(await client.block(.comment(commentId)))
+        notice = out.notice
+        if out.hideLocally, let code = authorCode { hide(code) }
+        if out.reload { await reload() }
     }
 
     /// 사용자 글 신고 — 신고되면 서버가 바로 가린다(hidden)
@@ -491,8 +501,20 @@ struct GroupCommentCard: View {
     @State private var answering = false
     @State private var answerText = ""
     @State private var reporting = false
+    @State private var confirmBlock: BlockAsk?
+
+    struct BlockAsk: Equatable { let commentId: String; let authorCode: String? }
 
     var body: some View {
+        card
+            .confirmationDialog(UserBlockText.confirmGroup, isPresented: Binding(get: { confirmBlock != nil }, set: { if !$0 { confirmBlock = nil } }),
+                                titleVisibility: .visible, presenting: confirmBlock) { ask in
+                Button(UserBlockText.confirmLabel, role: .destructive) { Task { await b.block(ask.commentId, authorCode: ask.authorCode) } }
+                Button("취소", role: .cancel) {}
+            }
+    }
+
+    private var card: some View {
         GroupPanel {
             HStack {
                 Text((GroupBoardText.kindBadge[c.kind].map { "\($0) " } ?? "") + (c.author ?? "")).font(.subheadline).foregroundStyle(Bq.muted)
@@ -514,9 +536,12 @@ struct GroupCommentCard: View {
                 if GroupBoardText.answerable.contains(c.kind) {
                     Button("답하기") { answering.toggle(); answerText = "" }.font(.body.bold()).frame(minHeight: 44)
                 }
-                // 차단 — 이 기기에서 이 사람의 글을 가린다(다른 사람에게는 그대로 보인다)
-                if c.mine != true, let code = c.authorCode {
-                    Button("이 사람 글 가리기") { b.hide(code) }.font(.subheadline).frame(minHeight: 44)
+                // 차단 — 서버 차단(계정 전체). 실패할 때만 이 기기에서 가린다(GroupBoardModel.block)
+                if UserBlockRules.canBlock(comment: c) {
+                    Button(UserBlockText.button) { confirmBlock = BlockAsk(commentId: c.id, authorCode: c.authorCode) }
+                        .font(.subheadline).frame(minHeight: 44)
+                        .accessibilityLabel("\(c.author ?? "이 사람") 차단")
+                        .accessibilityIdentifier("group.block")
                 }
                 if c.mine != true {
                     Button("신고") { reporting.toggle() }.font(.subheadline).frame(minHeight: 44)
@@ -561,7 +586,16 @@ struct GroupCommentCard: View {
         if (shown.total ?? 0) > 0 {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(shown.answers ?? []) { a in
-                    Text(a.author).font(.subheadline).foregroundStyle(Bq.muted)
+                    HStack {
+                        Text(a.author).font(.subheadline).foregroundStyle(Bq.muted)
+                        Spacer()
+                        // 답에는 mine 이 없다 — 작성자 코드가 내 회원 코드와 다를 때만(서버 계약: 답도 commentId 로 차단)
+                        if UserBlockRules.canBlock(answerAuthor: a.authorCode, myCode: AuthModel.shared.user?.userCode) {
+                            Button(UserBlockText.button) { confirmBlock = BlockAsk(commentId: a.id, authorCode: a.authorCode) }
+                                .font(.subheadline).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
+                                .accessibilityLabel("\(a.author) 차단")
+                        }
+                    }
                     Text(a.content)
                 }
                 if (shown.pageCount ?? 1) > 1 {
@@ -773,7 +807,7 @@ struct GroupRelayTab: View {
     @State private var books: [BookPublic] = []
     @State private var bookId: Int?
     @State private var chapter: String?
-    @State private var share: GroupShareItem?
+    @State private var share: BqShareRequest?
     @Environment(\.groupPush) private var push
 
     private var fits: Bool {
@@ -785,7 +819,7 @@ struct GroupRelayTab: View {
         VStack(alignment: .leading, spacing: 8) {
             if let relay = b.relay { running(relay) } else { starter }
         }
-        .sheet(item: $share) { GroupShareSheet(items: $0.items) }
+        .bqShareHost($share)
         .alert("", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { s in
             Button("비우기", role: .destructive) { Task { await b.reclaim(s, staleDays: b.relay?.staleDays) } }
             Button("취소", role: .cancel) {}
@@ -852,7 +886,7 @@ struct GroupRelayTab: View {
                 Text("\(relay.open ?? 0)자리가 비었어요").bold()
                 Text("함께 외울 사람을 부르면 이번 장을 마칠 수 있어요.").font(.subheadline)
                 Button("친구 초대하고 자리 채우기") {
-                    if let u = inviteUrl { share = GroupShareItem(items: ["한 절만 맡아줄래요? 함께 외우고 있어요\n\(u)"]) }
+                    if let u = inviteUrl { share = .relayInvite(url: u, origin: ApiClient.shared.origin.absoluteString) }
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(inviteUrl == nil)
             }

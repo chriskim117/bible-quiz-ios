@@ -67,6 +67,24 @@ enum GroupApi {
         }
     }
 
+    /// 조건부 조회 — `etag` 가 있으면 If-None-Match 로 보낸다. 응답은 no-store 라 URLCache 가 저장하지 않고,
+    /// 직접 붙인 조건부 요청의 304 는 URLSession 이 그대로 넘겨준다.
+    static func getVersioned(_ path: String, etag: String?) async -> VersionedGet {
+        await ApiClient.shared.ensureSession()
+        var req = makeRequest(path, method: "GET", body: nil)
+        if let etag, !etag.isEmpty { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        do {
+            let (data, response) = try await session.data(for: req)
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            if status == 304 { return .notModified }
+            if (200..<300).contains(status) { return .fresh(.ok(status: status, data: data), etag: http?.value(forHTTPHeaderField: "ETag")) }
+            return .fresh(.http(status: status, error: try? JSONDecoder().decode(ApiError.self, from: data)), etag: nil)
+        } catch {
+            return .fresh(.network(message: NetworkMessages.of(error)), etag: nil)
+        }
+    }
+
     static func decode<T: Decodable>(_ type: T.Type, _ r: ApiResult) -> T? {
         if case .ok(_, let data) = r { return ApiClient.decode(type, data) }
         return nil
@@ -321,40 +339,6 @@ struct GroupLink: View {
     var body: some View {
         Button(action: action) { Text(label).font(.callout).underline().foregroundStyle(color).frame(minHeight: 44) }
             .buttonStyle(.plain)
-    }
-}
-
-/// 한 번 보면 닫는 안내 카드(안드로이드 BqHintCard·ScreenHint) — 닫은 것은 이 기기에 남긴다
-struct GroupHintCard: View {
-    let id: String
-    let icon: String
-    let title: String
-    let text: String
-    @AppStorage private var dismissed: Bool
-
-    init(id: String, icon: String, title: String, text: String) {
-        self.id = id
-        self.icon = icon
-        self.title = title
-        self.text = text
-        _dismissed = AppStorage(wrappedValue: false, "hint.\(id)")
-    }
-
-    var body: some View {
-        if !dismissed {
-            HStack(alignment: .top, spacing: 10) {
-                Text(icon).font(.title3)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.callout.bold()).foregroundStyle(Bq.title)
-                    Text(text).font(.subheadline).foregroundStyle(Bq.body)
-                    Button("알겠어요") { dismissed = true }
-                        .font(.callout.weight(.semibold)).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
-                }
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
     }
 }
 

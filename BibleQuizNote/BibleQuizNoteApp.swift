@@ -6,6 +6,11 @@ struct BibleQuizNoteApp: App {
     /// 푸시 토큰·알림 누름·App Store 거래 감시(AppDelegate.swift)
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    init() {
+        // 첫 요청 전에 세션 쿠키를 Keychain 에서 되살린다(SessionCookieVault, SEC-20261128 ④). ApiClient.shared 가 시작을 맡는다.
+        _ = ApiClient.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -16,6 +21,12 @@ struct BibleQuizNoteApp: App {
 /// 하단 탭 — 안드로이드 BottomBar.kt 와 같은 순서(정원 · 모임 · 홈 · 성경 · 설정). 퀴즈는 홈에서 띄운다.
 enum AppTab: String, Hashable {
     case garden, group, home, bible, settings
+}
+
+/// 말씀 쇼츠 한 번 열기 — 들어온 곳(홈 카드·성경 구절·링크)마다 새로
+struct ShortsLaunch: Identifiable, Equatable {
+    let id = UUID()
+    var start: Int?
 }
 
 /// 홈에서 띄우는 퀴즈 한 판. entry 가 없으면 오늘의 문제.
@@ -29,6 +40,16 @@ enum AppRoute: Equatable {
     case tab(AppTab)
     case quiz(QuizEntry?)
     case bible(String)
+    /// 말씀 쇼츠(전체 화면) — start 가 있으면 그 절부터(성경 탭 「쇼츠로 보기」)
+    case shorts(start: Int?)
+    /// 정원 탭으로 가서 그 하위 화면까지 — 경로는 GardenRouter.action 이 화면으로 바꾼다(인증서·서재·여정·선물권·꾸미기 자랑…)
+    case garden(String)
+    /// 설정 탭으로 가서 공통 화면(CommonRoute — 도움말·고객지원·문의 내역·약관)까지
+    case settings(String)
+    /// 모임 탭 — 초대·모임 고르기·나눔·골든벨은 모임 탭의 우편함(InviteLinks)이 연다
+    case group(String)
+    /// 계정 복구(/recover) — 토큰은 링크의 해시로만 온다(RecoveryLink). 경로만 오면 「유효한 링크로 다시」 안내
+    case recover
 
     static func of(_ path: String) -> AppRoute {
         let comps = URLComponents(string: path)
@@ -40,10 +61,16 @@ enum AppRoute: Equatable {
         }
         if p == "/quiz" || p.hasPrefix("/quiz/") || p.hasPrefix("/recite") { return .quiz(nil) }
         if p == "/bible" || p.hasPrefix("/bible/") { return .bible(path) }
-        for g in ["/group", "/goldenbell", "/join", "/gift"] where p == g || p.hasPrefix(g + "/") { return .tab(.group) }
+        if p == "/shorts" { return .shorts(start: ShortsCopy.start(fromQuery: q["start"])) }
+        if p == "/recover" { return .recover }
+        for g in ["/group", "/goldenbell", "/join", "/gift"] where p == g || p.hasPrefix(g + "/") { return .group(path) }
+        if CommonRoute(path: path) != nil { return .settings(path) }
+        // 묵상 기록은 정원 스택의 화면이다(안드로이드 journal) — /account 보다 먼저
+        if p == "/account/journal" { return .garden(path) }
         for s in ["/settings", "/login", "/account", "/help", "/support", "/terms", "/privacy", "/licenses", "/refund-policy"]
             where p == s || p.hasPrefix(s + "/") { return .tab(.settings) }
-        // 정원·여정·초원·서재·인증서·랭킹·기록·절기
+        // 정원·여정·초원·서재·인증서·랭킹·기록·절기·꾸미기 자랑·선물권 — 화면이 있으면 그 화면까지
+        if case .push = GardenRouter.action(path) { return .garden(path) }
         return .tab(.garden)
     }
 }
@@ -54,13 +81,16 @@ struct RootView: View {
     private static let startArg = UserDefaults.standard.string(forKey: "startTab")
     @State private var tab: AppTab = {
         switch startArg {
-        case "quiz", nil: return .home
+        case "quiz", "shorts", nil: return .home
         case "stats": return .garden
         case let raw?: return AppTab(rawValue: raw) ?? .home
         }
     }()
     @State private var quiz: QuizLaunch? = startArg == "quiz" ? QuizLaunch(entry: nil) : nil
     @State private var bibleIncoming: String?
+    @State private var shorts: ShortsLaunch? = startArg == "shorts" ? ShortsLaunch() : nil
+    @State private var recover: RecoveryLaunch?
+    @State private var inviteWelcome = false
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @ObservedObject private var push = PushRouter.shared
 
@@ -76,7 +106,8 @@ struct RootView: View {
                      openBible: { tab = .bible },
                      openDue: { tab = .garden },
                      openAccount: { tab = .settings },
-                     openChapter: { b, c in open("/bible/\(b)/\(c)") })
+                     openChapter: { b, c in open("/bible/\(b)/\(c)") },
+                     openShorts: { shorts = ShortsLaunch() })
                 .tabItem { Label("홈", systemImage: "house") }
                 .tag(AppTab.home)
             BibleBooksView(openPath: { open($0) }, incoming: $bibleIncoming)
@@ -93,6 +124,11 @@ struct RootView: View {
         .overlay(alignment: .bottomTrailing) {
             BgmFloatingButton().padding(.trailing, 16).padding(.bottom, 64)
         }
+        // 말씀 쇼츠 — 전체 화면 전용(하단 메뉴·음악 단추 없음). ✕·왼쪽 끝 밀기로 들어오기 전 화면으로
+        .fullScreenCover(item: $shorts) { launch in
+            ShortsView(start: launch.start, close: { shorts = nil }, openLogin: { shorts = nil; tab = .settings })
+                .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
+        }
         .fullScreenCover(item: $quiz) { launch in
             NavigationStack {
                 QuizView(entry: launch.entry, embedded: true)
@@ -100,7 +136,30 @@ struct RootView: View {
             }
             .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
         }
-        .onOpenURL { url in
+        // 계정 복구 — 어느 탭 위에서든 시트로. 복구되면 설정 탭(계정 칸)으로
+        .sheet(item: $recover) { launch in
+            AccountRecoverView(token: launch.token,
+                               done: { recover = nil; open("/settings") },
+                               openSupport: { recover = nil; open("/support") },
+                               close: { recover = nil })
+                .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
+        }
+        .alert(InviteRef.welcomeTitle, isPresented: $inviteWelcome) {
+            Button("확인", role: .cancel) {}
+        } message: { Text(InviteRef.welcomeBody) }
+        .onOpenURL { raw in
+            // 카카오톡 「앱에서 열기」(kakao{키}://kakaolink?path=…) — 허용된 공유 화면이면 앱 호스트 주소로 바꿔 아래 길을 그대로 탄다.
+            // 키가 비었거나 허용 밖 경로면 아무것도 하지 않는다(그냥 앱이 열린 것)
+            let url: URL
+            if KakaoLinkIn.isKakaoLink(raw, appKey: BqShareConfig.kakaoKey) {
+                guard let p = KakaoLinkIn.path(from: raw, appKey: BqShareConfig.kakaoKey),
+                      let u = URL(string: ApiClient.shared.origin.absoluteString + p) else { return }
+                url = u
+            } else {
+                url = raw
+            }
+            // 계정 복구는 토큰이 해시(#token=…)에 있어 경로로 바꾸기 전에 본다(BibleDeepLink.path 는 해시를 버린다)
+            if let r = RecoveryLink.parse(url) { quiz = nil; shorts = nil; recover = r; return }
             if handleInviteURL(url) { tab = .group; return }
             if let p = BibleDeepLink.path(from: url) { open(p) }
         }
@@ -113,6 +172,10 @@ struct RootView: View {
 
     /// 다른 화면이 넘긴 앱 경로를 연다. 모임 화면의 "/" 는 「퀴즈로 돌아가기」다.
     private func open(_ path: String) {
+        // 초대 링크(/?ref=CODE) — 홈이든 퀴즈든 한 번 알린다(웹 InviteCatcher·안드로이드 HomeViewModel.claimInvite)
+        if let code = InviteRef.code(from: path) {
+            Task { if await InviteRef.claim(code) { inviteWelcome = true } }
+        }
         switch AppRoute.of(path) {
         case .tab(let t):
             if path == "/" && tab == .group { quiz = QuizLaunch(); return }
@@ -122,6 +185,24 @@ struct RootView: View {
         case .bible(let p):
             tab = .bible
             bibleIncoming = p
+        case .shorts(let start):
+            quiz = nil
+            shorts = ShortsLaunch(start: start)
+        case .garden(let p):
+            quiz = nil; shorts = nil
+            tab = .garden
+            AppLinkInbox.shared.garden = p
+        case .settings(let p):
+            quiz = nil; shorts = nil
+            tab = .settings
+            AppLinkInbox.shared.settings = p
+        case .group(let p):
+            quiz = nil; shorts = nil
+            tab = .group
+            if let url = URL(string: "https://biblequiznote.com" + p) { _ = handleInviteURL(url) }
+        case .recover:
+            quiz = nil; shorts = nil
+            recover = RecoveryLaunch(token: nil)
         }
     }
 }

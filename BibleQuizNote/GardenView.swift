@@ -175,11 +175,19 @@ struct GardenView: View {
     @State private var path: [GardenPath] = []
     @State private var sheet: GardenSheet?
     @State private var refresh = 0
+    /// 바깥 링크·알림이 연 정원 하위 화면(RootView.open → AppLinkInbox)
+    @ObservedObject private var inbox = AppLinkInbox.shared
 
     var body: some View {
         NavigationStack(path: $path) {
             GardenHome(model: model)
                 .navigationDestination(for: GardenPath.self) { GardenDestination(path: $0) }
+        }
+        .onReceive(inbox.$garden.compactMap { $0 }) { p in
+            inbox.garden = nil
+            sheet = nil
+            path = []
+            route(p)
         }
         .environment(\.gardenGo, GardenGo(run: route))
         .environment(\.gardenRefresh, refresh)
@@ -234,7 +242,6 @@ struct GardenHome: View {
     @ObservedObject var model: GardenModel
     @Environment(\.gardenGo) private var go
     @Environment(\.gardenOpenVerse) private var openVerse
-    @AppStorage("onb.gardenFirst.seen") private var explainSeen = false
     @State private var explain = false
     @State private var duePage = 0
     @State private var plantPage = 0
@@ -248,6 +255,9 @@ struct GardenHome: View {
                     .foregroundStyle(Bq.title)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
+                // 2026-12-01 사용자 지시(안드로이드와 같게): 맨 위 말씀 서재 그림(누르면 서재), 그 아래 절기, 「오늘 복습할 말씀」은 맨 아래로
+                GardenLibraryBanner { go("/library") }
+                SeasonGardenCard()
                 if let s = model.summary {
                     content(s)
                 } else if model.failed {
@@ -271,22 +281,24 @@ struct GardenHome: View {
         let due = s.dueIds.compactMap { id in s.planted.first { $0.id == id } }
         let fruits = s.planted.filter { $0.stage == Garden.maxStage }
         if s.planted.count >= 3 && s.loggedIn != true { guestBanner(s) }
-        if let q = model.review { GardenReviewPanel(queue: q) }
         if s.planted.isEmpty {
+            OnboardingHint("garden.first")
             emptyCard
             GardenFaithTree(fruits: fruits, page: $treePage)
-            SeasonGardenCard()
+            if let q = model.review { GardenReviewPanel(queue: q) }
         } else {
             explainCard(due: due)
             summaryTiles(s, due: due.count, fruits: fruits.count)
-            SeasonGardenCard()
-            GardenPaperLink(title: "📚 말씀 서재 — 산상수훈·사랑장·믿음장, 120권을 한 권씩", bg: 0xF7F3E6, line: 0xD8CFAE, fg: 0x7B6534) { go("/library") }
+            // 내 정원 듣기 — 안드로이드 PlaylistCard 와 같은 자리(요약 다음). 말씀 서재는 맨 위 그림으로 옮겼다(2026-12-01)
+            GardenPlaylistCard(premium: s.premium == true, plantedCount: s.planted.count)
             GardenPaperLink(title: "🏅 암송 인증 도전 — 한 장을 통째로, 통과하면 인증서", bg: 0xFAF7EE, line: 0xE3D9BB, fg: 0x8A6D2F) { go("/cert") }
             if let d = s.dawn, (d.streak ?? 0) > 0 || d.everWatered == true { GardenDawnCard(dawn: d) }
             dueCard(s, due: due)
             plantsCard(s)
             GardenFaithTree(fruits: fruits, page: $treePage)
             stageCard(s)
+            // 오늘 복습할 말씀 — 맨 아래(2026-12-01 사용자 지시)
+            if let q = model.review { GardenReviewPanel(queue: q) }
         }
     }
 
@@ -321,13 +333,17 @@ struct GardenHome: View {
     }
 
     private func explainCard(due: [PlantedItem]) -> some View {
-        let open = !explainSeen || explain
+        FirstVisitGate(.gardenFirst) { firstVisit in explainBody(due: due, firstVisit: firstVisit) }
+    }
+
+    private func explainBody(due: [PlantedItem], firstVisit: Bool) -> some View {
+        let open = firstVisit || explain || !Onboarding.shared.introSeen
         return VStack(alignment: .leading, spacing: 10) {
-            Button { if explainSeen { explain.toggle() } } label: {
+            Button { if !firstVisit { explain.toggle() } } label: {
                 HStack {
                     Text("정원은 이렇게 자라요").font(GardenStyle.h2).foregroundStyle(Bq.title)
                     Spacer()
-                    if explainSeen { Text(open ? "접기 ▴" : "펼치기 ▾").font(.callout).foregroundStyle(Bq.muted) }
+                    if !firstVisit { Text(open ? "접기 ▴" : "펼치기 ▾").font(.callout).foregroundStyle(Bq.muted) }
                 }
             }
             .buttonStyle(.plain)
@@ -335,8 +351,8 @@ struct GardenHome: View {
                 Text("정답을 맞히면 씨앗이 심겨요. 물 줄 시간이 되면 복습 버튼이 열리고, 다시 정답을 맞히면 한 단계 자라요. 틀려도 이미 심은 말씀은 사라지지 않아요 — 처음 틀린 구절은 오답 노트에 모여요. 열매까지 자라면 믿음의 나무에 하나씩 맺혀요.")
                     .font(.body).foregroundStyle(Bq.muted)
             }
-            if !explainSeen {
-                Button("알겠어요") { explainSeen = true }.buttonStyle(SecondaryButtonStyle())
+            if firstVisit {
+                Button("알겠어요") { Onboarding.shared.dismiss(.gardenFirst) }.buttonStyle(SecondaryButtonStyle())
             }
             GardenTextLink(title: "오답 노트 보기") { go("/stats#wrong") }
             GardenSolidButton(title: due.isEmpty ? "새 말씀 심기" : "물 줄 말씀 \(due.count)개 돌보기") { go(due.isEmpty ? "/?new=1" : "/list?kind=due") }
@@ -505,6 +521,22 @@ struct GardenSeedShape: View {
             right.addCurve(to: p(14.2, 18.9), control1: p(17.2, 16.2), control2: p(16, 18))
             ctx.stroke(right, with: .color(Bq.rgb(0xDCAE7B).opacity(0.85)), style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
         }
+    }
+}
+
+/// 정원 맨 위 말씀 서재 그림 — 서재 화면과 같은 그림(/kick/library.webp, 16:9). 그림만 두고 누르면 서재로(2026-12-01, 안드로이드 GardenLibraryBanner 와 같음)
+struct GardenLibraryBanner: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Color.clear
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .overlay(GardenRemoteImage(path: "/kick/library.webp"))
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("말씀 서재로 가기")
+        .accessibilityIdentifier("garden.libraryBanner")
     }
 }
 

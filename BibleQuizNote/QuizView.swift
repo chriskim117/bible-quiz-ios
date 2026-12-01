@@ -319,9 +319,10 @@ struct QuizView: View {
 
     private func recite(_ quiz: Quiz, answers: [String?], submitting: Bool, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            OnboardingHint("quiz.recite")
             VStack(alignment: .leading, spacing: 8) {
                 Text(quiz.reference.label).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-                Text("말씀을 기억나는 대로 써 보세요. 막히면 「다음 어절 힌트」로 어절 수의 절반까지 볼 수 있어요.")
+                Text("말씀을 기억나는 대로 써 보세요.")
                     .font(.callout).foregroundStyle(Bq.body)
             }
             .bqCard()
@@ -421,6 +422,8 @@ struct QuizView: View {
             }
             .bqCard()
 
+            // 처음 심긴 결과에서 한 번 — 선물 카드를 알려 준다(안드로이드 QuizScreen·웹 result.garden?.event === "planted")
+            OnboardingHint("quiz.firstResult", present: grade.garden?.event == "planted")
             // 말씀 선물·말씀 더 깊이(해설)·구절 나눔 — 안드로이드 ResultCards 와 같은 자리
             GardenResultCards(verseId: grade.verseId)
 

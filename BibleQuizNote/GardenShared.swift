@@ -62,7 +62,8 @@ enum GardenRouter {
         case "stats": return .push(.stats)
         case "ranking": return .push(.ranking)
         case "meadow": return .push(.meadow)
-        case "cert", "recover": return .push(.cert)
+        // /recover 는 계정 복구다(인증서 화면이 아니다) — 토큰이 링크 해시에 있어 앱(RootView, RecoveryLink)이 연다
+        case "cert": return .push(.cert)
         case "advent": return .push(.advent)
         case "login": return .login
         case "group": return .group
@@ -80,7 +81,8 @@ enum GardenRouter {
             if parts.count > 1 { return .push(.decorShare(token: parts[1])) }
             return .unknown
         case "gift-pass":
-            if parts.count > 1 { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
+            // 맛보기(/gift-pass/preview)는 웹 화면이다(안드로이드 NativeRoutes 와 같다)
+            if parts.count > 1, parts[1] != "preview" { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
             return .unknown
         case "bible":
             if parts.count > 2, let b = Int(parts[1]), let c = Int(parts[2]) { return .push(.chapter(bookId: b, chapter: c)) }
@@ -209,7 +211,9 @@ enum GardenNet {
         config.httpShouldSetCookies = true
         config.httpCookieAcceptPolicy = .always
         config.timeoutIntervalForRequest = 20
+        // 사용자별 응답만 오가는 통로 — 늘 새로 받고(정책) 디스크에도 남기지 않는다(urlCache=nil, 2026-12-01 Api.swift 와 같은 규칙)
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         return URLSession(configuration: config)
     }()
 

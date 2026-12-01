@@ -1,0 +1,77 @@
+name: App Store screenshots
+
+# 손으로만 돌린다(Actions → App Store screenshots → Run workflow).
+# App Store Connect 에 올릴 6.9" 아이폰 화면(1320×2868)을 실제 앱 호스트 상대로 찍는다 — 손님 상태.
+# 상태 막대는 9:41·배터리 가득으로 고정한다. 산출물 store-shots(PNG).
+# 공개 main 에 이 파일이 없으면 수동 실행이 안 보여서, store-shots 브랜치에 올리면 돌게도 했다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [store-shots]
+
+jobs:
+  shots:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode·XcodeGen
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+
+      - name: 6.9인치 시뮬레이터 고르기
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          c=[(rt,x) for rt,xs in d.items() if "iOS" in rt for x in xs if "Pro Max" in x["name"]]
+          c.sort(key=lambda p:(p[0],p[1]["name"]))
+          print(c[-1][1]["udid"])')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$UDID"
+
+      - name: 빌드(시뮬레이터)
+        run: |
+          set -o pipefail
+          xcodebuild build -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO | tail -5
+
+      - name: 화면 찍기
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          APP=$(find build/dd/Build/Products -name 'BibleQuizNote.app' -path '*iphonesimulator*' | head -1)
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p build/store-shots
+          shoot() { # 이름 탭 [기다림초]
+            xcrun simctl terminate "$UDID" com.biblequiznote.app || true
+            xcrun simctl launch "$UDID" com.biblequiznote.app -startTab "$2" -quizMode quiz -onboarded YES
+            sleep "${3:-12}"
+            xcrun simctl io "$UDID" screenshot "build/store-shots/$1.png"
+          }
+          # -onboarded YES: 홈 환영 창을 본 사람으로 — 메뉴별 첫 안내도 본 것으로 적힌다(Onboarding.seedWrites). 한 번 띄워 캐시를 데운다.
+          for t in home shorts; do shoot "warm-$t" "$t" 8; done
+          shoot 01-home home
+          shoot 02-quiz quiz
+          shoot 03-shorts shorts
+          shoot 04-bible bible
+          shoot 05-garden garden
+          shoot 06-group group
+          shoot 07-settings settings
+          xcrun simctl ui "$UDID" appearance dark
+          shoot 08-home-dark home
+          rm -f build/store-shots/warm-*.png
+          sips -g pixelWidth -g pixelHeight build/store-shots/*.png | tail -4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-shots
+          path: build/store-shots

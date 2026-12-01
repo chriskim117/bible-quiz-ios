@@ -40,6 +40,8 @@ struct GroupMeetingView: View {
     @State private var noGroup = false
     @State private var notLoggedIn = false
     @State private var visible = false
+    /// 앱이 활성일 때만 따라가기 폴링을 돌린다 — 홈 화면·잠금이면 멈추고, 돌아오면 willEnterForeground 가 바로 한 번 읽는다(2026-12-01)
+    @Environment(\.scenePhase) private var phase
     @Environment(\.groupPush) private var push
     @Environment(\.dismiss) private var dismiss
 
@@ -47,9 +49,7 @@ struct GroupMeetingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("모임 시간").font(Bq.display(26, relativeTo: .largeTitle)).bold().foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
-                if c.meetingLoaded && !noGroup {
-                    GroupHintCard(id: "meeting.first", icon: "⏰", title: GroupText.hintMeetingTitle, text: GroupText.hintMeetingBody)
-                }
+                OnboardingHint("meeting.first", present: c.meetingLoaded && !noGroup)
                 content
                 CopyrightFooter()
             }
@@ -80,14 +80,14 @@ struct GroupMeetingView: View {
             var failures = 0
             while following && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(GroupPollBackoff.delayMs(base: GroupMeetingSteps.followPollMs, failures: failures)) * 1_000_000)
-                if Task.isCancelled || !visible { break }
+                if Task.isCancelled || !visible || phase != .active { break }
                 await c.loadMeeting()
                 failures = c.meetingFailed ? failures + 1 : 0
             }
         }
     }
 
-    private var following: Bool { visible && c.meeting?.session != nil && c.meeting?.role == "member" }
+    private var following: Bool { visible && phase == .active && c.meeting?.session != nil && c.meeting?.role == "member" }
 
     @ViewBuilder private var content: some View {
         if !c.meetingLoaded {

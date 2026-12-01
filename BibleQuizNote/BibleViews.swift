@@ -118,6 +118,7 @@ private struct BibleIndexView: View {
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
+                OnboardingHint("bible", action: (label: "낭독 켜기", run: { BiblePrefs.narrationOn = true }))
 
                 if let last { BibleRecentCard(last: last) }
                 BibleDailyVideoCard()
@@ -499,7 +500,8 @@ final class ChapterModel: ObservableObject {
         guard !discussBusy, !q.isEmpty else { return false }
         discussBusy = true
         defer { discussBusy = false }
-        switch await ApiClient.shared.postJSON("/api/group/comments", ["kind": "discussion", "verseId": v.id, "content": q]) {
+        // 409 NICKNAME_REQUIRED → 닉네임 확정 창, 정하면 같은 질문으로 다시 연다(NicknamePrompt.swift)
+        switch await NicknameGate.send({ await ApiClient.shared.postJSON("/api/group/comments", ["kind": "discussion", "verseId": v.id, "content": q]) }) {
         case .ok:
             discussFor = nil
             note = BibleVerseNote(verseId: v.id, text: "토론을 열었어요. 모임 화면에서 조원의 답을 볼 수 있어요.")
@@ -881,7 +883,10 @@ private struct BibleVerseRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        let links = nav.canOpenOutside ? BibleVerseActions.links(verseId: v.id, journal: journalOn, quizzable: v.canQuiz) : []
+        // 「쇼츠로 보기」(안드로이드 VERSE_ACTION_SHORTS) — 그 절부터 말씀 쇼츠를 연다(/shorts?start=)
+        let links = nav.canOpenOutside
+            ? BibleVerseActions.links(verseId: v.id, journal: journalOn, quizzable: v.canQuiz) + [(ShortsCopy.bibleAction, ShortsCopy.startPath(v.id))]
+            : []
         if !links.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(links.enumerated()), id: \.offset) { item in

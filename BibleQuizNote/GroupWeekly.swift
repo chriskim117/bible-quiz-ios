@@ -190,11 +190,21 @@ final class GroupWeeklyModel: ObservableObject {
         }
     }
 
+    /// 마지막으로 받은 모임 상태의 버전(ETag) — 같으면 서버가 304 를 주고 화면은 그대로 둔다(2026-12-01)
+    private var meetingEtag: String?
+
     func loadMeeting() async {
         meetingRequest += 1
         let my = meetingRequest
-        let v = GroupApi.decode(GroupMeetingState.self, await GroupApi.get("/api/group/meeting"))
+        let versioned = await GroupApi.getVersioned("/api/group/meeting", etag: meeting == nil ? nil : meetingEtag)
         guard my == meetingRequest else { return }
+        guard case .fresh(let r, let etag) = versioned else {
+            meetingLoaded = true
+            meetingFailed = false
+            return
+        }
+        let v = GroupApi.decode(GroupMeetingState.self, r)
+        meetingEtag = v == nil ? nil : etag
         meeting = v
         meetingLoaded = true
         meetingFailed = v == nil
@@ -255,7 +265,8 @@ final class GroupWeeklyModel: ObservableObject {
 
     /// 글 쓰기(prayer·discussion·answer…) — 성공이면 nil, 실패면 문장. 429 는 limitText
     func post(_ body: [String: Any], fallback: String, limitText: String? = nil) async -> String? {
-        let r = await GroupApi.post("/api/group/comments", body)
+        // 409 NICKNAME_REQUIRED → 닉네임 확정 창, 정하면 같은 글을 다시 보낸다(NicknamePrompt.swift)
+        let r = await NicknameGate.send({ await GroupApi.post("/api/group/comments", body) })
         switch r {
         case .ok: return nil
         case .http(let status, _): return GroupApi.message(r, status == 429 && limitText != nil ? limitText! : fallback)
@@ -283,7 +294,7 @@ final class GroupWeeklyModel: ObservableObject {
     func qt() async -> GroupQtView? { GroupApi.decode(GroupQtView.self, await GroupApi.get("/api/group/qt")) }
 
     func qtAnswer(_ content: String) async -> String? {
-        let r = await GroupApi.post("/api/group/qt/answer", ["content": content])
+        let r = await NicknameGate.send({ await GroupApi.post("/api/group/qt/answer", ["content": content]) })
         switch r {
         case .ok: return nil
         case .http(let status, _): return GroupApi.message(r, status == 429 ? "오늘은 더 쓸 수 없어요. 내일 다시 나눠 주세요" : "응답을 남기지 못했어요")
