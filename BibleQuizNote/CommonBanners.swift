@@ -47,6 +47,28 @@ enum NoticeBanner {
     static func long(_ n: ServiceNotice) -> Bool { (n.body?.count ?? 0) > 60 }
 }
 
+/// 닫은 공지 — **id 집합**으로 남긴다(안드로이드 NoticeDismissals, 2026-11-28 설계 §9-1). 예전에는 마지막 id 하나만 저장해서,
+/// 새 공지를 닫으면 앞서 닫은 공지가 다시 떴다. 옛 판이 남긴 「notice.dismissed」 한 칸은 읽을 때 집합에 합친다. 오래된 것부터 cap 개 넘게는 버린다.
+enum NoticeDismissals {
+    static let cap = 50
+    static let key = "notice.dismissedIds"
+    static let legacyKey = NoticeBanner.dismissedKey
+
+    static func read(_ raw: String?, legacy: String?) -> Set<String> {
+        var s = BannerRules.readList(raw)
+        if let l = legacy, !l.trimmingCharacters(in: .whitespaces).isEmpty { s.insert(l) }
+        return s
+    }
+
+    /// 옛 한 칸을 앞에 세우고 새 id 를 끝에 더한 목록(줄바꿈으로 이음)
+    static func add(_ raw: String?, legacy: String?, id: String) -> String {
+        let old = (raw ?? "").split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        var withLegacy = old
+        if let l = legacy, !l.trimmingCharacters(in: .whitespaces).isEmpty, !old.contains(l) { withLegacy.insert(l, at: 0) }
+        return BannerRules.addCapped(withLegacy.joined(separator: "\n"), id, cap: cap)
+    }
+}
+
 /// 로그인이 풀렸다는 안내의 문장 — 안드로이드 AuthLostText 와 같다
 enum AuthLostText {
     private static let keep = "이 화면의 입력은 지우지 않았어요. 로그인하기 전에 필요한 내용은 따로 옮겨 두세요."
@@ -162,7 +184,9 @@ struct ServiceNoticeBannerView: View {
     var go: ((String) -> Void)?
     @State private var notice: ServiceNotice?
     @State private var expanded = false
-    @AppStorage(NoticeBanner.dismissedKey) private var dismissed = ""
+    @AppStorage(NoticeDismissals.key) private var dismissedIds = ""
+    /// 옛 판의 한 칸(마지막으로 닫은 id) — 처음 닫을 때 집합으로 옮기고 비운다
+    @AppStorage(NoticeDismissals.legacyKey) private var legacyDismissed = ""
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.bqGo) private var bqGo
     @Environment(\.openURL) private var openURL
@@ -179,7 +203,7 @@ struct ServiceNoticeBannerView: View {
                     try? await Task.sleep(nanoseconds: NoticeBanner.pollSeconds * 1_000_000_000)
                 }
             }
-            if let n = notice, n.id != dismissed, let s = NoticeBanner.styles[n.kind ?? "info"] {
+            if let n = notice, !NoticeDismissals.read(dismissedIds, legacy: legacyDismissed).contains(n.id), let s = NoticeBanner.styles[n.kind ?? "info"] {
                 HStack(alignment: .top, spacing: 8) {
                     Text(s.icon).font(.title3).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 4) {
@@ -198,7 +222,10 @@ struct ServiceNoticeBannerView: View {
                         .font(.footnote.weight(.bold))
                     }
                     Spacer(minLength: 0)
-                    Button { dismissed = n.id } label: {
+                    Button {
+                        dismissedIds = NoticeDismissals.add(dismissedIds, legacy: legacyDismissed, id: n.id)
+                        legacyDismissed = ""
+                    } label: {
                         Text("×").font(.title2).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("공지 닫기")

@@ -150,6 +150,18 @@ enum CertArt {
     }
 
     static func fileName(_ cert: CertItem) -> String { "암송인증서-\(cert.certNo).png" }
+
+    /// 공유 글 — 그 장 첫 절 + 내 회원 코드의 짧은 주소 /v/(말씀 순환 1-6). 받는 사람은 그 구절로 착륙하고 초대로 잡힌다
+    static func shareText(_ cert: CertItem, origin: String, firstVerseId: Int?, userCode: String?) -> String {
+        let head = "🏅 \(cert.label) 암송 인증 — 성경 퀴즈 노트"
+        guard let v = firstVerseId, v > 0 else { return head }
+        return head + "\n" + ShortLink.verseURL(origin: origin, verseId: v, userCode: userCode)
+    }
+
+    /// 그 장 첫 절 id — 공개 장 API(GET /api/bible/{권}/{장})
+    static func firstVerseId(_ cert: CertItem) async -> Int? {
+        GroupApi.decode(Chapter.self, await ApiClient.shared.get("/api/bible/\(cert.bookId)/\(cert.chapter)"))?.verses.first?.id
+    }
 }
 
 extension UIColor {
@@ -382,16 +394,17 @@ final class CertModel: ObservableObject {
 /// 인증서 파일 시트 — 저장(파일에 저장)과 공유 중 하나
 enum CertFileSheet: Identifiable {
     case export(GardenExportFile)
-    case share(GardenExportFile)
+    /// 공유는 그림 + 글(짧은 주소)
+    case share(GardenExportFile, String)
     var url: URL {
         switch self {
-        case .export(let f), .share(let f): return f.url
+        case .export(let f), .share(let f, _): return f.url
         }
     }
     var id: String {
         switch self {
         case .export(let f): return "e-" + f.id
-        case .share(let f): return "s-" + f.id
+        case .share(let f, _): return "s-" + f.id
         }
     }
 }
@@ -438,8 +451,8 @@ struct CertView: View {
                     GardenShareFile.remove(x.url)
                     file = nil
                 }
-            case .share(let x):
-                GardenActivitySheet(items: [x.url]) { file = nil }
+            case .share(let x, let text):
+                GardenActivitySheet(items: [x.url, text]) { file = nil }
             }
         }
     }
@@ -474,6 +487,7 @@ struct CertView: View {
             .frame(maxWidth: .infinity)
             .bqCard()
         }
+        OnboardingHint("cert", present: model.exam == nil)
         if let e = model.exam { CertExamCard(exam: e, model: model) } else { startCard }
         if !model.results.isEmpty && model.exam == nil { resultsCard }
     }
@@ -485,7 +499,13 @@ struct CertView: View {
             Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 340)
                 .accessibilityLabel("암송 인증서 · \(cert.label)")
             HStack(spacing: 8) {
-                Button("공유하기") { stage(image, cert) { file = .share($0) } }.buttonStyle(PrimaryButtonStyle())
+                Button("공유하기") {
+                    Task {
+                        let first = await CertArt.firstVerseId(cert)
+                        let text = CertArt.shareText(cert, origin: ApiClient.shared.origin.absoluteString, firstVerseId: first, userCode: model.userCode)
+                        stage(image, cert) { file = .share($0, text) }
+                    }
+                }.buttonStyle(PrimaryButtonStyle())
                 Button("이미지 저장") { stage(image, cert) { file = .export($0) } }.buttonStyle(SecondaryButtonStyle())
             }
             Button("인증서 닫기") { model.show(nil) }.font(.body).foregroundStyle(Bq.accentStrong)

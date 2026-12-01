@@ -114,6 +114,7 @@ struct BiblePlanScreen: View {
     }
 
     @ViewBuilder private var content: some View {
+        OnboardingHint("plan")
         if let error = model.error {
             Text(error).foregroundStyle(Bq.amberFg)
             if model.view == nil { BibleTextLink(title: "다시 시도") { Task { await model.load() } } }

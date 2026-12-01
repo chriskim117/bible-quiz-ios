@@ -12,6 +12,7 @@ struct SubscriptionView: View {
                 Text("내 이용권")
                     .font(Bq.display(24)).foregroundStyle(Bq.title)
                     .accessibilityAddTraits(.isHeader)
+                OnboardingHint("access")
                 Text(store.iapOn ? StoreCopy.note : StoreCopy.noSale).foregroundStyle(Bq.body)
                 statusLine
                 if let sub = store.status?.subscription { currentCard(sub) }

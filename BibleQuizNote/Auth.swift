@@ -6,6 +6,10 @@ import SwiftUI
 struct MeResponse: Decodable, Equatable {
     struct User: Decodable, Equatable {
         var nickname: String?
+        /// 닉네임을 이미 정했는가 — false 면 계정 칸에서 한 번 정한다(AccountExtras NicknameSetterView)
+        var nicknameLocked: Bool?
+        /// 정하지 않으면 이 시각(ISO, UTC)에 지금 이름으로 확정된다 — 확정했으면 null(서버 lib/auth/nickname-lock ④, NicknamePrompt 본문의 기한)
+        var nicknameAutoLockAt: String?
         var userCode: String?
         var plan: String?
         var providers: Providers?
@@ -20,6 +24,8 @@ struct MeResponse: Decodable, Equatable {
     var providers: Providers?
     var deletion: [String]?
     var blockNotice: [String: String]?
+    /// 최근 로그인이 반복됐다(안드로이드 계정 화면 경고와 같은 자리)
+    var loginSwitchWarning: Bool?
 }
 
 /// 로그인 결과 경로(/api/auth/app/redeem·/api/auth/app/apple 의 {path})를 사용자 문장으로.
@@ -56,7 +62,6 @@ enum PKCE {
     static func challenge(_ verifier: String) -> String {
         Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
     }
-    static func nonce() -> String { verifier() }
     static func sha256Hex(_ s: String) -> String {
         SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -65,6 +70,34 @@ enum PKCE {
 extension Data {
     var base64URL: String {
         base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// 앱 로그인 challenge 등록 — POST /api/auth/app/challenge {challenge}(app/api/auth/app/challenge/route.ts, 60초·한 번, 세션에 묶인다).
+/// 교환(/api/auth/app/redeem)도 같은 ApiClient 세션이라 서버가 세션을 대조할 수 있다. 플랫폼 제한은 없다(안드로이드와 같은 경로).
+enum AppChallenge {
+    static let path = "/api/auth/app/challenge"
+
+    static func valid(_ challenge: String) -> Bool {
+        challenge.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil
+    }
+
+    /// 등록됐으면 true. 형식이 틀리면 부르지 않는다. timeout 안에 답이 없으면 false(로그인은 그대로 연다)
+    static func register(_ challenge: String, api: ApiClient, timeoutNanos: UInt64 = 5_000_000_000) async -> Bool {
+        guard valid(challenge) else { return false }
+        return await withTaskGroup(of: Bool?.self) { group in
+            group.addTask {
+                if case .ok = await api.postJSON(Self.path, ["challenge": challenge]) { return true }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: timeoutNanos)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? false
+        }
     }
 }
 
@@ -127,11 +160,23 @@ final class AuthModel: ObservableObject {
         guard busy == nil, ["kakao", "google"].contains(provider) else { return }
         let verifier = PKCE.verifier()
         pendingVerifier = verifier
+        let challenge = PKCE.challenge(verifier)
         var comps = URLComponents(url: loginOrigin.appendingPathComponent("api/auth/\(provider)"), resolvingAgainstBaseURL: false)!
-        comps.queryItems = [URLQueryItem(name: "app_challenge", value: PKCE.challenge(verifier))]
+        comps.queryItems = [URLQueryItem(name: "app_challenge", value: challenge)]
         busy = provider
         message = nil
-        let session = ASWebAuthenticationSession(url: comps.url!, callbackURLScheme: AuthCallback.scheme) { [weak self] url, error in
+        let url = comps.url!
+        // 브라우저를 열기 전에 이 앱 세션(bq_session)으로 challenge 를 등록한다(SEC-20261128 ③, 서버 lib/auth/app-challenge.ts·안드로이드 NativeAuthFlow.register).
+        // 결과를 기다린 뒤 연다. 실패·시간 초과(5초)여도 로그인을 막지 않는다 — 강제 여부는 서버 스위치(APP_CHALLENGE_REQUIRED)가 정한다.
+        Task { @MainActor in
+            _ = await AppChallenge.register(challenge, api: api)
+            guard busy == provider, pendingVerifier == verifier else { return }
+            openWeb(url)
+        }
+    }
+
+    private func openWeb(_ startUrl: URL) {
+        let session = ASWebAuthenticationSession(url: startUrl, callbackURLScheme: AuthCallback.scheme) { [weak self] url, error in
             Task { @MainActor in await self?.finishWeb(url: url, error: error) }
         }
         let anchor = AnchorProvider(UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor())
@@ -163,18 +208,35 @@ final class AuthModel: ObservableObject {
 
     // MARK: Apple — 앱이 받은 신원 토큰을 서버가 검증(lib/auth/apple.ts)
 
-    /// SignInWithAppleButton 의 요청 설정 — 이메일·이름을 청하지 않는다(서버도 읽지 않는다), nonce 는 해시만 Apple 로.
+    /// 서버가 발급한 nonce 원문(POST /api/auth/app/apple/nonce, 보안 점검 SEC-20261128 S4) — 이 기기 세션에 묶였고 10분·한 번이다.
+    /// SignInWithAppleButton 의 onRequest 는 동기라 그 안에서 서버를 부를 수 없다 — 로그인 칸이 보일 때(.task)와 시도가 끝날 때마다 미리 받아 둔다.
+    private(set) var serverAppleNonce: String?
+
+    func fetchAppleNonce() async {
+        if case .ok(_, let data) = await api.postJSON("/api/auth/app/apple/nonce", [:]),
+           let n = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["nonce"] as? String,
+           n.count >= 16, n.count <= 128 {
+            serverAppleNonce = n
+        } else {
+            serverAppleNonce = nil
+        }
+    }
+
+    /// SignInWithAppleButton 의 요청 설정 — 이메일·이름을 청하지 않는다(서버도 읽지 않는다), nonce 는 서버가 준 원문의 해시만 Apple 로.
+    /// 서버 nonce 가 아직 없으면 nonce 를 비워 두고, finishApple 이 서버로 보내지 않고 실패로 끝낸다(앱이 고른 nonce 는 서버가 받지 않는다).
     func prepareApple(_ request: ASAuthorizationAppleIDRequest) {
-        let nonce = PKCE.nonce()
+        let nonce = serverAppleNonce
+        serverAppleNonce = nil // 한 번만 — 다음 시도는 새로 받는다
         pendingAppleNonce = nonce
         request.requestedScopes = []
-        request.nonce = PKCE.sha256Hex(nonce)
+        if let nonce { request.nonce = PKCE.sha256Hex(nonce) }
         message = nil
     }
 
     func finishApple(_ result: Result<ASAuthorization, Error>) async {
         let nonce = pendingAppleNonce
         pendingAppleNonce = nil
+        defer { Task { await self.fetchAppleNonce() } }
         switch result {
         case .failure(let error):
             if let e = error as? ASAuthorizationError, e.code == .canceled { message = LoginOutcome.errorText("cancelled") }
@@ -212,6 +274,8 @@ final class AuthModel: ObservableObject {
         busy = "logout"
         let r = await api.postJSON("/api/auth/logout", [:])
         message = Self.outcome(r, what: "로그아웃") ?? "로그아웃했어요."
+        // 계정별 해설 저장본은 로그아웃 즉시 지운다(CommentaryStore — 주인이 바뀌면 다음 접근에서도 지운다)
+        if case .ok = r { CommentaryStore.shared.clear() }
         await refresh()
         busy = nil
     }
@@ -224,6 +288,7 @@ final class AuthModel: ObservableObject {
         body["detail"] = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSNull() : String(detail.prefix(500))
         let r = await api.postJSON("/api/auth/delete", body)
         let failure = Self.outcome(r, what: "탈퇴")
+        if failure == nil { CommentaryStore.shared.clear() }
         message = failure ?? "탈퇴를 신청했어요. 30일 안에 다시 로그인하면 계정을 되살릴 수 있어요."
         await refresh()
         busy = nil

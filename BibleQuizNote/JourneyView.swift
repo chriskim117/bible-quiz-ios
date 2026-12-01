@@ -99,6 +99,7 @@ struct JourneyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("오늘의 말씀 여정").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                OnboardingHint("journey")
                 if let n = model.notice { Text(n).font(.body).foregroundStyle(Bq.body) }
                 if let e = model.error {
                     Text(e).font(.body).foregroundColor(GardenStyle.warn)
@@ -180,7 +181,7 @@ struct JourneyView: View {
         case "understand":
             DeeperCardView(verseId: plan.verseId)
         case "quiz", "recite":
-            GardenTextLink(title: key == "quiz" ? "이 말씀 퀴즈 풀기" : "이 말씀 암송하기") { go("/?retry=\(plan.verseId)&mode=\(key)") }
+            GardenTextLink(title: key == "quiz" ? "이 말씀 퀴즈 풀기" : "이 말씀 암송하기") { go("/?retry=\(plan.verseId)&mode=\(key)&from=journey") }
             Text("정답을 맞히면 자동으로 완료돼요. 마친 뒤 이 여정으로 돌아오세요.").font(.callout).foregroundStyle(Bq.muted)
         case "apply":
             Text("오늘 실천할 한 가지를 마음에 정해 보세요.").font(.body).foregroundStyle(Bq.body)
