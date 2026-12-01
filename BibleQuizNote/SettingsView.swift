@@ -41,6 +41,9 @@ struct SettingsView: View {
 
                 AccountSection(auth: auth)
 
+                // 사용자 차단(App Store 1.2) — 로그인했을 때만. 차단은 나눔·모임 글의 「차단」 단추로, 여기서는 보고 푼다
+                if auth.user != nil { BlockedUsersSection() }
+
                 // 알림(APNs)·내 이용권(App Store 구독) — PushSettings.swift·StoreSubscriptionView.swift
                 Section("알림 · 이용권") {
                     NavigationLink {

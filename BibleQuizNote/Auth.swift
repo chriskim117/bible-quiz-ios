@@ -56,7 +56,6 @@ enum PKCE {
     static func challenge(_ verifier: String) -> String {
         Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
     }
-    static func nonce() -> String { verifier() }
     static func sha256Hex(_ s: String) -> String {
         SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -163,18 +162,35 @@ final class AuthModel: ObservableObject {
 
     // MARK: Apple — 앱이 받은 신원 토큰을 서버가 검증(lib/auth/apple.ts)
 
-    /// SignInWithAppleButton 의 요청 설정 — 이메일·이름을 청하지 않는다(서버도 읽지 않는다), nonce 는 해시만 Apple 로.
+    /// 서버가 발급한 nonce 원문(POST /api/auth/app/apple/nonce, 보안 점검 SEC-20261128 S4) — 이 기기 세션에 묶였고 10분·한 번이다.
+    /// SignInWithAppleButton 의 onRequest 는 동기라 그 안에서 서버를 부를 수 없다 — 로그인 칸이 보일 때(.task)와 시도가 끝날 때마다 미리 받아 둔다.
+    private(set) var serverAppleNonce: String?
+
+    func fetchAppleNonce() async {
+        if case .ok(_, let data) = await api.postJSON("/api/auth/app/apple/nonce", [:]),
+           let n = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["nonce"] as? String,
+           n.count >= 16, n.count <= 128 {
+            serverAppleNonce = n
+        } else {
+            serverAppleNonce = nil
+        }
+    }
+
+    /// SignInWithAppleButton 의 요청 설정 — 이메일·이름을 청하지 않는다(서버도 읽지 않는다), nonce 는 서버가 준 원문의 해시만 Apple 로.
+    /// 서버 nonce 가 아직 없으면 nonce 를 비워 두고, finishApple 이 서버로 보내지 않고 실패로 끝낸다(앱이 고른 nonce 는 서버가 받지 않는다).
     func prepareApple(_ request: ASAuthorizationAppleIDRequest) {
-        let nonce = PKCE.nonce()
+        let nonce = serverAppleNonce
+        serverAppleNonce = nil // 한 번만 — 다음 시도는 새로 받는다
         pendingAppleNonce = nonce
         request.requestedScopes = []
-        request.nonce = PKCE.sha256Hex(nonce)
+        if let nonce { request.nonce = PKCE.sha256Hex(nonce) }
         message = nil
     }
 
     func finishApple(_ result: Result<ASAuthorization, Error>) async {
         let nonce = pendingAppleNonce
         pendingAppleNonce = nil
+        defer { Task { await self.fetchAppleNonce() } }
         switch result {
         case .failure(let error):
             if let e = error as? ASAuthorizationError, e.code == .canceled { message = LoginOutcome.errorText("cancelled") }
@@ -212,6 +228,8 @@ final class AuthModel: ObservableObject {
         busy = "logout"
         let r = await api.postJSON("/api/auth/logout", [:])
         message = Self.outcome(r, what: "로그아웃") ?? "로그아웃했어요."
+        // 계정별 해설 저장본은 로그아웃 즉시 지운다(CommentaryStore — 주인이 바뀌면 다음 접근에서도 지운다)
+        if case .ok = r { CommentaryStore.shared.clear() }
         await refresh()
         busy = nil
     }
@@ -224,6 +242,7 @@ final class AuthModel: ObservableObject {
         body["detail"] = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSNull() : String(detail.prefix(500))
         let r = await api.postJSON("/api/auth/delete", body)
         let failure = Self.outcome(r, what: "탈퇴")
+        if failure == nil { CommentaryStore.shared.clear() }
         message = failure ?? "탈퇴를 신청했어요. 30일 안에 다시 로그인하면 계정을 되살릴 수 있어요."
         await refresh()
         busy = nil
