@@ -21,8 +21,9 @@ struct DeeperStatus: Decodable, Equatable {
     var commentary: DeeperCommentaryStatus? = nil
     var commentaryDailyVerses: Int? = nil
 }
-struct DeeperKeyword: Decodable, Equatable, Identifiable { let word: String; var meaning: String? = nil; var id: String { word } }
-struct DeeperCommentary: Decodable, Equatable {
+struct DeeperKeyword: Codable, Equatable, Identifiable { let word: String; var meaning: String? = nil; var id: String { word } }
+/// Codable — 단말 저장본(CommentaryStore)에 그대로 쓴다
+struct DeeperCommentary: Codable, Equatable {
     var background: String? = nil
     var keywords: [DeeperKeyword]? = nil
     var meditation: String? = nil
@@ -73,18 +74,46 @@ final class DeeperModel: ObservableObject {
     @Published var report: String?
     @Published var reporting = false
 
-    init(verseId: Int) { self.verseId = verseId }
+    private let store: CommentaryStore?
+    /// 지금 자격의 저장본 주인 — load 때 정한다
+    private var owner: String?
 
-    func load() async {
+    init(verseId: Int, store: CommentaryStore? = CommentaryStore.shared) { self.verseId = verseId; self.store = store }
+
+    /// 다시 여는 절은 저장본을 먼저 보이고, status 가 unlocked·cached 로 확인되면 POST 를 생략한다(CommentaryStore 머리말).
+    func load(retry: Bool = true) async {
         statusFailed = false; content = nil; error = nil; retryable = false
+        await ApiClient.shared.ensureSession()
+        let who = CommentaryStore.owner(origin: ApiClient.shared.origin)
+        owner = who
+        let stored = who.flatMap { store?.get(owner: $0, verseId: verseId) }
+        if let stored { content = stored }
         let r = await GardenNet.get("/api/deeper/status?verseId=\(verseId)")
+        // 기다리는 사이 자격이 바뀌었으면(로그아웃·계정 전환) 이 결과를 쓰지 않고 다시 읽는다
+        if who != CommentaryStore.owner(origin: ApiClient.shared.origin) {
+            if retry { await load(retry: false) } else { status = nil; statusFailed = true; content = nil }
+            return
+        }
         if let r, r.ok, let st = r.decode(DeeperStatus.self), st.commentary != nil, (st.balance ?? 0) >= 0 {
             status = st
+            if let stored, let who {
+                // 서버가 이미 연 절·저장된 해설이라고 확인 — POST 생략(서버에서도 다시 열기는 무과금·무한도)
+                if st.commentary?.unlocked == true && st.commentary?.cached == true { content = stored; return }
+                // 아니라고 답했다 — 저장본을 버리고 예전 흐름으로
+                store?.remove(owner: who, verseId: verseId)
+                content = nil
+            }
             if st.commentary?.unlocked == true && (st.premium == true || st.commentary?.cached == true) { await open() }
         } else {
             status = nil
             statusFailed = true
+            // 상태를 못 받았어도 같은 자격의 저장본은 그대로 보인다(이 자격에 서버가 이미 준 내용)
         }
+    }
+
+    private func remember(_ c: DeeperCommentary) {
+        guard let owner, owner == CommentaryStore.owner(origin: ApiClient.shared.origin) else { return }
+        store?.put(owner: owner, verseId: verseId, content: c)
     }
 
     func open() async {
@@ -97,6 +126,7 @@ final class DeeperModel: ObservableObject {
         if r.ok {
             if let rep = r.decode(DeeperReply.self), let c = rep.content, c.valid {
                 content = c
+                remember(c)
                 status?.balance = rep.balance ?? status?.balance
                 status?.commentary?.unlocked = true
             } else {
@@ -120,6 +150,7 @@ final class DeeperModel: ObservableObject {
         if let rep, rep.accepted == true {
             if rep.regenerated == true, let c = rep.content, c.valid {
                 content = c
+                remember(c)
                 report = "새 해설로 바꿨어요. 살펴봐 주셔서 감사해요 🌿"
             } else {
                 report = "검토할 수 있도록 제보를 접수했어요. 기존 해설은 유지됩니다."
@@ -145,7 +176,7 @@ struct DeeperCardView: View {
             HStack {
                 Text("🌱 말씀 더 깊이").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(model.status == nil ? "보유 달란트 확인 중" : model.status?.premium == true ? "구독 이용 중 🌿" : "보유 \(model.status?.balance ?? 0) 달란트")
+                Text(model.status == nil ? (model.statusFailed ? "" : "보유 달란트 확인 중") : model.status?.premium == true ? "구독 이용 중 🌿" : "보유 \(model.status?.balance ?? 0) 달란트")
                     .font(.footnote).foregroundStyle(Bq.muted)
             }
             main
@@ -166,43 +197,35 @@ struct DeeperCardView: View {
     }
 
     @ViewBuilder private var main: some View {
-        if let st = model.status {
+        // 저장본(CommentaryStore)은 상태 확인 전·상태를 못 받았을 때도 보인다
+        if let content = model.content {
+            contentView(content)
+            if model.report != nil {
+                Text("접수 내용은 설정의 문의 내역에서 확인할 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+            }
+        } else if let st = model.status {
             let c = st.commentary ?? DeeperCommentaryStatus()
             let daily = st.commentaryDailyVerses ?? 5
-            if let content = model.content {
-                section("배경 이야기", content.background ?? "")
-                if let k = content.keywords, !k.isEmpty {
-                    Text("열쇠말").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-                    ForEach(k) { kw in Text("\(kw.word) — \(kw.meaning ?? "")").font(.callout).foregroundStyle(Bq.body) }
-                }
-                section("오늘의 묵상", content.meditation ?? "")
-                if let p = content.prayer, !p.isEmpty { Text("🙏 \(p)").font(Bq.display(16, relativeTo: .body)).foregroundStyle(Bq.body) }
-                Text("AI 가 본문·문맥과 공개 주석(매튜 헨리 등, 저작권 만료)을 바탕으로 쓴 해설이에요").font(.footnote).foregroundStyle(Bq.muted)
-                Button(model.report ?? (model.reporting ? "제보를 접수하고 있어요…" : "해설이 어색한가요? 제보하기")) { reason = ""; reportOpen = true }
-                    .font(.footnote).foregroundStyle(Bq.accentStrong)
-                    .disabled(model.reporting || model.report != nil)
+            Text("이 구절의 배경과 열쇠말, 오늘의 묵상을 만나보세요. 한 번 열면 언제든 다시 볼 수 있어요.").font(.body).foregroundStyle(Bq.body)
+            if let locked = DeeperText.lockedNotice(st) {
+                Text(locked).font(.body).foregroundStyle(Bq.body)
             } else {
-                Text("이 구절의 배경과 열쇠말, 오늘의 묵상을 만나보세요. 한 번 열면 언제든 다시 볼 수 있어요.").font(.body).foregroundStyle(Bq.body)
-                if let locked = DeeperText.lockedNotice(st) {
-                    Text(locked).font(.body).foregroundStyle(Bq.body)
-                } else {
-                    if st.premium == true && c.unlocked != true {
-                        Text("새 해설은 하루 \(daily)구절까지 열 수 있어요 · 오늘 \(c.remainingToday ?? 0)구절 남았어요. 이미 연 해설은 다시 보기가 자유예요.").font(.footnote).foregroundStyle(Bq.muted)
-                    }
-                    Button(DeeperText.openLabel(st, opening: model.opening)) { Task { await model.open() } }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(model.opening || !(c.unlocked == true || c.canOpenToday != false))
+                if st.premium == true && c.unlocked != true {
+                    Text("새 해설은 하루 \(daily)구절까지 열 수 있어요 · 오늘 \(c.remainingToday ?? 0)구절 남았어요. 이미 연 해설은 다시 보기가 자유예요.").font(.footnote).foregroundStyle(Bq.muted)
                 }
-                if c.unlocked != true && c.canOpenToday == false {
-                    Text("오늘 새 해설 \(daily)구절을 모두 열었어요. 이미 연 해설은 계속 볼 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+                Button(DeeperText.openLabel(st, opening: model.opening)) { Task { await model.open() } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(model.opening || !(c.unlocked == true || c.canOpenToday != false))
+            }
+            if c.unlocked != true && c.canOpenToday == false {
+                Text("오늘 새 해설 \(daily)구절을 모두 열었어요. 이미 연 해설은 계속 볼 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+            }
+            if st.premium != true {
+                if let t = c.trial, c.cached == true {
+                    Text("무료 맛보기 \(t.used ?? 0)/\(t.total ?? 3)구절 사용 · 저장된 해설만 열려요. 해설이 없는 구절은 생성하거나 횟수를 쓰지 않아요.").font(.footnote).foregroundStyle(Bq.muted)
+                    if let n = t.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Bq.muted) }
                 }
-                if st.premium != true {
-                    if let t = c.trial, c.cached == true {
-                        Text("무료 맛보기 \(t.used ?? 0)/\(t.total ?? 3)구절 사용 · 저장된 해설만 열려요. 해설이 없는 구절은 생성하거나 횟수를 쓰지 않아요.").font(.footnote).foregroundStyle(Bq.muted)
-                        if let n = t.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Bq.muted) }
-                    }
-                    Text("구독 회원은 새 해설을 하루 \(daily)구절까지 열 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
-                }
+                Text("구독 회원은 새 해설을 하루 \(daily)구절까지 열 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
             }
             if model.report != nil {
                 Text("접수 내용은 설정의 문의 내역에서 확인할 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
@@ -213,6 +236,20 @@ struct DeeperCardView: View {
         } else {
             Text("해설 상태를 확인하고 있어요…").font(.body).foregroundStyle(Bq.muted)
         }
+    }
+
+    @ViewBuilder private func contentView(_ content: DeeperCommentary) -> some View {
+        section("배경 이야기", content.background ?? "")
+        if let k = content.keywords, !k.isEmpty {
+            Text("열쇠말").font(.body.weight(.bold)).foregroundStyle(Bq.title)
+            ForEach(k) { kw in Text("\(kw.word) — \(kw.meaning ?? "")").font(.callout).foregroundStyle(Bq.body) }
+        }
+        section("오늘의 묵상", content.meditation ?? "")
+        if let p = content.prayer, !p.isEmpty { Text("🙏 \(p)").font(Bq.display(16, relativeTo: .body)).foregroundStyle(Bq.body) }
+        Text("AI 가 본문·문맥과 공개 주석(매튜 헨리 등, 저작권 만료)을 바탕으로 쓴 해설이에요").font(.footnote).foregroundStyle(Bq.muted)
+        Button(model.report ?? (model.reporting ? "제보를 접수하고 있어요…" : "해설이 어색한가요? 제보하기")) { reason = ""; reportOpen = true }
+            .font(.footnote).foregroundStyle(Bq.accentStrong)
+            .disabled(model.reporting || model.report != nil)
     }
 
     @ViewBuilder private func section(_ title: String, _ text: String) -> some View {
@@ -280,7 +317,7 @@ struct VerseGiftCardView: View {
                             Task { try? await Task.sleep(nanoseconds: 2_000_000_000); copied = false }
                         }
                         .buttonStyle(PrimaryButtonStyle())
-                        ShareLink(item: url, subject: Text("말씀 선물")) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
+                        BqShareButton(request: .verseGift(url: url, origin: ApiClient.shared.origin.absoluteString)) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
                     }
                     if g.paidWith == "talent" { Text("달란트로 보냈어요 (잔액 \(g.balance ?? 0))").font(.footnote).foregroundStyle(Bq.muted) }
                 } else {
@@ -406,6 +443,17 @@ final class VerseNotesModel: ObservableObject {
         }
     }
 
+    /// 사용자 차단 — 이 사람의 나눔이 내 화면에서 사라진다(서버가 거른다). 상대에게 알리지 않는다
+    func block(_ note: VerseNote, client: UserBlockClient = .live) async {
+        guard UserBlockRules.canBlock(note: note), !saving, !loading else { return }
+        if page?.writeAccess == "login_required" { error = UserBlockText.loginRequired; return }
+        saving = true; error = nil
+        let r = await client.block(.note(note.id))
+        saving = false
+        let out = UserBlockRules.noteOutcome(r)
+        if r == .blocked { await load(pageNumber, notice: out.notice) } else { error = out.error }
+    }
+
     func report(_ note: VerseNote) async {
         guard note.mine != true, !saving, !loading else { return }
         if page?.writeAccess == "login_required" { error = "신고하려면 로그인이 필요해요"; return }
@@ -423,11 +471,20 @@ final class VerseNotesModel: ObservableObject {
 struct VerseNotesCardView: View {
     @StateObject private var model: VerseNotesModel
     @State private var confirmReport: VerseNote?
+    @State private var confirmBlock: VerseNote?
 
-    init(verseId: Int) { _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId)) }
+    /// 말씀 쇼츠의 나눔 시트처럼 열자마자 목록을 보일 때 true — 「나눔 열기」 단추를 건너뛴다
+    private let autoload: Bool
+
+    init(verseId: Int, autoload: Bool = false) {
+        _model = StateObject(wrappedValue: VerseNotesModel(verseId: verseId))
+        self.autoload = autoload
+    }
 
     var body: some View {
-        if !model.open {
+        if !model.open && autoload {
+            ProgressView("나눔을 불러오고 있어요…").frame(maxWidth: .infinity, minHeight: 80).task { await model.load(0) }
+        } else if !model.open {
             Button("🙏 이 말씀의 나눔 — 함께 은혜 나누기") { Task { await model.load(0) } }.buttonStyle(SecondaryButtonStyle())
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -457,6 +514,10 @@ struct VerseNotesCardView: View {
                 }
             }
             .bqCard()
+            .confirmationDialog(UserBlockText.confirmNote, isPresented: Binding(get: { confirmBlock != nil }, set: { if !$0 { confirmBlock = nil } }), titleVisibility: .visible) {
+                Button(UserBlockText.confirmLabel, role: .destructive) { if let n = confirmBlock { Task { await model.block(n) } }; confirmBlock = nil }
+                Button("취소", role: .cancel) { confirmBlock = nil }
+            }
             .confirmationDialog("이 나눔을 신고할까요? 신고가 쌓이면 자동으로 숨겨져요.", isPresented: Binding(get: { confirmReport != nil }, set: { if !$0 { confirmReport = nil } }), titleVisibility: .visible) {
                 Button("신고", role: .destructive) { if let n = confirmReport { Task { await model.report(n) } }; confirmReport = nil }
                 Button("취소", role: .cancel) { confirmReport = nil }
@@ -500,6 +561,11 @@ struct VerseNotesCardView: View {
                     Button("지우기") { Task { await model.delete() } }.font(.footnote).disabled(busy)
                 } else {
                     Button("신고") { confirmReport = n }.font(.footnote).foregroundStyle(Bq.bad).disabled(busy)
+                    if UserBlockRules.canBlock(note: n) {
+                        Button(UserBlockText.button) { confirmBlock = n }.font(.footnote).foregroundStyle(Bq.muted).disabled(busy)
+                            .accessibilityLabel("\(n.nickname) 차단")
+                            .accessibilityIdentifier("notes.block")
+                    }
                 }
             }
             Text(n.content).font(.body).foregroundStyle(Bq.body)
