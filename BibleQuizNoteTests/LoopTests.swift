@@ -26,7 +26,8 @@ final class LoopTests: XCTestCase {
         XCTAssertEqual(LoopCopy.verseCardMore, "이 구절 더 보기")
         // 정원 그림 아래 설명·단추(2026-12-02) — 안드로이드 LoopTest.gardenIntroMatchesIos 가 이 파일과 글자를 맞춘다
         XCTAssertEqual(LoopCopy.gardenIntroCta, "말씀 서재 둘러보기")
-        XCTAssertTrue(LoopCopy.gardenIntro.hasPrefix("퀴즈에서 맞힌 구절이 이 정원에 심기고"))
+        // 12-02 서재 그림 설명으로 바뀌었다(3dbe5c52) — 시험만 옛 문장에 머물러 있었다
+        XCTAssertTrue(LoopCopy.gardenIntro.hasPrefix("산상수훈·사랑장처럼 한 본문을 한 권씩"))
 
         XCTAssertEqual(LoopCopy.lineTitle, "이 말씀, 내 말로 한 줄")
         XCTAssertEqual(LoopCopy.linePlaceholder, "이 말씀이 오늘 나에게 하는 말")
