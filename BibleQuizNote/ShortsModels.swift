@@ -221,7 +221,7 @@ enum ShortsCopy {
 
     static func summary(read: Int, liked: Int) -> String { "오늘 \(read)절을 읽었어요 · 마음에 담은 구절 \(liked)" }
     static func progress(_ n: Int) -> String { "오늘의 말씀 \(n)/\(ShortsPages.today)" }
-    /// 그 구절 빈칸 퀴즈 — 안드로이드와 같은 경로(/?mode=quiz&verse=). iOS 는 AppRoute.of 가 .quiz(.retry(verseId:)) 로 읽는다
+    /// 그 구절 빈칸 퀴즈 — 안드로이드와 같은 경로(/?mode=quiz&verse=). iOS 는 AppRoute.of 가 .quiz(.picked(verseId:recite:)) 로 읽는다(새 문제 한도로 그 절)
     static func memorizePath(_ verseId: Int) -> String { "/?mode=quiz&verse=\(verseId)" }
     static func memorizeEntry(_ verseId: Int) -> QuizEntry? {
         if case .quiz(let e) = AppRoute.of(memorizePath(verseId)) { return e }

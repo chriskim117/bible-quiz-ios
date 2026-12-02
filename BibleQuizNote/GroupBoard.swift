@@ -410,7 +410,7 @@ struct GroupBoardView: View {
             }
         }
         if let n = b.notice { GroupNote(text: n) }
-        if b.limitHit { GroupNote(text: GroupBoardText.limitGroupPost) }
+        if b.limitHit { GroupNote(text: GroupBoardText.limitGroupPost); SubscribeCta(from: "group_post") }
         if !b.hidden.isEmpty {
             GroupPanel {
                 Text("이 기기에서 \(b.hidden.count)명의 글을 가리고 있어요. 글이 지워진 것은 아니고, 다른 사람에게는 그대로 보여요.").font(.subheadline)
@@ -432,6 +432,7 @@ struct GroupBoardView: View {
                 Text("이용권이 있는 계정은 더 할 수 있어요").bold()
                 ForEach(["나눔과 질문 새로 쓰기", "내 암송을 들어달라고 부탁하기", "함께 외우기에서 절 맡기"], id: \.self) { Text("· \($0)").font(.subheadline) }
                 Text(GroupBoardText.limitGroupPost).font(.subheadline).foregroundStyle(Bq.muted)
+                SubscribeCta(from: "group_post")
             }
         }
         if (b.tab == "listen" && b.recitation == nil) || (b.tab == "relay" && !b.relayReady) {
@@ -650,6 +651,7 @@ struct GroupComposer: View {
             GroupCard {
                 Text("나눔·질문 남기기").bold()
                 GroupNote(text: GroupBoardText.limitGroupPost)
+                SubscribeCta(from: "group_post")
                 GroupLink("닫기") { open = false }
             }
         } else {
@@ -872,6 +874,7 @@ struct GroupRelayTab: View {
         GroupCard {
             if !b.premium {
                 GroupNote(text: GroupBoardText.limitRelay)
+                SubscribeCta(from: "relay")
                 GroupLink("암송 들어주기로 무료 참여하기") { b.tab = "listen" }
             }
             if relay.canReclaim == true && (relay.stalled ?? 0) > 0 {

@@ -157,11 +157,11 @@ final class GardenModel: ObservableObject {
 /// 정원 시트 — 구절 보기와 그 말씀 퀴즈를 한 자리에서 바꿔 띄운다(시트 둘을 겹쳐 띄우지 않는다)
 enum GardenSheet: Identifiable, Equatable {
     case verse(PlantedItem)
-    case quiz(verseId: Int, recite: Bool = false, from: String? = nil)
+    case quiz(verseId: Int, recite: Bool = false, from: String? = nil, picked: Bool = false)
     var id: String {
         switch self {
         case .verse(let p): return "v-\(p.id)"
-        case .quiz(let v, let r, let f): return "q-\(v)-\(r)-\(f ?? "")"
+        case .quiz(let v, let r, let f, let p): return "q-\(v)-\(r)-\(f ?? "")-\(p)"
         }
     }
 }
@@ -199,9 +199,9 @@ struct GardenView: View {
             case .verse(let item):
                 GardenVerseSheet(item: item, now: model.now) { p in route(p) } close: { sheet = nil }
                     .presentationDetents([.medium, .large])
-            case .quiz(let verseId, let recite, let from):
+            case .quiz(let verseId, let recite, let from, let picked):
                 NavigationStack {
-                    QuizView(entry: .of(verseId: verseId, recite: recite), from: from)
+                    QuizView(entry: picked ? .picked(verseId: verseId, recite: recite) : .of(verseId: verseId, recite: recite), from: from)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { sheet = nil } } }
                 }
             }
@@ -212,7 +212,7 @@ struct GardenView: View {
     private func route(_ raw: String) {
         switch GardenRouter.action(raw) {
         case .push(let p): sheet = nil; path.append(p)
-        case .quiz(let v, let r, let f): sheet = .quiz(verseId: v, recite: r, from: f)
+        case .quiz(let v, let r, let f, let p): sheet = .quiz(verseId: v, recite: r, from: f, picked: p)
         case .newQuiz: sheet = nil; openQuiz()
         case .gardenRoot: sheet = nil; path = []
         case .login: sheet = nil; openLogin()

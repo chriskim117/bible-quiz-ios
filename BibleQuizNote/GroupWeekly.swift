@@ -392,6 +392,7 @@ struct GroupWeeklyPlanCard: View {
                     } else {
                         Text(view.leaderNeedsSubscription == true ? groupWeeklyPlanLeaderSubscribe : "함께 읽기와 QT 답변은 무료예요. 계획 편집은 구독 중인 리더가 할 수 있어요.")
                             .font(.subheadline).foregroundStyle(Bq.muted)
+                        if view.leaderNeedsSubscription == true { SubscribeCta(from: "weekly-plan") }
                     }
                     if editing && view.canEdit == true {
                         GroupPlanEditor(model: model, plan: plan) { editing = false }
@@ -401,6 +402,7 @@ struct GroupWeeklyPlanCard: View {
                     Text(view.leaderNeedsSubscription == true ? groupWeeklyPlanLeaderSubscribe
                          : view.canEdit == true ? "먼저 기존 주간 목표 장을 정해 주세요." : "리더가 이번 주 목표 장을 정하면 여기에 계획이 열려요.")
                         .foregroundStyle(Bq.muted)
+                    if view.leaderNeedsSubscription == true { SubscribeCta(from: "weekly-plan") }
                 }
                 if let n = model.planNote { Text(n).font(.subheadline).foregroundStyle(Bq.body) }
             }

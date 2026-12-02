@@ -43,6 +43,8 @@ struct Quiz: Decodable, Equatable {
     var todayCount: Int? = nil
     /** 암송의 힌트 한도(어절 수의 절반) */
     var hintLimit: Int? = nil
+    /** 출제한 본문 판 — 암송 임시 저장이 같은 판일 때만 저절로 채운다(안드로이드 Quiz.verseRevision) */
+    var verseRevision: String? = nil
 }
 
 struct GradedBlank: Decodable, Equatable {
@@ -57,6 +59,8 @@ struct GradedBlank: Decodable, Equatable {
 struct Talents: Decodable, Equatable {
     var earned: Int? = nil
     var balance: Int? = nil
+    /** 이 사람이 달란트를 모을 수 있는가(구독 회원) — false 면 결과에 「달란트는 구독 회원부터 모여요」(안드로이드 Talents.canEarn) */
+    var canEarn: Bool? = nil
 }
 
 struct Grade: Decodable, Equatable {

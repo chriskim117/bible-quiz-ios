@@ -264,7 +264,7 @@ final class GardenTests: XCTestCase {
 
     func testRouterMapsAndroidPaths() {
         XCTAssertEqual(GardenRouter.action("/?retry=12"), .quiz(verseId: 12))
-        XCTAssertEqual(GardenRouter.action("/?verse=31085"), .quiz(verseId: 31085))
+        XCTAssertEqual(GardenRouter.action("/?verse=31085"), .quiz(verseId: 31085, picked: true), "고른 절은 새 문제 한도(pickedVerseId) — 안드로이드 QuizEntry.parse")
         XCTAssertEqual(GardenRouter.action("/?new=1"), .newQuiz)
         XCTAssertEqual(GardenRouter.action("/garden#faith-tree"), .gardenRoot)
         XCTAssertEqual(GardenRouter.action("/stats#wrong"), .push(.stats))

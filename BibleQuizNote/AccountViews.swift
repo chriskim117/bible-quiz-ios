@@ -4,6 +4,10 @@ import SwiftUI
 /// 설정 탭의 계정 칸 — 손님이면 로그인 단추(Apple 이 켜졌을 때만 셋 다), 로그인했으면 회원 정보·로그아웃·탈퇴.
 struct AccountSection: View {
     @ObservedObject var auth: AuthModel
+    /// 앱 경로로 옮겨 가기(설정 탭이 RootView.open 으로 넘긴다) — 묵상 기록·내 기록·초장 바로가기. nil 이면 바로가기를 그리지 않는다(모임 탭의 로그인 시트)
+    var go: ((String) -> Void)? = nil
+    /// 결제 심사용 로그인 문이 열려 있는가(GET /api/auth/review) — 손님일 때만 묻는다(안드로이드 LoginAccess)
+    @State private var reviewOpen = false
     @State private var showWithdraw = false
     @Environment(\.colorScheme) private var scheme
     /// 닉네임·출석·브리핑·수단 연결·공개 설정·문의 답변 수(AccountExtras.swift — 안드로이드 Account.kt 와 같은 API·문장)
@@ -24,7 +28,10 @@ struct AccountSection: View {
     private var accountSectionWithEffects: some View {
         accountSection
         // 사람이 바뀌면(로그인·로그아웃) 다시 읽는다
-        .task(id: auth.user?.userCode ?? "guest") { await extras.load(loggedIn: auth.user != nil) }
+        .task(id: auth.user?.userCode ?? "guest") {
+            await extras.load(loggedIn: auth.user != nil)
+            reviewOpen = auth.user == nil ? await ReviewLogin.doorOpen() : false
+        }
         .confirmationDialog("닉네임을 '\(nicknameAsk ?? "")' 로 정할까요?", isPresented: Binding(get: { nicknameAsk != nil }, set: { if !$0 { nicknameAsk = nil } }),
                             titleVisibility: .visible) {
             Button("이 닉네임으로 정하기") {
@@ -74,6 +81,21 @@ struct AccountSection: View {
                     .accessibilityIdentifier("account.reload")
             }
         }
+        // 구독 줄 — 안드로이드 Account.kt 「구독」 카드. 구독이 없으면 앱 안 구독(StoreKit)이 켜졌을 때만 「구독하기」
+        Section("구독") {
+            Text(me.user?.plan != nil ? "구독 이용 중 🌿" : "무료로 이용 중이에요").font(.body.weight(.bold)).foregroundStyle(Bq.title)
+            if me.user?.plan == nil {
+                SubscribeCta(strong: true, wide: true) { Task { await auth.refresh() } }
+            }
+        }
+        if let go {
+            // 안드로이드 Account.kt — 「나의 묵상·기도 기록」(JournalEntryLink)과 「내 활동」의 내 기록·초장
+            Section {
+                AccountShortcutRow(title: AccountShortcuts.journal.title, id: "account.journal") { go(AccountShortcuts.journal.path) }
+                AccountShortcutRow(title: AccountShortcuts.stats.title, id: "account.stats") { go(AccountShortcuts.stats.path) }
+                AccountShortcutRow(title: AccountShortcuts.meadow.title, id: "account.meadow") { go(AccountShortcuts.meadow.path) }
+            }
+        }
         Section("내 활동") {
             BriefingDisclosure(model: extras)
             ProviderLinkRows(me: me, busy: extras.busy == "link") { provider in
@@ -110,6 +132,9 @@ struct AccountSection: View {
                 } else if user.nicknameLocked == true {
                     Text("닉네임은 한 번 정하면 바꿀 수 없어요.").font(.footnote).foregroundStyle(Bq.muted)
                 }
+                // 로그인한 사람에게도 — 안드로이드 Account.kt ONE_DEVICE_NOTICE 자리(닉네임 칸 아래)
+                Text(AuthModel.oneDeviceNotice).font(.footnote).foregroundStyle(Bq.muted)
+                    .accessibilityIdentifier("account.oneDevice")
                 Button {
                     Task { await auth.logout() }
                 } label: {
@@ -143,6 +168,12 @@ struct AccountSection: View {
                     Text(auth.loaded ? "기록은 이 기기에 묶여 있어요. 아이폰 로그인은 준비 중이에요." : "로그인 상태를 확인하고 있어요.")
                         .font(.footnote).foregroundStyle(Bq.muted)
                 }
+            }
+            if auth.user == nil && reviewOpen {
+                NavigationLink(value: CommonRoute.reviewLogin) {
+                    Text(ReviewLoginCopy.link).font(.footnote).foregroundStyle(Bq.muted)
+                }
+                .accessibilityIdentifier("account.reviewLogin")
             }
             if let m = auth.message {
                 Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.message")
@@ -246,5 +277,29 @@ struct WithdrawView: View {
                 Button("취소", role: .cancel) {}
             }
         }
+    }
+}
+
+/// 계정 칸의 바로가기 — 안드로이드 Account.kt 의 글자·경로 그대로. 경로는 RootView.open 이 정원 탭 화면으로 연다.
+enum AccountShortcuts {
+    static let journal = (title: "나의 묵상·기도 기록", path: "/account/journal")
+    static let stats = (title: "내 기록 보기", path: "/stats")
+    static let meadow = (title: "🐑 선한 목자의 초장 — 친구 초대하기", path: "/meadow")
+    static let all = [journal, stats, meadow]
+}
+
+struct AccountShortcutRow: View {
+    let title: String
+    let id: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title).foregroundStyle(Bq.body)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Bq.muted).accessibilityHidden(true)
+            }
+        }
+        .accessibilityIdentifier(id)
     }
 }

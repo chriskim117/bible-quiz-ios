@@ -9,6 +9,8 @@ import SwiftUI
 struct SettingsView: View {
     /// 「앱 사용법 다시 보기」·「퀴즈로 돌아가기」 — 홈 탭으로 보내는 일은 탭을 가진 쪽이 정한다
     var openHome: () -> Void = {}
+    /// 다른 탭의 화면으로 가는 앱 경로(RootView.open) — 계정 칸의 묵상 기록·내 기록·초장 바로가기
+    var openPath: (String) -> Void = { _ in }
 
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @AppStorage(AppTheme.key) private var theme = AppTheme.system
@@ -16,14 +18,16 @@ struct SettingsView: View {
     @AppStorage(SoundPrefs.ttsKey) private var tts = false
     @AppStorage(SoundPrefs.bgmKey) private var bgmOn = false
     @AppStorage(SoundPrefs.sfxKey) private var sfx = false
+    @AppStorage(SoundPrefs.stopOnLeaveKey) private var stopOnLeave = true
     @ObservedObject var auth: AuthModel = .shared
     @ObservedObject private var bgm = Bgm.shared
     @State private var path = NavigationPath()
     /// 바깥 링크·알림이 연 공통 화면(RootView.open → AppLinkInbox) — 도움말·고객지원·문의 내역·약관
     @ObservedObject private var inbox = AppLinkInbox.shared
 
-    init(openHome: @escaping () -> Void = {}) {
+    init(openHome: @escaping () -> Void = {}, openPath: @escaping (String) -> Void = { _ in }) {
         self.openHome = openHome
+        self.openPath = openPath
     }
 
     private var version: String {
@@ -42,7 +46,7 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.clear)
 
-                AccountSection(auth: auth)
+                AccountSection(auth: auth, go: openPath)
 
                 // 사용자 차단(App Store 1.2) — 로그인했을 때만. 차단은 나눔·모임 글의 「차단」 단추로, 여기서는 보고 푼다
                 if auth.user != nil { BlockedUsersSection() }
@@ -112,12 +116,20 @@ struct SettingsView: View {
                     }
                     soundToggle("채점 효과음", "정답·오답에 딩동댕 소리가 나요", $sfx, id: "settings.sound.sfx")
                         .onChange(of: sfx) { on in if on { Sfx.play(Sfx.correct()) } }
+                    // 웹 LeaveAudioRow·안드로이드 SettingsScreen 「앱을 떠나면 소리 멈추기」 — 기본 켜짐(안드로이드와 같다).
+                    // 끄면 낭독이 화면을 꺼도 이어진다(잠금 화면에서 멈춤). 배경 음악은 어느 쪽이든 앱을 떠나면 멈춘다(Bgm)
+                    soundToggle(SoundPrefs.stopOnLeaveTitle, SoundPrefs.stopOnLeaveHint(stopOnLeave), $stopOnLeave, id: "settings.sound.stopOnLeave")
                 } header: {
                     Text("소리 · 이 기기")
                 }
 
                 Section {
                     SupportReportCard()
+                }
+
+                // 안드로이드 SettingsScreen 「계정과 약관」의 ExportRecordLink — 같은 문장·같은 내려받기(GardenRecordExport)
+                Section("기록 내보내기") {
+                    GardenExportRecordLink()
                 }
 
                 Section("안내") {
@@ -132,6 +144,17 @@ struct SettingsView: View {
                     Text(Copyright.notice).font(.footnote).foregroundStyle(Bq.muted)
                     Text("제목 글꼴: 고운돋움(SIL Open Font License 1.1)").font(.footnote).foregroundStyle(Bq.muted)
                 }
+
+                Section {
+                    // 안드로이드 SettingsScreen 맨 아래 「퀴즈로 돌아가기」 — 첫 화면(홈)으로
+                    Button("퀴즈로 돌아가기") {
+                        path = NavigationPath()
+                        openHome()
+                    }
+                    .font(.body).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("settings.backToQuiz")
+                }
+                .listRowBackground(Color.clear)
 
                 Section {
                     // 지금 깔린 판 — 문의 때 「어느 버전인가요」를 화면에서 바로 읽는다(안드로이드 appVersionLine)

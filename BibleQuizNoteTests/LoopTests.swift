@@ -129,7 +129,7 @@ final class LoopTests: XCTestCase {
         XCTAssertEqual(ShortLink.appPath("/v/yyu-MD8CUBU8"), "/?verse=45318&ref=MD8CUBU8&s=story")
         XCTAssertEqual(ShortLink.appPath("/v/i-MD8CUBU8"), "/?ref=MD8CUBU8&s=story")
         XCTAssertNil(ShortLink.appPath("/bible/1/1"))
-        XCTAssertEqual(AppRoute.of("/v/yyu"), .quiz(.retry(verseId: 45318)), "앱이 받은 짧은 주소는 그 절 퀴즈")
+        XCTAssertEqual(AppRoute.of("/v/yyu"), .quiz(.picked(verseId: 45318, recite: false)), "앱이 받은 짧은 주소는 그 절 퀴즈(고른 절)")
         let cert = CertItem(certNo: 1, bookId: 19, chapter: 23, label: "시편 23편", date: "2026-12-01")
         XCTAssertEqual(CertArt.shareText(cert, origin: "https://o", firstVerseId: 45318, userCode: "MD8CUBU8"),
                        "🏅 시편 23편 암송 인증 — 성경 퀴즈 노트\nhttps://o/v/yyu-MD8CUBU8")
