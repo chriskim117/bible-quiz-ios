@@ -97,6 +97,14 @@ final class Narrator: ObservableObject {
 
     func toggle() { playing ? pause() : resume() }
 
+    /// 읽는 도중 절 사이 쉼만 바꾼다 — 정원 듣기의 「따라 읽기 3초」가 다음 절부터 바로 듣게(안드로이드 PlaylistController 는 끝날 때마다 follow 를 읽는다)
+    func setGap(seconds: Int) {
+        options.gapSeconds = min(max(seconds, 0), 30)
+    }
+
+    /// 잠금 화면 「일시 정지」로 멈춰 있는가(따라 말할 시간은 멈춤이 아니다)
+    var paused: Bool { current != nil && !playing && !inGap }
+
     func pause() {
         player.pause()
         playing = false

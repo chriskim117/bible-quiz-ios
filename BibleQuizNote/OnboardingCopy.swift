@@ -55,6 +55,6 @@ enum OnboardingCopy {
         .quizRecite: OnboardingText(icon: "🗣️", title: "암송은 이렇게 해요",
             body: "막히면 아래 「다음 어절 힌트」로 어절 수의 절반까지 볼 수 있어요. 채점은 적은 글자로만 해요."),
         .quizFirstResult: OnboardingText(icon: "🎁", title: "마음에 남은 구절은 선물할 수 있어요",
-            body: "아래 「이 말씀 선물하기」를 누르면 이 구절을 카드로 만들어 카톡으로 보낼 수 있어요."),
+            body: "「이 구절 더 보기」 › 「건네기」를 누르면 이 구절을 카드로 만들어 카톡으로 보낼 수 있어요."),
     ]
 }

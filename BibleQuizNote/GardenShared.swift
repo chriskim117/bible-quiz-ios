@@ -28,7 +28,8 @@ enum GardenPath: Hashable {
 enum GardenAction: Equatable {
     case push(GardenPath)
     /** 그 말씀으로 퀴즈 한 판(/?retry=, /?verse=) — 정원 화면이 시트로 띄운다 */
-    case quiz(verseId: Int, recite: Bool = false)
+    /** from: 들어온 곳(journey·library…) — 결과 맨 위 돌아가기(말씀 순환 1-1) */
+    case quiz(verseId: Int, recite: Bool = false, from: String? = nil)
     /** 새 말씀 심기·퀴즈로(/, /?new=1) — 퀴즈 탭으로 */
     case newQuiz
     /** 정원 첫 화면으로(/garden) */
@@ -53,7 +54,7 @@ enum GardenRouter {
         let q = query(noFragment)
         let parts = pathOnly.split(separator: "/").map(String.init)
         if parts.isEmpty {
-            if let v = q["retry"].flatMap(Int.init) ?? q["verse"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite") }
+            if let v = q["retry"].flatMap(Int.init) ?? q["verse"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite", from: LoopRules.from(q["from"])) }
             return .newQuiz
         }
         switch parts[0] {
@@ -62,7 +63,8 @@ enum GardenRouter {
         case "stats": return .push(.stats)
         case "ranking": return .push(.ranking)
         case "meadow": return .push(.meadow)
-        case "cert", "recover": return .push(.cert)
+        // /recover 는 계정 복구다(인증서 화면이 아니다) — 토큰이 링크 해시에 있어 앱(RootView, RecoveryLink)이 연다
+        case "cert": return .push(.cert)
         case "advent": return .push(.advent)
         case "login": return .login
         case "group": return .group
@@ -80,7 +82,8 @@ enum GardenRouter {
             if parts.count > 1 { return .push(.decorShare(token: parts[1])) }
             return .unknown
         case "gift-pass":
-            if parts.count > 1 { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
+            // 맛보기(/gift-pass/preview)는 웹 화면이다(안드로이드 NativeRoutes 와 같다)
+            if parts.count > 1, parts[1] != "preview" { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
             return .unknown
         case "bible":
             if parts.count > 2, let b = Int(parts[1]), let c = Int(parts[2]) { return .push(.chapter(bookId: b, chapter: c)) }
@@ -209,7 +212,9 @@ enum GardenNet {
         config.httpShouldSetCookies = true
         config.httpCookieAcceptPolicy = .always
         config.timeoutIntervalForRequest = 20
+        // 사용자별 응답만 오가는 통로 — 늘 새로 받고(정책) 디스크에도 남기지 않는다(urlCache=nil, 2026-12-01 Api.swift 와 같은 규칙)
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         return URLSession(configuration: config)
     }()
 
@@ -358,6 +363,14 @@ struct GardenRemoteImage: View {
     var placeholder = true
 
     var body: some View {
+        if let bundled = BundledArt.image(path) {
+            if fill { Image(uiImage: bundled).resizable().scaledToFill() } else { Image(uiImage: bundled).resizable().scaledToFit() }
+        } else {
+            remote
+        }
+    }
+
+    private var remote: some View {
         AsyncImage(url: URL(string: ApiClient.shared.origin.absoluteString + path)) { phase in
             if let image = phase.image {
                 if fill { image.resizable().scaledToFill() } else { image.resizable().scaledToFit() }
@@ -367,6 +380,42 @@ struct GardenRemoteImage: View {
                 Color.clear
             }
         }
+    }
+}
+
+/// 서버 정적 그림 중 앱에 같이 넣은 것(2026-12-02) — 안드로이드 BundledArt.kt 와 같은 목록·같은 파일 이름.
+/// 서버가 모든 경로를 `private, max-age=0, must-revalidate` 로 내보내 AsyncImage 가 화면에 들 때마다 서버에 다시 물었다.
+/// 정원 맨 위 서재 그림·절기 그림이 한 박자 늦게 뜨던 원인이고, 믿음의 나무는 PNG 2.1MB 였다(앱 사본은 webp).
+/// 목록에 없는 경로는 지금처럼 서버에서 받는다.
+enum BundledArt {
+    static let files: [String: String] = [
+        "/kick/library.webp": "kick_library",
+        "/kick/season-advent.webp": "kick_season_advent",
+        "/kick/season-autumn.webp": "kick_season_autumn",
+        "/kick/season-easter.webp": "kick_season_easter",
+        "/kick/season-lent.webp": "kick_season_lent",
+        "/kick/season-plain.webp": "kick_season_plain",
+        "/kick/season-spring.webp": "kick_season_spring",
+        "/kick/season-winter.webp": "kick_season_winter",
+        "/kick/stone-field.webp": "kick_stone_field",
+        "/kick/stone-mid.webp": "kick_stone_mid",
+        "/kick/stone-small.webp": "kick_stone_small",
+        "/kick/stone-tall.webp": "kick_stone_tall",
+        "/meadow/meadow.webp": "meadow_meadow",
+        "/meadow/lamb.webp": "meadow_lamb",
+        "/meadow/sheep-stand.webp": "meadow_sheep_stand",
+        "/meadow/sheep-graze.webp": "meadow_sheep_graze",
+        "/faith/tree-green.png": "faith_tree_green",
+    ]
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func image(_ path: String) -> UIImage? {
+        guard let name = files[path] else { return nil }
+        if let hit = cache.object(forKey: name as NSString) { return hit }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "webp"),
+              let image = UIImage(contentsOfFile: url.path) else { return nil }
+        cache.setObject(image, forKey: name as NSString)
+        return image
     }
 }
 

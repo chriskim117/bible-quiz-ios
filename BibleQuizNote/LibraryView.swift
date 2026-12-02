@@ -105,6 +105,7 @@ struct LibraryView: View {
                     Spacer()
                     Button("← 정원으로") { go("/garden") }.font(.callout).foregroundStyle(Bq.accentStrong)
                 }
+                OnboardingHint("library")
                 hero
                 if let d = model.data {
                     if d.premium == true { shelves(d) } else { locked(d) }
@@ -216,8 +217,24 @@ final class LibraryCourseModel: ObservableObject {
     @Published var data: LibraryCourseReply?
     @Published var failed = false
     @Published var missing = false
+    /// 완주 뒤 「다음 코스 →」 — 같은 서가에서 아직 다 심지 않은 다음 책(없으면 서가로)
+    @Published var nextCourse: String?
 
     init(id: String) { self.id = id }
+
+    /// 같은 서가 목록에서 이 책 다음의 덜 심은 책 — 뒤에 없으면 앞에서 찾는다
+    static func nextCourse(after id: String, in courses: [LibraryCourse]) -> String? {
+        guard let i = courses.firstIndex(where: { $0.id == id }) else { return courses.first { $0.done != true && $0.id != id }?.id }
+        let rest = courses[(i + 1)...] + courses[..<i]
+        return rest.first { $0.done != true }?.id
+    }
+
+    func loadNext(shelf: String?) async {
+        let q = shelf.map { "?shelf=" + GardenNet.enc($0) } ?? ""
+        if case .ok(_, let d) = await ApiClient.shared.get("/api/library" + q), let v = ApiClient.decode(LibraryReply.self, d) {
+            nextCourse = Self.nextCourse(after: id, in: v.courses)
+        }
+    }
 
     func load() async {
         // 읽기 권한은 이 응답이 오기 전까지 모른다 — 지난 본문을 남기지 않는다
@@ -285,8 +302,15 @@ struct LibraryCourseView: View {
                 Text("\(planted) / \(total)").font(.callout).foregroundStyle(Bq.muted)
                 if p.done == true {
                     Text("이 책을 다 심었어요 🌿").font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                    // 코스 완주 → 암송 인증·다음 코스(말씀 순환 1-5)
+                    Button(LoopCopy.courseDoneCert) { go("/cert") }.buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("library.done.cert")
+                    Button(LoopCopy.courseDoneNext) { go(model.nextCourse.map { "/library/\($0)" } ?? "/library?shelf=\(c.shelf ?? "")") }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("library.done.next")
+                        .task(id: c.id) { await model.loadNext(shelf: c.shelf) }
                 } else if let next = p.nextVerseId {
-                    Button(planted == 0 ? "이 책 시작하기" : "이어서 풀기") { go("/?retry=\(next)") }.buttonStyle(PrimaryButtonStyle())
+                    Button(planted == 0 ? "이 책 시작하기" : "이어서 풀기") { go("/?retry=\(next)&from=library") }.buttonStyle(PrimaryButtonStyle())
                 }
                 Text("퀴즈에서 맞힌 구절이 정원에 심겨요. 심긴 구절이 곧 이 책의 진도예요.").font(.callout).foregroundStyle(Bq.muted)
             }
@@ -307,7 +331,7 @@ struct LibraryCourseView: View {
             HStack {
                 Text((v.planted == true ? "🌱 " : "") + v.reference).font(.body.weight(.bold)).foregroundStyle(Bq.title)
                 Spacer()
-                Button("풀기") { go("/?retry=\(v.id)") }.buttonStyle(SecondaryButtonStyle()).frame(width: 80)
+                Button("풀기") { go("/?retry=\(v.id)&from=library") }.buttonStyle(SecondaryButtonStyle()).frame(width: 80)
             }
             Text(v.text).font(Bq.display(17.5, relativeTo: .body)).foregroundStyle(Bq.body).lineSpacing(8)
             if !notes.isEmpty {
