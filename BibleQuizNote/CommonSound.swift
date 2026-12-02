@@ -110,6 +110,8 @@ enum BgmPhase: Equatable { case off, loading, playing, paused, interrupted, erro
 /// 찬송가 배경 음악 — 안드로이드 Bgm·BackgroundMusicController 와 같다: 곡을 섞어 한 곡씩 끝까지, 한 바퀴 돌면 다시 섞되 직전 곡과 잇지 않는다.
 /// 음량 0.32 × 곡별 보정. **앱이 화면에 있을 때만** 튼다(백그라운드에서 멈춘다), 낭독 중에도 그대로 흐른다(09-26 결정).
 /// 못 여는 곡은 건너뛰고, 전부 실패하면 사용자가 다시 재생을 누를 때까지 기다린다(재시도 반복 없음).
+/// 한 번 들은 곡은 기기에 남겨 두고 다시 받지 않는다(MediaDiskCache.bgm 40MB, 안드로이드 BgmCache 2026-11-24) — 곡 주소는 파일명이 곧 곡이라 불변.
+/// 저장본은 첫 곡을 틀 때 처음 만든다(배경 음악은 기본 꺼짐 — 켠 사람만 치른다).
 @MainActor
 final class Bgm: ObservableObject {
     static let shared = Bgm()
@@ -134,6 +136,8 @@ final class Bgm: ObservableObject {
     private var generation = 0
     private var foreground = true
     private var holds: Set<String> = []
+    /// 지금 곡이 저장본에서 왔으면 그 키 — 그 곡이 실패하면 저장본만 지운다(다음엔 네트워크로 다시 받는다)
+    private var cachedKey: String?
 
     init(api: ApiClient = .shared) {
         self.api = api
@@ -224,6 +228,21 @@ final class Bgm: ObservableObject {
         stopPlayer()
         let enc = track.file.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? track.file
         guard let url = URL(string: api.origin.absoluteString + "/api/bgm/track?f=" + enc) else { failTrack(track, ticket: ticket); return }
+        let key = MediaDiskCache.bgmKey(url)
+        if let file = MediaDiskCache.bgm.lookup(key) {
+            attach(track, url: file, cachedKey: key, ticket: ticket)
+            return
+        }
+        // 저장본이 없다 — 통째로 받아 저장한 뒤 그 파일을 튼다(실패하면 예전처럼 주소로). 받는 동안은 「준비 중」이다
+        Task { [weak self] in
+            let file = await MediaFetcher.shared.fetch(url, key: key, into: .bgm)
+            guard let self, ticket == self.generation, self.wanted else { return }
+            self.attach(track, url: file ?? url, cachedKey: file == nil ? nil : key, ticket: ticket)
+        }
+    }
+
+    private func attach(_ track: BgmTrack, url: URL, cachedKey: String?, ticket: Int) {
+        self.cachedKey = cachedKey
         // 낭독기(Narrator)도 .playback 을 쓴다 — 이미 그 범주면 낭독의 모드를 건드리지 않는다
         let session = AVAudioSession.sharedInstance()
         if session.category != .playback { try? session.setCategory(.playback) }
@@ -261,6 +280,7 @@ final class Bgm: ObservableObject {
     private func failTrack(_ track: BgmTrack, ticket: Int) {
         guard ticket == generation, wanted else { return }
         generation += 1
+        if let key = cachedKey { MediaDiskCache.bgm.remove(key) }
         stopPlayer(); current = nil; position = .zero
         failed.insert(track.file)
         if failed.count >= tracks.count { phase = .error } else { phase = .paused; start() }
@@ -286,6 +306,7 @@ final class Bgm: ObservableObject {
         itemObservers.forEach { NotificationCenter.default.removeObserver($0) }
         itemObservers = []
         player = nil
+        cachedKey = nil
     }
 
     /// 설정 화면의 한 줄 상태(안드로이드 SettingsScreen 소리 칸과 같은 문장)

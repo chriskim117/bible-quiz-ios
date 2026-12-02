@@ -12,7 +12,9 @@ enum TTSPath {
     static func bible(_ verseId: Int) -> String { "/api/tts?verseId=\(verseId)&v=\(ttsURLVersion)&source=bible" }
 }
 
-/// 구절 낭독기. /api/tts 는 공개 음원 주소로 넘겨 준다(302) — AVPlayer 가 그대로 따라간다.
+/// 구절 낭독기. /api/tts 는 공개 음원 주소로 넘겨 준다(302).
+/// 한 번 들은 절은 기기에 저장해 두고(MediaDiskCache.narration, 100MB) 다음부터 파일로 튼다 — 네트워크 0, 오프라인에서도 들린다
+/// (안드로이드 NarrationCache 2026-12-01). 저장본이 없으면 통째로 받아 저장한 뒤 튼다. 받기에 실패하면 예전처럼 주소로 바로 튼다.
 /// 여러 절을 차례로(성경 한 장) 읽을 수 있고, 잠금 화면·제어 센터에서 멈추고 다시 들을 수 있다.
 /// 성경 듣기 학습(FEATURE_LISTENING)의 한 절 반복·따라 말할 시간·취침 타이머도 여기서 한다(안드로이드 BibleViewModel.listen 과 같은 순서).
 @MainActor
@@ -53,6 +55,11 @@ final class Narrator: ObservableObject {
     private var failObserver: NSObjectProtocol?
     private var gapTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
+    /// 절을 고를 때마다 올린다 — 받기가 늦게 끝나도 이미 넘어간 절을 다시 틀지 않는다
+    private var loadToken = 0
+    /// 지금 항목이 저장본에서 왔으면 그 키 — 재생이 실패하면 이 저장본만 지운다(안드로이드 NativeAudioEngine.forget)
+    private var cachedKey: String?
+    private var itemStatus: NSKeyValueObservation?
 
     private init() {
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
@@ -127,6 +134,9 @@ final class Narrator: ObservableObject {
     private func stopPlayback() {
         gapTask?.cancel()
         gapTask = nil
+        loadToken += 1
+        itemStatus = nil
+        cachedKey = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []
@@ -168,13 +178,48 @@ final class Narrator: ObservableObject {
         guard let head = queue.first, let url = URL(string: ApiClient.shared.origin.absoluteString + head.path) else { stop(); return }
         current = head.id
         inGap = false
-        let item = AVPlayerItem(url: url)
-        item.audioTimePitchAlgorithm = .spectral
-        player.replaceCurrentItem(with: item)
-        player.playImmediately(atRate: options.speed)
+        loadToken += 1
+        let token = loadToken
         playing = true
         heard = head.id
         updateNowPlaying()
+        let key = MediaDiskCache.narrationKey(url)
+        prefetchNext()
+        if let file = MediaDiskCache.narration.lookup(key) {
+            setItem(file, cachedKey: key)
+            return
+        }
+        // 저장본이 없다 — 앞 항목을 비우고(옛 절이 이어 들리지 않게) 받는다
+        itemStatus = nil
+        player.replaceCurrentItem(with: nil)
+        Task { [weak self] in
+            let file = await MediaFetcher.shared.fetch(url, key: key, into: .narration)
+            guard let self, token == self.loadToken, self.current == head.id else { return }
+            self.setItem(file ?? url, cachedKey: file == nil ? nil : key)
+        }
+    }
+
+    private func setItem(_ url: URL, cachedKey: String?) {
+        self.cachedKey = cachedKey
+        let item = AVPlayerItem(url: url)
+        item.audioTimePitchAlgorithm = .spectral
+        // 깨진 저장본은 끝남/실패 알림 없이 status 만 failed 가 된다 — 그것도 실패로 본다
+        itemStatus = item.observe(\.status) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in
+                guard let self, item === self.player.currentItem else { return }
+                self.fail()
+            }
+        }
+        player.replaceCurrentItem(with: item)
+        // 받는 동안 사용자가 멈췄으면 항목만 걸어 두고 소리는 내지 않는다
+        if playing { player.playImmediately(atRate: options.speed) }
+    }
+
+    /// 다음 절을 미리 받아 둔다 — 장을 처음 들을 때 절 사이가 받기 시간만큼 벌어지지 않게(한 절만)
+    private func prefetchNext() {
+        guard queue.count > 1, let url = URL(string: ApiClient.shared.origin.absoluteString + queue[1].path) else { return }
+        MediaFetcher.shared.prefetch(url, key: MediaDiskCache.narrationKey(url), into: .narration)
     }
 
     /// 한 번 다 읽었다 — 반복이 남았으면 같은 절을, 아니면 다음 절. 따라 말할 시간이 있으면 쉬고 간다
@@ -227,6 +272,7 @@ final class Narrator: ObservableObject {
     }
 
     private func fail() {
+        if let key = cachedKey { MediaDiskCache.narration.remove(key) }
         failedVerse = current
         error = "음성을 불러오지 못했어요. 연결을 확인하고 다시 들어 보세요."
         stop()
