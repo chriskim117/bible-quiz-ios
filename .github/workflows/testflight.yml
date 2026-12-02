@@ -46,43 +46,68 @@ jobs:
           printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
           chmod 600 "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
 
-      # 배포 서명으로 아카이브한다(2026-12-02 첫 실행 실패: 자동 서명이 개발 프로필을 만들려다 「팀에 기기가 없다」로 멈췄다).
-      # TestFlight·App Store 만 올리므로 개발 프로필·등록 기기는 필요 없다.
-      - name: 아카이브(빌드 번호 = 실행 번호)
+      # 서명 없이 아카이브하고, 내보낼 때 Apple 클라우드 서명(배포)으로 서명한다(2026-12-02).
+      # 자동 서명으로 아카이브하면 개발 프로필이 필요한데 팀에 등록 기기가 없어 멈췄고(1차),
+      # 배포 인증서를 명령줄로 강제하면 SPM 패키지(Alamofire·Kakao)까지 충돌했다(2차).
+      - name: 아카이브(서명 없이, 빌드 번호 = 실행 번호)
         env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
           xcodebuild archive -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
             -destination 'generic/platform=iOS' -archivePath build/BibleQuizNote.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Distribution" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" | tail -20
 
-      - name: App Store Connect 로 올리기
+      - name: 배포 서명으로 내보내기(IPA)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          cat > build/ExportOptions.plist <<PLIST
+          write_opts() {
+          cat > "$2" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>$1</string>
             <key>teamID</key><string>${APPLE_TEAM_ID}</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
+          }
+          write_opts export build/ExportOptions-export.plist
+          write_opts upload build/ExportOptions-upload.plist
           set -o pipefail
           xcodebuild -exportArchive -archivePath build/BibleQuizNote.xcarchive \
-            -exportOptionsPlist build/ExportOptions.plist -exportPath build/export \
+            -exportOptionsPlist build/ExportOptions-export.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -20
+
+      # 올리기 전에 IPA 의 권한을 확인한다 — 서명 없이 아카이브한 탓에 푸시·Apple 로그인·연결 도메인이 빠지면 여기서 멈춘다
+      - name: IPA 권한 확인
+        run: |
+          set -e
+          rm -rf build/ipa && mkdir -p build/ipa && cd build/ipa
+          unzip -q ../export/*.ipa
+          codesign -d --entitlements :- Payload/*.app > ent.plist 2>/dev/null
+          for k in aps-environment com.apple.developer.associated-domains com.apple.developer.applesignin; do
+            grep -q "<key>$k</key>" ent.plist || { echo "권한 빠짐: $k"; cat ent.plist; exit 1; }
+          done
+          grep -A1 "aps-environment" ent.plist
+          codesign -dvv Payload/*.app 2>&1 | grep -E "Authority=|TeamIdentifier" | head -3
+
+      - name: App Store Connect 로 올리기
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          xcodebuild -exportArchive -archivePath build/BibleQuizNote.xcarchive \
+            -exportOptionsPlist build/ExportOptions-upload.plist -exportPath build/upload \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -20
