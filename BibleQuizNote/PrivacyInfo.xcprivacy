@@ -82,6 +82,15 @@
 				<string>CA92.1</string>
 			</array>
 		</dict>
+		<!-- 파일 시각: 앱 Caches 안 저장본(낭독·배경음악 캐시의 마지막 사용 시각, 해설·화면 저장본 만료)만 읽고 쓴다 — 앱 컨테이너 안, C617.1 -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

@@ -29,7 +29,8 @@ enum GardenAction: Equatable {
     case push(GardenPath)
     /** 그 말씀으로 퀴즈 한 판(/?retry=, /?verse=) — 정원 화면이 시트로 띄운다 */
     /** from: 들어온 곳(journey·library…) — 결과 맨 위 돌아가기(말씀 순환 1-1) */
-    case quiz(verseId: Int, recite: Bool = false, from: String? = nil)
+    /** picked: 고른 절(/?verse=) — 새 문제 한도로 그 절(pickedVerseId). 다시 풀기(/?retry=)는 false */
+    case quiz(verseId: Int, recite: Bool = false, from: String? = nil, picked: Bool = false)
     /** 새 말씀 심기·퀴즈로(/, /?new=1) — 퀴즈 탭으로 */
     case newQuiz
     /** 정원 첫 화면으로(/garden) */
@@ -54,7 +55,9 @@ enum GardenRouter {
         let q = query(noFragment)
         let parts = pathOnly.split(separator: "/").map(String.init)
         if parts.isEmpty {
-            if let v = q["retry"].flatMap(Int.init) ?? q["verse"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite", from: LoopRules.from(q["from"])) }
+            // 다시 풀기가 고른 절보다 먼저다(안드로이드 QuizEntry.parse)
+            if let v = q["retry"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite", from: LoopRules.from(q["from"])) }
+            if let v = q["verse"].flatMap(Int.init), v > 0 { return .quiz(verseId: v, recite: q["mode"] == "recite", from: LoopRules.from(q["from"]), picked: true) }
             return .newQuiz
         }
         switch parts[0] {

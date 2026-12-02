@@ -555,6 +555,8 @@ struct CertView: View {
                     }
                 }
                 Text("무료 월 1회 · 구독은 하루 10회").font(.body).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
+                // 무료 계정(월 한도)이면 — 앱 안 결제가 켜졌을 때만 구독 단추(안드로이드 Cert.kt)
+                if model.list?.usage?.period == "month" { SubscribeCta(from: "cert").frame(maxWidth: .infinity) }
                 if model.list?.usage?.period == "month" {
                     Text("암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요.").font(.body).foregroundStyle(Bq.title)
                         .multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity)

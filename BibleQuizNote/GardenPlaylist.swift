@@ -447,8 +447,9 @@ struct GardenPlaylistCard: View {
             chip("🔁 반복", on: model.repeatOn) { model.toggleRepeat() }
         }
         if model.limited {
-            // 앱 안에서 결제 화면으로 보내는 단추는 두지 않는다 — 다른 한도 자리(골든벨·모임)와 같이 문장만. 구독은 설정 › 내 이용권
+            // 웹 결제로 보내는 단추는 두지 않는다 — 앱 안 구독(StoreKit)이 켜졌을 때만 「구독하기」(SubscribeCta, 안드로이드 playlist)
             Text(GardenPlaylist.limitedFoot(total: model.total)).font(.subheadline).foregroundStyle(Bq.body)
+            SubscribeCta(from: "playlist")
         }
     }
 

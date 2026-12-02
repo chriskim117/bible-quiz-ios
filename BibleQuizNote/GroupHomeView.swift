@@ -270,6 +270,7 @@ struct GroupHomeView: View {
         case .goldenbell(let code): GoldenbellView(startCode: code)
         case .chapter(let bookId, let chapter): ChapterView(start: ChapterRef(bookId: bookId, chapter: chapter))
         case .quiz(let verseId, let recite, let from): QuizView(entry: .of(verseId: verseId, recite: recite), from: from)
+        case .goalQuiz(let bookId, let chapter): QuizView(entry: .goal(bookId: bookId, chapter: chapter))
         case .join(let code): InviteJoinView(code: code) { c in path = []; Task { await model.join(c) } }
         case .gift(let code, let ref): InviteGiftView(code: code, ref: ref)
         }
@@ -586,8 +587,10 @@ struct GroupForestSection: View {
                         Text("\(gl.planted ?? 0)/\(gl.total ?? 0)절").font(.subheadline)
                     }
                     ProgressView(value: Double(min(gl.planted ?? 0, gl.total ?? 0)), total: Double(max(1, gl.total ?? 0))).tint(Bq.accent)
-                    // 목표 장에서 풀기 — 앱 퀴즈는 장을 고르는 입구가 없어 그 장을 읽는 화면으로 보낸다
-                    Button("목표 장 함께 읽기") { push(.chapter(bookId: gl.bookId, chapter: gl.chapter)) }.buttonStyle(PrimaryButtonStyle())
+                    // 목표 장에서 풀기 — 그 장 안에서 출제(bookIds·chapter, 안드로이드 Group.kt ForestSection 과 같은 문장)
+                    Button(GroupText.goalQuizLabel) { push(.goalQuiz(bookId: gl.bookId, chapter: gl.chapter)) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("group.goalQuiz")
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {

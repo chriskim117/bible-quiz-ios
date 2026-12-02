@@ -415,6 +415,7 @@ struct GoldenbellLobby: View {
                 .font(.subheadline).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
             // 앱은 판매하지 않는다 — 한도 문장만(SubscriptionLimitNotice goldenbell 본문)
             if model.limitHit { GroupNote(text: "골든벨 방 열기는 베이직 구독부터예요. 참여는 코드만 있으면 돼요.") }
+            if model.subscribed == false || model.limitHit { SubscribeCta(from: "goldenbell").frame(maxWidth: .infinity) }
             Toggle("이번 주 모임 목표 장에서만 출제", isOn: $useGoal).tint(Bq.accent)
             Button("새 골든벨 열기") { Task { await model.create(useGoal: useGoal) } }
                 .buttonStyle(SecondaryButtonStyle()).disabled(model.busy)

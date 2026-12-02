@@ -231,6 +231,7 @@ struct DeeperCardView: View {
                     if let n = t.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Bq.muted) }
                 }
                 Text("구독 회원은 새 해설을 하루 \(daily)구절까지 열 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+                SubscribeCta(from: "commentary") { Task { await model.load() } }
             }
             if model.report != nil {
                 Text("접수 내용은 설정의 문의 내역에서 확인할 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
@@ -336,6 +337,8 @@ struct VerseGiftCardView: View {
                     Text("매주 1개 무료 · 이후 달란트 100 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
                 }
                 if let e = model.error { Text(e).font(.body).foregroundColor(GardenStyle.warn) }
+                // 무료 선물 한도에 닿았을 때 — 구독이면 무제한이라는 말 바로 아래(안드로이드 ResultCards gift)
+                if model.error?.contains("구독 회원은 말씀 선물이 무제한") == true { SubscribeCta(from: "gift") }
             }
             .bqCard()
         }
@@ -550,6 +553,7 @@ struct VerseNotesCardView: View {
             }
         case "premium_required":
             Text("나눔 글쓰기는 구독 회원의 기능이에요. 읽기와 로그인 후 반응 남기기는 무료예요.").font(.footnote).foregroundStyle(Bq.muted)
+            SubscribeCta(from: "group_post")
         case "login_required":
             Text("로그인하면 한 줄 나눔을 남길 수 있어요").font(.footnote).foregroundStyle(Bq.muted)
         default:

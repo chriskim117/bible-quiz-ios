@@ -210,6 +210,8 @@ struct HelpView: View {
                                     }
                                 }
                                 .padding(.top, 12)
+                                // 앱 안 결제가 켜졌을 때만 — 구독 길 하나(안드로이드 Help.kt help)
+                                if s.id == "premium" { SubscribeCta(from: "help").padding(.top, 12) }
                             }
                             .id(s.id)
                         }

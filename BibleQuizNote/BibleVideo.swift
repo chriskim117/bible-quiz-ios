@@ -137,6 +137,7 @@ struct BibleDailyVideoCard: View {
         }
         if model.phase == .ended && model.preview {
             Text("10초 미리보기가 끝났어요. 전체 재생은 구독 회원에게 열려 있어요.").foregroundStyle(Bq.body)
+            SubscribeCta(from: "daily_bible_video")
         }
         if model.phase == .ended || model.phase == .error {
             Button(model.phase == .error ? "영상 다시 시도" : (model.preview ? "미리보기 다시 보기" : "영상 다시 보기")) {

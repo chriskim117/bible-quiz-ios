@@ -374,6 +374,8 @@ enum GroupRoute: Hashable {
     /// 그 구절로 퀴즈 한 문제(오답 다시 풀기와 같은 입구)
     /// from: 들어온 곳(relay·weekly-plan) — 결과 맨 위 돌아가기(말씀 순환 1-1)
     case quiz(verseId: Int, recite: Bool = false, from: String? = nil)
+    /// 이번 주 목표 장에서 퀴즈(안드로이드 Group.kt 「목표 장에서 풀어 물주기」 → /?goalBook=&goalChapter=)
+    case goalQuiz(bookId: Int, chapter: Int)
     case join(code: String)
     case gift(code: String, ref: String?)
 }
