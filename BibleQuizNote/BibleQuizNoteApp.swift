@@ -116,7 +116,7 @@ struct RootView: View {
             BibleBooksView(openPath: { open($0) }, incoming: $bibleIncoming)
                 .tabItem { Label("성경", systemImage: "book") }
                 .tag(AppTab.bible)
-            SettingsView(openHome: { tab = .home })
+            SettingsView(openHome: { tab = .home }, openPath: { open($0) })
                 .tabItem { Label("설정", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
@@ -174,6 +174,11 @@ struct RootView: View {
             open(p)
         }
         .task { WidgetCenter.shared.reloadAllTimelines() }
+        // 잠긴 기능 자리의 「구독하기」(SubscribeCta)를 보일지 — 서버 appleIap·App Store 상품을 한 번 읽어 둔다(10분 간격)
+        .task { await SubscribeAvailability.shared.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await SubscribeAvailability.shared.refresh() }
+        }
     }
 
     /// 다른 화면이 넘긴 앱 경로를 연다. 모임 화면의 "/" 는 「퀴즈로 돌아가기」다.

@@ -244,6 +244,7 @@ struct SeasonGardenCard: View {
                     Text("절기 정원").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                     Text("정원이 계절과 절기를 따라 옷을 갈아입어요. 사순절엔 색이 빠지고, 부활절 아침엔 한꺼번에 피고, 대림절엔 등을 하나씩 켭니다.")
                         .font(.body).foregroundStyle(Bq.muted)
+                    SubscribeCta(from: "decor") { Task { await model.load() } }
                 } else {
                     HStack {
                         Text("절기 정원 · \(season.season?.label ?? "")").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
@@ -311,6 +312,7 @@ struct DecorPanel: View {
             (Text("지금은 달란트가 모이지 않아요.").bold().foregroundColor(Bq.title)
                 + Text(" 달란트는 이용권이 있는 계정에서 쌓여요. \(DecorText.hint(model.place))").foregroundColor(Bq.muted))
                 .font(.body)
+            SubscribeCta(from: "decor") { Task { await model.load() } }
             GardenRemoteImage(path: "/previews/\(preview.0)-example.webp")
                 .aspectRatio(4 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))

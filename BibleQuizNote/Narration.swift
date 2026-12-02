@@ -51,6 +51,7 @@ final class Narrator: ObservableObject {
     private let player = AVPlayer()
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
+    private var leaveObserver: NSObjectProtocol?
     private var gapTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
 
@@ -67,6 +68,13 @@ final class Narrator: ObservableObject {
             Task { @MainActor in
                 guard let self, item == nil || item === self.player.currentItem else { return }
                 self.fail()
+            }
+        }
+        // 「앱을 떠나면 소리 멈추기」(설정, 기본 켜짐) — 켜져 있으면 앱이 뒤로 갈 때 낭독을 멈춘다(안드로이드 BibleScreens ON_STOP)
+        leaveObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.busy, SoundPrefs.stopOnLeave else { return }
+                self.stop()
             }
         }
         let center = MPRemoteCommandCenter.shared()

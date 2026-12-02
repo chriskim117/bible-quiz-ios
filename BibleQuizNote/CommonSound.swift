@@ -19,6 +19,15 @@ enum SoundPrefs {
     static var sfx: Bool { UserDefaults.standard.bool(forKey: sfxKey) }
     static var bgm: Bool { UserDefaults.standard.bool(forKey: bgmKey) }
     static var bibleNarration: Bool { UserDefaults.standard.bool(forKey: bibleNarrationKey) }
+
+    /// 앱을 떠나면(홈으로·화면 끄기) 낭독을 멈춘다 — 기본 켜짐(안드로이드 네이티브판은 늘 멈춘다, 웹 LeaveAudioRow 의 stopOnLeave)
+    static let stopOnLeaveKey = "sound.stopOnLeave"
+    static var stopOnLeave: Bool { UserDefaults.standard.object(forKey: stopOnLeaveKey) as? Bool ?? true }
+    static let stopOnLeaveTitle = "앱을 떠나면 소리 멈추기"
+    /// 켜짐 문장은 안드로이드·웹과 같다. 꺼짐 문장은 웹 LeaveAudioRow 의 것을 iOS 에 맞췄다(배경 음악은 늘 멈춘다)
+    static func stopOnLeaveHint(_ on: Bool) -> String {
+        on ? "홈으로 나가거나 화면을 끄면 낭독·배경 음악을 멈춰요" : "화면을 꺼도 낭독이 계속 들려요. 잠금 화면에서 멈출 수 있어요"
+    }
 }
 
 /// 채점 효과음 — 안드로이드 Sfx(Sound.kt)·웹 lib/sfx.ts 가 오실레이터로 내는 소리를 같은 주파수·감쇠로 합성한다.

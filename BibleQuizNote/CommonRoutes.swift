@@ -8,6 +8,10 @@ enum CommonRoute: Hashable {
     case reports
     /// 약관류 — native-legal.json 의 문서 이름(terms·privacy·refund-policy·licenses·OFL-…·offline-help·offline-policies)
     case legal(document: String, anchor: String?)
+    /// 결제 심사용 로그인(안드로이드 NativeRoutes "/review-login" → reviewlogin). 서버가 문을 닫으면 화면이 닫힘 안내를 보인다
+    case reviewLogin
+    /// 오프라인 착륙(안드로이드 NativeRoutes "/offline" → offline) — 「연결 없이도 읽을 수 있어요」
+    case offline
 
     static let legalDocuments: Set<String> = ["terms", "privacy", "refund-policy", "licenses"]
 
@@ -20,6 +24,8 @@ enum CommonRoute: Hashable {
         case "/help": self = .help
         case "/support": self = .support
         case "/settings/reports": self = .reports
+        case "/review-login": self = .reviewLogin
+        case "/offline": self = .offline
         case "/offline/help.html": self = .legal(document: "offline-help", anchor: anchor)
         case "/offline/policies.html": self = .legal(document: "offline-policies", anchor: anchor)
         case "/licenses/OFL-NotoSansKR.txt", "/licenses/OFL-GowunDodum.txt":
@@ -70,6 +76,8 @@ struct CommonDestinationView: View {
         case .support: SupportView()
         case .reports: SupportReportsView()
         case .legal(let doc, let anchor): HelpLegalView(document: doc, anchor: anchor)
+        case .reviewLogin: ReviewLoginView()
+        case .offline: OfflineLandingView()
         }
     }
 }
