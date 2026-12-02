@@ -58,7 +58,10 @@ enum AppRoute: Equatable {
         let p = comps?.path ?? path
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if p == "/" || p.isEmpty {
-            if let v = q["verse"].flatMap(Int.init) ?? q["retry"].flatMap(Int.init) { return .quiz(.of(verseId: v, recite: q["mode"] == "recite")) }
+            // 퀴즈 진입(오답 다시 풀기·고른 절·모임 목표·오늘의 퀴즈 알림·모드) — 안드로이드 NativeRoutes QUIZ_KEYS 와 같다.
+            // 해석은 QuizEntry.parse(알림 링크가 틀리면 .invalid 로 문장을 보인다). 첫 문제를 집지 않는 진입(모드만·new 만)은 평소 출제
+            let items = comps?.queryItems ?? []
+            if items.contains(where: { QuizEntry.routeKeys.contains($0.name) }) { return .quiz(QuizEntry.parse(items)) }
             return .tab(.home)
         }
         if p == "/quiz" || p.hasPrefix("/quiz/") || p.hasPrefix("/recite") { return .quiz(nil) }
@@ -116,7 +119,7 @@ struct RootView: View {
             BibleBooksView(openPath: { open($0) }, incoming: $bibleIncoming)
                 .tabItem { Label("성경", systemImage: "book") }
                 .tag(AppTab.bible)
-            SettingsView(openHome: { tab = .home })
+            SettingsView(openHome: { tab = .home }, openPath: { open($0) })
                 .tabItem { Label("설정", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
@@ -174,6 +177,11 @@ struct RootView: View {
             open(p)
         }
         .task { WidgetCenter.shared.reloadAllTimelines() }
+        // 잠긴 기능 자리의 「구독하기」(SubscribeCta)를 보일지 — 서버 appleIap·App Store 상품을 한 번 읽어 둔다(10분 간격)
+        .task { await SubscribeAvailability.shared.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await SubscribeAvailability.shared.refresh() }
+        }
     }
 
     /// 다른 화면이 넘긴 앱 경로를 연다. 모임 화면의 "/" 는 「퀴즈로 돌아가기」다.
@@ -186,6 +194,8 @@ struct RootView: View {
         switch AppRoute.of(path) {
         case .tab(let t):
             if path == "/" && tab == .group { quiz = QuizLaunch(); return }
+            // 퀴즈·쇼츠 위에서 다른 탭으로 가면(결과의 정원 소식 줄 등) 덮개를 닫는다 — 안 닫으면 탭이 바뀌어도 퀴즈가 덮고 있다
+            quiz = nil; shorts = nil
             tab = t
         case .quiz(let entry):
             quiz = QuizLaunch(entry: entry)

@@ -26,11 +26,21 @@ enum QuizRetry {
     }
 }
 
-/// 다른 화면에서 들어온 첫 문제(오답 노트 「다시 풀기」). 한 번 쓰고 버린다.
+/// 다른 화면에서 들어온 첫 문제(오답 노트 「다시 풀기」·오늘의 퀴즈 알림·모임 목표). 한 번 쓰고 버린다.
+/// 경로 해석은 QuizEntry.parse(QuizExtras.swift) — 안드로이드 NativeRoutes.kt QuizEntry.parse 와 같다.
 enum QuizEntry: Equatable {
     case retry(verseId: Int)
     /// 그 구절을 암송 모드로(여정·모임의 「이 절 암송하기」 — 안드로이드 /?retry=&mode=recite)
     case recite(verseId: Int)
+    /// 오늘의 퀴즈 알림(/?dailyQuiz=<id>&new=…, 서버 lib/jobs/send-daily-quiz.ts) — 그 절의 새 빈칸 문제(dailyVerseId)
+    case daily(verseId: Int)
+    /// 모임 이번 주 목표 장(/?goalBook=&goalChapter=) — 그 장 안에서 출제(bookIds·chapter)
+    case goal(bookId: Int, chapter: Int)
+    /// 고른 절(/?verse=) — 성경 「이 절 외우기」·쇼츠 「퀴즈로 풀어보기」·공유 착륙. 새 문제 한도로 그 절(pickedVerseId).
+    /// 빈칸 문제가 없는 절이면 같은 절을 암송으로 잇는다(안드로이드 QuizEntry.pickedVerseId · QuizState.Failed.reciteVerseId)
+    case picked(verseId: Int, recite: Bool)
+    /// 알림 링크가 틀렸다 — 다른 문제로 바꾸지 않고 문장으로 알린다(QuizEntry.dailyError)
+    case invalid(message: String)
 
     static func of(verseId: Int, recite: Bool) -> QuizEntry { recite ? .recite(verseId: verseId) : .retry(verseId: verseId) }
 }
@@ -47,6 +57,17 @@ final class QuizModel: ObservableObject {
     @Published private(set) var state: QuizState = .loading
     @Published private(set) var hints = ReciteHints()
     @Published private(set) var mode: String
+    /// 출제 범위(전체·구약·신약·권) — 진입이 고른 첫 문제 뒤부터 쓴다
+    @Published private(set) var scope: QuizScope = .all
+    @Published private(set) var books: [BookPublic] = []
+    @Published private(set) var booksFailed = false
+    /// 암송 입력 — 임시 저장에서 채우기도 한다
+    @Published private(set) var reciteText = ""
+    @Published private(set) var draft: DraftNotice?
+    /// 고른 절에 빈칸 문제가 없을 때 — 실패 화면에 「암송으로 외우기」(안드로이드 QuizState.Failed.reciteVerseId)
+    @Published private(set) var reciteFallback: Int?
+    /// 하루 한도에 닿은 사람이 무료 회원인가 — 한도 화면의 구독 안내(모르면 nil, 안 보인다)
+    @Published private(set) var limitFree: Bool?
     /// 들어온 곳(릴레이·이번 주 계획·여정·서재 코스) — 다음 문제로 넘어가도 그대로 남아 결과마다 돌아가기를 보인다(말씀 순환 1-1)
     let from: String?
     /// 이 구절의 해설을 이 자격으로 연 적이 있는가(단말 저장본) — 「다음 한 걸음」 규칙
@@ -55,25 +76,56 @@ final class QuizModel: ObservableObject {
     private var request = 0
     private var started = false
     private var pendingEntry: QuizEntry?
+    private let drafts: ReciteDrafts?
+    /// 초안의 주인(로그인이면 userCode). 암송 문제마다 다시 확인한다 — 그 사이 로그인·로그아웃했을 수 있다
+    private var owner: String?
 
-    init(api: ApiClient = .shared, entry: QuizEntry? = nil, from: String? = nil) {
+    init(api: ApiClient = .shared, entry: QuizEntry? = nil, from: String? = nil, drafts: ReciteDrafts? = .shared) {
         self.api = api
         self.from = LoopRules.from(from)
+        self.drafts = drafts
         pendingEntry = entry
         let saved = UserDefaults.standard.string(forKey: "quizMode")
-        // 오답 다시 풀기는 빈칸 문제다 — 저장된 모드(암송)와 무관하게
+        // 오답 다시 풀기·오늘의 퀴즈는 빈칸 문제다 — 저장된 모드(암송)와 무관하게
         switch entry {
         case .recite?: mode = "recite"
-        case .retry?: mode = "quiz"
-        case nil: mode = saved == "recite" ? "recite" : "quiz"
+        case .picked(_, let recite)?: mode = recite ? "recite" : "quiz"
+        case .retry?, .daily?: mode = "quiz"
+        case .goal?, .invalid?, nil: mode = saved == "recite" ? "recite" : "quiz"
+        }
+        if case .invalid(let message)? = entry {
+            pendingEntry = nil
+            state = .failed(message)
         }
     }
 
     func start() async {
         guard !started else { return }
         started = true
+        Task { await loadBooks() }
+        // 틀린 알림 링크는 문장만 — 「다시 시도」를 누르면 평소 출제
+        if case .failed = state { return }
         // 처음 여는 것이라 resume — 직전에 받고 안 푼 문제가 있으면 서버가 그 문제를 돌려준다.
         await next(resume: true)
+    }
+
+    /// 범위 고르기의 책 목록(GET /api/books, 공개 캐시). 실패하면 「책 목록 다시 불러오기」
+    func loadBooks() async {
+        if case .ok(_, let data) = await api.get("/api/books"), let list = ApiClient.decode([BookPublic].self, data) {
+            books = list
+            booksFailed = false
+        } else {
+            books = []
+            booksFailed = true
+        }
+    }
+
+    func setScope(_ s: QuizScope) async {
+        guard s != scope else { return }
+        if case .question(_, _, true, _) = state { return }
+        pendingEntry = nil
+        scope = s
+        await next()
     }
 
     func setMode(_ m: String) async {
@@ -90,12 +142,12 @@ final class QuizModel: ObservableObject {
         let mine = request
         state = .loading
         hints = ReciteHints()
-        var body: [String: Any] = ["mode": mode]
+        reciteText = ""
+        draft = nil
+        reciteFallback = nil
         let entry = pendingEntry
         pendingEntry = nil
-        if case .retry(let verseId) = entry { body["verseId"] = verseId }
-        else if case .recite(let verseId) = entry { body["verseId"] = verseId }
-        else if resume && mode == "quiz" { body["resume"] = true }
+        let body = QuizRequest.body(mode: mode, entry: entry, scope: scope, resume: resume)
         var issued = await api.postJSON("/api/quiz", body)
         var attempt = 0
         while case .http(let status, _) = issued, let wait = QuizRetry.delaySeconds(status: status, attempt: attempt) {
@@ -110,16 +162,76 @@ final class QuizModel: ObservableObject {
             guard let quiz = ApiClient.decode(Quiz.self, data) else { state = .failed(Self.generic); return }
             if quiz.mode == "recite" {
                 hints = ReciteHints(limit: quiz.hintLimit ?? 0)
-                state = .question(quiz, answers: [nil], submitting: false, note: nil)
+                await prepareRecite(quiz, mine: mine)
             } else if let choices = quiz.choices, !choices.isEmpty {
                 state = .question(quiz, answers: Array(repeating: nil, count: choices.count), submitting: false, note: nil)
             } else {
                 state = .failed(Self.generic)
             }
         case .http(let status, let err):
-            state = failure(status: status, err: err, grading: false)
+            let f = failure(status: status, err: err, grading: false)
+            // 고른 절의 빈칸 문제가 없으면 다른 절로 바꾸지 않고 같은 절을 암송으로 외우게 한다(웹 pickedRecite)
+            if case .failed = f, case .picked(let v, _)? = entry, mode == "quiz", status == 503 { reciteFallback = v }
+            state = f
+            if case .limit = f { await checkLimitFree(mine: mine) }
         case .network(let message):
             state = .failed(message)
+        }
+    }
+
+    /// 한도 화면의 구독 안내는 무료 회원에게만 — 플랜이 없으면 무료(안드로이드 HomeViewModel free = plan.isNullOrEmpty())
+    private func checkLimitFree(mine: Int) async {
+        limitFree = nil
+        guard case .ok(_, let data) = await api.get("/api/auth/me"), mine == request,
+              let me = ApiClient.decode(MeResponse.self, data) else { return }
+        limitFree = QuizLimitCopy.isFree(plan: me.user?.plan)
+    }
+
+    /// 고른 절을 암송으로 — 빈칸 문제가 없는 절(reciteFallback)에서만 부른다
+    func reciteVerse(_ verseId: Int) async {
+        pendingEntry = .picked(verseId: verseId, recite: true)
+        mode = "recite"
+        UserDefaults.standard.set("recite", forKey: "quizMode")
+        await next()
+    }
+
+    /// 암송 문제 — 쓰다 만 초안이 있으면 같은 판일 때 채우고, 아니면 묻는다(안드로이드 QuizViewModel.reciteQuestion)
+    private func prepareRecite(_ quiz: Quiz, mine: Int) async {
+        guard let store = drafts else { state = .question(quiz, answers: [nil], submitting: false, note: nil); return }
+        var who: String?
+        if case .ok(_, let data) = await api.get("/api/auth/me") { who = ApiClient.decode(MeResponse.self, data)?.user?.userCode }
+        guard mine == request else { return }
+        owner = who
+        switch store.load(user: who, verse: quiz.draftVerse) {
+        case .found(let text, let at):
+            reciteText = text
+            draft = .restored(age: store.age(at))
+            state = .question(quiz, answers: [text], submitting: false, note: nil)
+        case .stale(let text, let at, let changed):
+            draft = .offer(text: text, age: store.age(at), stale: changed)
+            state = .question(quiz, answers: [nil], submitting: false, note: nil)
+        case .none:
+            state = .question(quiz, answers: [nil], submitting: false, note: nil)
+        }
+    }
+
+    /// 묻고 넣는 초안을 받아들인다
+    func restoreDraft() {
+        guard case .question(let quiz, _, false, _) = state, case .offer(let text, _, _)? = draft else { return }
+        draft = nil
+        reciteText = text
+        state = .question(quiz, answers: [text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text], submitting: false, note: nil)
+        drafts?.save(user: owner, verse: quiz.draftVerse, text: text)
+    }
+
+    /// 초안을 버린다(채운 초안이면 입력도 비운다 — 웹 「지우고 새로 쓰기」)
+    func discardDraft() {
+        guard case .question(let quiz, _, false, _) = state, let d = draft else { return }
+        drafts?.discard(user: owner, verse: quiz.draftVerse)
+        draft = nil
+        if case .restored = d {
+            reciteText = ""
+            state = .question(quiz, answers: [nil], submitting: false, note: nil)
         }
     }
 
@@ -144,7 +256,10 @@ final class QuizModel: ObservableObject {
 
     func type(_ text: String) {
         guard case .question(let quiz, _, let submitting, _) = state, quiz.mode == "recite", !submitting else { return }
+        guard text != reciteText else { return }
+        reciteText = text
         state = .question(quiz, answers: [text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text], submitting: false, note: nil)
+        drafts?.save(user: owner, verse: quiz.draftVerse, text: text)
     }
 
     func hint() async {
@@ -162,8 +277,14 @@ final class QuizModel: ObservableObject {
                 hints.count = w.hintCount ?? hints.count + 1
                 hints.limit = w.hintLimit ?? hints.limit
             } else { hints.note = Self.hintFail }
-        case .http(let status, _):
-            if status == 409 { hints.closed = true; hints.note = "힌트는 여기까지예요(\(hints.limit)회). 남은 부분은 기억을 더듬어 써 보세요." }
+        case .http(let status, let err):
+            if status == 409 {
+                // 한도(HINT_LIMIT)·잠깐 겹침(RETRY)·이미 채점함을 가른다(안드로이드 QuizViewModel.hint)
+                let c = ReciteHintRules.conflict(error: err?.error, limit: hints.limit)
+                hints.closed = c.closed
+                hints.note = c.note
+                if err?.error == ReciteHintRules.limitCode { hints.count = hints.limit }
+            }
             else if status == 429 { hints.note = "요청이 많아요. 잠시 후 다시 눌러 주세요." }
             else { hints.note = Self.hintFail }
         case .network(let m):
@@ -174,6 +295,7 @@ final class QuizModel: ObservableObject {
     func submit() async {
         guard case .question(let quiz, let answers, let submitting, _) = state, !submitting, !answers.contains(where: { $0 == nil }) else { return }
         let mine = request
+        let draftOwner = owner
         state = .question(quiz, answers: answers, submitting: true, note: nil)
         let r = await api.postJSON("/api/grade", ["attemptId": quiz.attemptId, "answers": answers.compactMap { $0 }])
         guard mine == request else { return }
@@ -181,12 +303,13 @@ final class QuizModel: ObservableObject {
         case .ok(_, let data):
             if let grade = ApiClient.decode(Grade.self, data) {
                 refreshCommentaryOpened(grade.verseId)
+                // 채점이 끝난 암송의 초안은 지운다(웹·안드로이드와 같다)
+                if quiz.mode == "recite" { drafts?.discard(user: draftOwner, verse: quiz.draftVerse) }
+                draft = nil
                 state = .result(quiz, grade, typed: quiz.mode == "recite" ? answers.first ?? nil : nil)
-                // 설정의 소리 스위치(모두 기본 꺼짐) — 채점 효과음·말씀 자동 낭독
+                // 설정의 소리 스위치(모두 기본 꺼짐) — 채점 효과음·말씀 자동 낭독(정답 900ms·오답 400ms 뒤, 안드로이드 NativeQuizListen)
                 if grade.isCorrect { Sfx.playCorrect() } else { Sfx.playWrong() }
-                if SoundPrefs.tts {
-                    Narrator.shared.play(verses: [(grade.verseId, TTSPath.quiz(grade.verseId))], title: quiz.reference.label)
-                }
+                scheduleAutoListen(quiz, grade, mine: mine)
             } else {
                 state = .question(quiz, answers: answers, submitting: false, note: Self.generic)
             }
@@ -203,6 +326,16 @@ final class QuizModel: ObservableObject {
         }
     }
 
+    private func scheduleAutoListen(_ quiz: Quiz, _ grade: Grade, mine: Int) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(QuizListen.autoDelayMs(correct: grade.isCorrect)) * 1_000_000)
+            guard let self, mine == self.request, case .result(let q, _, _) = self.state, q.attemptId == quiz.attemptId else { return }
+            // 그 사이 결과 화면의 「자동 낭독 끄기」를 눌렀거나 이미 듣기를 눌렀으면 두지 않는다
+            guard SoundPrefs.tts, Narrator.shared.current != grade.verseId else { return }
+            Narrator.shared.play(verses: [(grade.verseId, TTSPath.quiz(grade.verseId))], title: quiz.reference.label)
+        }
+    }
+
     private func failure(status: Int, err: ApiError?, grading: Bool) -> QuizState {
         if err?.code == "DAILY_LIMIT" { return .limit(err?.error ?? "오늘 풀 수 있는 문제를 다 풀었어요.") }
         if err?.code == "VERSE_TOO_SHORT", let m = err?.error { return .failed(m) }
@@ -215,7 +348,6 @@ final class QuizModel: ObservableObject {
 struct QuizView: View {
     @StateObject private var model: QuizModel
     @Environment(\.textScale) private var scale
-    @State private var typed = ""
     @State private var card: VerseCardTarget?
     @Environment(\.dismiss) private var dismiss
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
@@ -228,7 +360,8 @@ struct QuizView: View {
     init(entry: QuizEntry? = nil, embedded: Bool? = nil, from: String? = nil) {
         _model = StateObject(wrappedValue: QuizModel(entry: entry, from: from))
         self.embedded = embedded ?? (entry != nil)
-        showsModePicker = entry == nil
+        // 오늘의 퀴즈·모임 목표는 첫 문제만 집는다 — 그다음은 평소 출제라 모드·범위를 고를 수 있다(안드로이드 Controls)
+        showsModePicker = !(entry?.fixesMode ?? false)
     }
 
     var body: some View {
@@ -245,9 +378,10 @@ struct QuizView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("quiz.mode")
+                    scopePicker
                     }
                     content
-                    CopyrightFooter()
+                    QuizFooter()
                 }
                 .padding(16)
             }
@@ -256,12 +390,53 @@ struct QuizView: View {
             .navigationTitle(model.mode == "recite" ? "암송" : "빈칸 퀴즈")
             .navigationBarTitleDisplayMode(.inline)
             .task { await model.start() }
-            .onChange(of: model.state) { s in if case .loading = s { typed = "" } }
             .sheet(item: $card, onDismiss: {
                 if case .result(_, let g, _) = model.state { model.refreshCommentaryOpened(g.verseId) }
             }) { t in
                 VerseCardSheet(target: t, memorize: { v in Narrator.shared.stop(); Task { await model.retry(verseId: v) } }, close: { card = nil })
             }
+    }
+
+    private var busy: Bool {
+        switch model.state {
+        case .loading: return true
+        case .question(_, _, let submitting, _): return submitting
+        default: return false
+        }
+    }
+
+    /// 출제 범위 — 전체·구약·신약·권별(안드로이드 QuizScreen Controls, 웹 QuizClient)
+    @ViewBuilder private var scopePicker: some View {
+        let label = model.scope.label
+        Menu {
+            Button(QuizScope.all.label) { Task { await model.setScope(.all) } }
+            Button(QuizScope.testament("OT").label) { Task { await model.setScope(.testament("OT")) } }
+            Button(QuizScope.testament("NT").label) { Task { await model.setScope(.testament("NT")) } }
+            ForEach(model.books) { b in
+                Button(b.nameKr) { Task { await model.setScope(.book(id: b.id, name: b.nameKr)) } }
+            }
+        } label: {
+            HStack {
+                Text(label).foregroundStyle(Bq.title)
+                Spacer()
+                Text("▾").foregroundStyle(Bq.muted)
+            }
+            .font(.callout)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Bq.card, in: Capsule())
+        }
+        .disabled(busy)
+        .accessibilityLabel("출제 범위: \(label)")
+        .accessibilityIdentifier("quiz.scope")
+        if model.booksFailed {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(QuizScope.booksFailedNotice).font(.callout).foregroundStyle(Bq.amberFg)
+                Button(QuizScope.booksRetry) { Task { await model.loadBooks() } }
+                    .font(.callout).foregroundStyle(Bq.accentStrong)
+                    .accessibilityIdentifier("quiz.scope.reload")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -278,7 +453,7 @@ struct QuizView: View {
         case .result(let quiz, let grade, let typed):
             result(quiz, grade, typed: typed)
         case .limit(let message):
-            notice(title: "오늘은 여기까지예요", message: message)
+            limitNotice(message)
         case .failed(let message):
             notice(title: "잠시 문제가 생겼어요", message: message)
         }
@@ -354,26 +529,47 @@ struct QuizView: View {
             }
             .bqCard()
 
+            if let d = model.draft {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(d.message).font(.callout).foregroundStyle(Bq.body)
+                    switch d {
+                    case .restored:
+                        Button(DraftNotice.discardLabel) { model.discardDraft() }
+                            .font(.callout).foregroundStyle(Bq.accentStrong)
+                            .accessibilityIdentifier("recite.draft.discard")
+                    case .offer:
+                        HStack(spacing: 8) {
+                            Button("불러오기") { model.restoreDraft() }.buttonStyle(SecondaryButtonStyle())
+                                .accessibilityIdentifier("recite.draft.restore")
+                            Button("버리기") { model.discardDraft() }.buttonStyle(SecondaryButtonStyle())
+                                .accessibilityIdentifier("recite.draft.discard")
+                        }
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16))
+            }
+
             if !model.hints.words.isEmpty {
                 Text("힌트: " + model.hints.words.joined(separator: " ") + " …")
                     .font(.system(size: scale.bodySize)).foregroundStyle(Bq.title)
                     .accessibilityIdentifier("recite.hint")
             }
 
-            TextEditor(text: $typed)
+            TextEditor(text: Binding(get: { model.reciteText }, set: { model.type($0) }))
                 .font(.system(size: scale.bodySize + 1))
                 .frame(minHeight: 140)
                 .scrollContentBackground(.hidden)
                 .padding(12)
                 .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 20))
                 .overlay(alignment: .topLeading) {
-                    if typed.isEmpty {
+                    if model.reciteText.isEmpty {
                         Text("말씀을 입력하세요...").foregroundStyle(Bq.muted).padding(.horizontal, 17).padding(.vertical, 20).allowsHitTesting(false)
                     }
                 }
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(Bq.line, lineWidth: 2))
                 .disabled(submitting)
-                .onChange(of: typed) { model.type($0) }
                 .accessibilityLabel("암송 입력")
                 .accessibilityIdentifier("recite.input")
 
@@ -381,7 +577,7 @@ struct QuizView: View {
                 Button {
                     Task { await model.hint() }
                 } label: {
-                    Text(model.hints.busy ? "힌트 받는 중…" : "다음 어절 힌트 · \(model.hints.count)/\(model.hints.limit > 0 ? String(model.hints.limit) : "?")")
+                    Text(ReciteHintRules.buttonLabel(busy: model.hints.busy, count: model.hints.count, limit: model.hints.limit))
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(model.hints.busy || submitting)
@@ -390,7 +586,7 @@ struct QuizView: View {
             if let n = model.hints.note { Text(n).font(.callout).foregroundStyle(Bq.amberFg) }
             if let note { Text(note).font(.callout).foregroundStyle(Bq.bad) }
 
-            submitButton(title: "암송 제출하기", submitting: submitting, enabled: !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            submitButton(title: "암송 제출하기", submitting: submitting, enabled: !model.reciteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
@@ -413,22 +609,44 @@ struct QuizView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("quiz.return")
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text(grade.isCorrect ? "정답이에요" : "아쉬워요, 다시 새겨 봐요")
+            // 판정·점수·달란트 — 한 덩어리로 읽힌다(안드로이드 QuizScreen Result)
+            VStack(spacing: 6) {
+                Text(grade.isCorrect ? "정답이에요!" : "아쉬워요")
                     .accessibilityIdentifier("quiz.result")
-                    .font(Bq.display(24, relativeTo: .title2))
-                    .foregroundStyle(grade.isCorrect ? Bq.good : Bq.bad)
-                HStack {
-                    Text(quiz.reference.label).font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)
-                    Spacer()
-                    if quiz.mode == "recite" { Text("\(grade.score)점").font(.subheadline.weight(.semibold)).foregroundStyle(Bq.accentStrong) }
+                    .font(Bq.display(26, relativeTo: .title2))
+                    .foregroundStyle(grade.isCorrect ? Bq.good : Bq.muted)
+                Text(QuizResultCopy.score(grade.score))
+                    .font(Bq.display(30, relativeTo: .title))
+                    .foregroundStyle(grade.isCorrect ? Bq.good : Bq.muted)
+                    .accessibilityIdentifier("quiz.score")
+                if let t = QuizResultCopy.talents(grade.talents) {
+                    Text(t.badge)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Bq.accentStrong)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Bq.softPanel, in: Capsule())
+                        .accessibilityIdentifier("quiz.talents")
+                    if let notice = t.notice { Text(notice).font(.footnote).foregroundStyle(Bq.muted) }
                 }
+            }
+            .frame(maxWidth: .infinity)
+            if let line = QuizResultCopy.gardenLine(grade.garden) {
+                Button(line.text) { Narrator.shared.stop(); PushRouter.shared.open(url: line.path) }
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Bq.accentStrong)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("quiz.garden")
+            }
+            QuizListenControls(verseId: grade.verseId, title: quiz.reference.label)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("📖 \(quiz.reference.label)").font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)
                 Text(grade.verseText)
                     .font(.system(size: scale.bodySize))
                     .foregroundStyle(Bq.body)
                     .lineSpacing(6)
                     .textSelection(.enabled)
-                if let typed, !typed.isEmpty {
+                if QuizResultCopy.showsTyped(recite: quiz.mode == "recite", score: grade.score, typed: typed), let typed {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("내가 쓴 말씀").font(.footnote.weight(.semibold)).foregroundStyle(Bq.muted)
                         Text(typed).font(.callout).foregroundStyle(Bq.body)
@@ -437,23 +655,26 @@ struct QuizView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 12))
                 }
-                ForEach(Array((grade.blanks ?? []).enumerated()), id: \.offset) { i, b in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: b.correct ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundStyle(b.correct ? Bq.good : Bq.bad)
-                        Text("빈칸 \(i + 1): \(b.stem)").foregroundStyle(Bq.body)
-                        if !b.correct, let mine = b.userAnswer, !mine.isEmpty {
-                            Text("(고른 답 \(mine))").foregroundStyle(Bq.muted)
-                        }
+                // 답 비교 — 만점이 아닐 때만. 번호는 목록 순서, 고른 답·정답에 알맞은 조사를 붙인다(안드로이드 answerLine)
+                if QuizAnswerLine.shows(grade) {
+                    ForEach(Array((grade.blanks ?? []).enumerated()), id: \.offset) { i, b in
+                        Text(QuizAnswerLine.line(i, b))
+                            .font(.callout)
+                            .foregroundStyle(b.correct ? Bq.good : Bq.amberFg)
+                            .accessibilityIdentifier("quiz.answer.\(i)")
                     }
-                    .font(.callout)
                 }
                 if let feedback = grade.feedback, !feedback.isEmpty {
                     Text(feedback).font(.callout).foregroundStyle(Bq.muted)
                 }
-                ListenButton(verseId: grade.verseId, title: quiz.reference.label)
             }
             .bqCard()
+
+            // 암송 결과 — 우리 조에 들어봐 달라고 부탁하기(구독 회원·조원), 받은 피드백은 모임 화면에서
+            if quiz.mode == "recite" {
+                AskToListenCard(attemptId: quiz.attemptId) { p in Narrator.shared.stop(); PushRouter.shared.open(url: p) }
+                    .id(quiz.attemptId)
+            }
 
             // 처음 심긴 결과에서 한 번 — 선물 카드를 알려 준다(안드로이드 QuizScreen·웹 result.garden?.event === "planted")
             OnboardingHint("quiz.firstResult", present: grade.garden?.event == "planted")
@@ -499,9 +720,45 @@ struct QuizView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
             Text(message).font(.callout).foregroundStyle(Bq.body)
-            Button("다시 시도") { Task { await model.next() } }
-                .buttonStyle(SecondaryButtonStyle())
+            // 고른 절에 빈칸 문제가 없으면 같은 절을 암송으로(안드로이드 「암송으로 외우기」)
+            if let v = model.reciteFallback {
+                Button("암송으로 외우기") { Task { await model.reciteVerse(v) } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("quiz.reciteFallback")
+            } else {
+                Button("다시 시도") { Task { await model.next() } }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
         }
         .bqCard()
+    }
+
+    /// 하루 한도 — 같은 차단을 되풀이하지 않게 「다시 시도」 대신 정원으로. 무료 회원에게만 구독 안내(안드로이드 QuizScreen Limit)
+    private func limitNotice(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("오늘은 여기까지예요").font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
+            Text(message).font(.callout).foregroundStyle(Bq.body)
+            Button(QuizLimitCopy.gardenAction) { Narrator.shared.stop(); PushRouter.shared.open(url: "/garden") }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("quiz.limit.garden")
+            LimitSubscribe(free: model.limitFree)
+        }
+        .bqCard()
+    }
+}
+
+/// 한도 문장 바로 아래 가운데 — 무료 회원이고 앱 안 구독을 팔 수 있을 때만 문장과 단추
+private struct LimitSubscribe: View {
+    let free: Bool?
+    @ObservedObject private var gate = SubscribeAvailability.shared
+
+    var body: some View {
+        if QuizLimitCopy.showsSubscribe(free: free, available: gate.available) {
+            VStack(spacing: 8) {
+                Text(QuizLimitCopy.subscribeLine).font(.callout).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
+                SubscribeCta(from: "quiz", strong: true)
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 }

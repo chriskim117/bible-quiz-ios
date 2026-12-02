@@ -157,6 +157,7 @@ struct LibraryView: View {
             }
             .padding(.top, 6)
             Text("말씀 서재는 구독 회원이 이용할 수 있어요.").font(.body).foregroundStyle(Bq.muted).padding(.top, 6)
+            SubscribeCta(from: "library", strong: true).padding(.top, 10)
         }
         .bqCard()
     }
@@ -290,6 +291,7 @@ struct LibraryCourseView: View {
         if d.canRead != true {
             Text(c.title).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
             Text("말씀 서재는 베이직 구독에서 열려요.").font(.body).foregroundStyle(Bq.body)
+            SubscribeCta(from: "library", strong: true)
         } else {
             let p = d.progress ?? LibraryProgress()
             let total = p.total ?? 0, planted = p.planted ?? 0
@@ -457,6 +459,7 @@ struct LibraryTrialView: View {
             Text(TrialText.paid).font(.body).foregroundStyle(Bq.body)
         } else if let e = d.enrollment {
             Text(TrialText.enrolled(e)).font(.body).foregroundStyle(Bq.body)
+            if e.active != true { SubscribeCta(from: "trial") }
         } else if d.available == true {
             GardenSolidButton(title: model.busy ? "시작하는 중…" : "7일 무료 체험 시작", enabled: !model.busy) { Task { await model.start() } }
         } else {

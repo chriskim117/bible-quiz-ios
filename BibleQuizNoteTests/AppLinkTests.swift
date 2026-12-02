@@ -66,7 +66,7 @@ final class AppLinkTests: XCTestCase {
     func testOtherTabsKeepTheirRoutes() {
         XCTAssertEqual(AppRoute.of("/"), .tab(.home))
         XCTAssertEqual(AppRoute.of("/?ref=AB12CD34"), .tab(.home), "초대 코드는 홈 위에서 따로 알린다")
-        XCTAssertEqual(AppRoute.of("/?verse=3"), .quiz(.of(verseId: 3, recite: false)))
+        XCTAssertEqual(AppRoute.of("/?verse=3"), .quiz(.picked(verseId: 3, recite: false)), "고른 절 — 안드로이드 QuizEntry.pickedVerseId")
         XCTAssertEqual(AppRoute.of("/bible/43/3"), .bible("/bible/43/3"))
         XCTAssertEqual(AppRoute.of("/shorts?start=45318"), .shorts(start: 45318))
         XCTAssertEqual(AppRoute.of("/group?g=abc"), .group("/group?g=abc"))
