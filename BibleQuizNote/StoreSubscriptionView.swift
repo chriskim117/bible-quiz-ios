@@ -89,6 +89,19 @@ struct SubscriptionView: View {
             ForEach(StoreCopy.benefits, id: \.self) { Text("· \($0)").foregroundStyle(Bq.body) }
             if store.status?.loggedIn != true {
                 Text(StoreCopy.payLogin).foregroundStyle(Bq.muted).padding(.top, 6)
+            } else if store.options.isEmpty && Self.previewOptions != nil {
+                // 심사 사진 전용 — 클라우드 시험 실행에는 로컬 StoreKit 구성이 안 붙어 상품이 비므로, 같은 문구 함수로 App Store Connect 가격을 그린다(DEBUG 만)
+                Text(StoreCopy.pick).font(.headline).foregroundStyle(Bq.title).padding(.top, 6)
+                Text(StoreCopy.pickNote).foregroundStyle(Bq.muted)
+                ForEach(Self.previewOptions ?? [], id: \.0) { label, note in
+                    Button {} label: {
+                        VStack(spacing: 2) {
+                            Text(label)
+                            if let note { Text(note).font(.footnote.bold()) }
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                }
             } else if store.options.isEmpty {
                 Text(store.loading ? "구독 상품을 불러오는 중…" : StoreCopy.noProducts).foregroundStyle(Bq.muted).padding(.top, 6)
             } else {
@@ -122,6 +135,20 @@ struct SubscriptionView: View {
             .font(.footnote)
             .foregroundStyle(Bq.accent)
         }
+    }
+
+    /// 심사 사진 전용(-previewStoreBuy YES, DEBUG) 월간·연간 줄. 출시 빌드는 늘 nil.
+    private static var previewOptions: [(String, String?)]? {
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "previewStoreBuy") else { return nil }
+        return [
+            (StoreCopy.optionLabel(name: "베이직 월간", displayPrice: "₩6,900", unit: .month), nil),
+            (StoreCopy.optionLabel(name: "베이직 연간", displayPrice: "₩49,000", unit: .year),
+             StoreCopy.yearlyNote(monthly: 6900, yearly: 49000, currency: "KRW")),
+        ]
+        #else
+        return nil
+        #endif
     }
 
     private func term(_ label: String, _ value: String) -> some View {
