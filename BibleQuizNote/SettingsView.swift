@@ -63,10 +63,9 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.subscription")
                 }
 
-                // 받은 선물권·초대권 코드 등록(사기만 하는 화면은 없다)
-                Section("선물권 · 초대권") {
-                    GardenRedeemFields()
-                }
+                // 선물권·초대권 코드 등록은 iOS 에 두지 않는다(2026-12-06) — App Store 3.1.1: 앱 밖에서 판 코드로
+                // 앱 안 기능을 여는 자체 장치는 심사 지적 대상이다. 웹에서 등록한 이용권은 같은 계정이면 그대로 열린다(3.1.3(b)).
+                // 되살리려면 GardenRedeemFields() 를 이 자리에 다시 넣고 GardenRouter·ShareKit·AASA 의 /gift-pass 도 함께 연다.
 
                 Section {
                     Picker("밝기 모드", selection: $theme) {

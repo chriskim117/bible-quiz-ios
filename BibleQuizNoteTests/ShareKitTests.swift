@@ -91,12 +91,12 @@ final class ShareKitTests: XCTestCase {
             c.queryItems = [URLQueryItem(name: "path", value: p)]
             return KakaoLinkIn.path(from: c.url!, appKey: "k1")
         }
-        for ok in ["/join/ab12", "/gift/x9?ref=AB", "/gift-pass/ABCD-1234?ref=Z", "/decor-share/" + String(repeating: "a1", count: 24),
+        for ok in ["/join/ab12", "/gift/x9?ref=AB", "/decor-share/" + String(repeating: "a1", count: 24),
                    "/goldenbell?code=AB12", "/?ref=CODE", "/bible", "/bible/23", "/bible/23/9?s=shorts", "/group", "/group?join=ab12"] {
             XCTAssertEqual(open(ok), ok, ok)
         }
         for bad in ["/", "/?ref=", "/settings", "/account", "/login?next=/x", "//evil.example", "/\\evil", "https://x/join/ab",
-                    "/gift-pass/preview", "/decor-share/short", "/bible/1/2/3", "join/ab12", "/join/" + String(repeating: "a", count: 40),
+                    "/gift-pass/preview", "/gift-pass/ABCD-1234?ref=Z", "/decor-share/short", "/bible/1/2/3", "join/ab12", "/join/" + String(repeating: "a", count: 40),
                     "/" + String(repeating: "x", count: 301)] {
             XCTAssertNil(open(bad), bad)
         }

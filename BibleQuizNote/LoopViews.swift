@@ -74,7 +74,10 @@ struct LineComposerView: View {
                     .background(Bq.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
                     .accessibilityIdentifier("line.input")
-                Toggle(LoopCopy.lineShare, isOn: $model.share).font(.callout).tint(Bq.accent).disabled(model.busy)
+                // 나눔 올리기는 구독 회원 기능 — 무료 회원에게 켤 수 있는 스위치를 보이면 저장 뒤에야 막힌다(2026-12-06 검수)
+                if auth.user?.plan != nil {
+                    Toggle(LoopCopy.lineShare, isOn: $model.share).font(.callout).tint(Bq.accent).disabled(model.busy)
+                }
                 HStack {
                     Text("\(model.text.count)/\(LoopCopy.lineMax)").font(.footnote).foregroundStyle(Bq.muted)
                     Spacer()

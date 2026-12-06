@@ -25,7 +25,6 @@ final class AppLinkTests: XCTestCase {
             ("/account/journal?verseId=5", .journal(verseId: 5)),
             ("/account/journal", .journal(verseId: nil)),
             ("/decor-share/" + String(repeating: "a", count: 48), .decorShare(token: String(repeating: "a", count: 48))),
-            ("/gift-pass/ABCD-EFGH-IJKL?ref=T009", .giftPass(code: "ABCD-EFGH-IJKL", ref: "T009")),
         ]
         for (path, screen) in cases {
             XCTAssertEqual(AppRoute.of(path), .garden(path), path)
@@ -39,6 +38,16 @@ final class AppLinkTests: XCTestCase {
         XCTAssertEqual(AppRoute.of("/seasons"), .tab(.garden), "절기 id 가 없으면 정원 첫 화면")
         XCTAssertEqual(AppRoute.of("/gift-pass/preview"), .tab(.garden), "맛보기는 웹 화면 — 선물권 코드로 열지 않는다")
         XCTAssertEqual(GardenRouter.action("/gift-pass/preview"), .unknown)
+        // 선물권 코드 등록은 iOS 앱에서 받지 않는다(App Store 3.1.1, 2026-12-06)
+        XCTAssertEqual(GardenRouter.action("/gift-pass/ABCD-EFGH-IJKL?ref=T009"), .unknown)
+    }
+
+    /// 약관·푸시·배너의 구독 링크는 앱 안 「내 이용권」으로 — 웹 결제 화면도, 엉뚱한 탭도 아니다(2026-12-06)
+    func testPremiumLinksOpenSubscription() {
+        for p in ["/premium", "/premium?from=quiz", "/settings/billing#refunds", "/settings/billing"] {
+            XCTAssertEqual(CommonRoute(path: p), .subscription, p)
+            XCTAssertEqual(AppRoute.of(p), .settings(p), p)
+        }
     }
 
     // MARK: 경로 → 설정 탭 하위 화면
@@ -56,7 +65,7 @@ final class AppLinkTests: XCTestCase {
             XCTAssertEqual(AppRoute.of(path), .settings(path), path)
             XCTAssertEqual(CommonRoute(path: path), screen, path)
         }
-        for path in ["/settings", "/login", "/login?next=%2Flibrary", "/account", "/settings/billing"] {
+        for path in ["/settings", "/login", "/login?next=%2Flibrary", "/account"] {
             XCTAssertEqual(AppRoute.of(path), .tab(.settings), path)
         }
     }

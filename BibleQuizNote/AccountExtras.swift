@@ -43,6 +43,8 @@ struct TalentsReply: Decodable, Equatable {
         var retryLimit: Int
         var commentary: Int
         var commentaryLimit: Int
+        /// "lifetime" = 무료 평생 맛보기(n/3), "day" = 구독 하루 한도. 옛 서버엔 없다(2026-12-06)
+        var commentaryPeriod: String? = nil
     }
     var balance: Int
     var attendedToday: Bool
@@ -206,7 +208,7 @@ enum TalentCopy {
     }
     static func cells(_ r: TalentsReply.Remaining) -> [(String, String)] {
         [("새 퀴즈", "\(r.quizLimit - r.quiz)/\(r.quizLimit)"), ("다시 풀기", "\(r.retryLimit - r.retry)/\(r.retryLimit)"),
-         ("새 해설", "\(r.commentaryLimit - r.commentary)/\(r.commentaryLimit)")]
+         (r.commentaryPeriod == "lifetime" ? "해설 맛보기" : "새 해설", "\(r.commentaryLimit - r.commentary)/\(r.commentaryLimit)")]
     }
 }
 

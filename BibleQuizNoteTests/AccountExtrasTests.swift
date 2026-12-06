@@ -130,4 +130,12 @@ final class AccountExtrasTests: XCTestCase {
         XCTAssertEqual(AccountLink.error("unknown"), "문제가 생겼어요. 다시 시도해 주세요.")
         XCTAssertEqual(AccountLink.errorMessages.count, 9)
     }
+
+    /// 무료 회원의 해설 칸은 평생 맛보기다 — 「새 해설 0/5」가 보였다(2026-12-06)
+    func testFreeCommentaryCellIsLifetimeTrial() {
+        let json = #"{"balance":0,"attendedToday":false,"canEarn":false,"premium":false,"remaining":{"quiz":3,"quizLimit":3,"retry":3,"retryLimit":3,"commentary":2,"commentaryLimit":3,"commentaryPeriod":"lifetime"}}"#
+        guard let r = AccountDecode.talents(json.data(using: .utf8)!)?.remaining else { return XCTFail("무료 응답을 읽지 못했다") }
+        XCTAssertEqual(TalentCopy.cells(r).last?.0, "해설 맛보기")
+        XCTAssertEqual(TalentCopy.cells(r).last?.1, "1/3")
+    }
 }
