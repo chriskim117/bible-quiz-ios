@@ -423,7 +423,8 @@ struct GroupBoardView: View {
             }
         }
         if b.hideFailed { GroupNote(text: "가리기를 이 기기에 저장하지 못했어요. 지금 화면에서는 가려지지만 다음에 열면 다시 보일 수 있어요.") }
-        if !b.premium {
+        // 구독 여부는 /api/relay 답이 온 뒤에만 안다 — 답 전·실패 때는 구독 회원에게 잠금을 보이지 않는다(2026-12-06)
+        if b.relayReady && !b.premium {
             GroupPanel {
                 Text("무료 회원도 지금 바로 할 수 있어요").bold()
                 ForEach(["조원의 암송을 들어주고 한 줄 남기기", "올라온 질문에 답하기", "오늘의 큐티 응답 · 구절 토론에 답하기 · 기도 제목 남기기 · 모임 참석", "모임 현황과 함께 외우기 보기"], id: \.self) {
@@ -644,10 +645,11 @@ struct GroupComposer: View {
         if !open {
             Button("✍️ 나눔·질문 남기기") {
                 open = true
-                if b.premium && verses == nil { Task { await loadVerses(0) } }
+                if (b.premium || !b.relayReady) && verses == nil { Task { await loadVerses(0) } }
             }
             .buttonStyle(SecondaryButtonStyle())
-        } else if !b.premium {
+        } else if b.relayReady && !b.premium {
+            // 구독 여부를 모르면(답 전·실패) 쓰기 칸을 연다 — 무료면 서버가 PREMIUM_REQUIRED 로 막고 그 문장을 보인다
             GroupCard {
                 Text("나눔·질문 남기기").bold()
                 GroupNote(text: GroupBoardText.limitGroupPost)

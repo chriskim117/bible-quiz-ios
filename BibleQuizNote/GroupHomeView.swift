@@ -40,6 +40,14 @@ final class GroupHomeModel: ObservableObject {
         status = s
     }
 
+    /// 계정이 바뀌었다 — 앞 계정(또는 손님)의 화면을 지우고 새로 받는다. 저장본은 쿠키별이라 새 계정 것이 있으면 먼저 그린다
+    func reloadForAccountChange() async {
+        status = nil
+        adding = false
+        showSnapshot()
+        await load()
+    }
+
     func load() async {
         let key = snapshotKey
         let r = await GroupApi.get("/api/group")
@@ -202,6 +210,8 @@ struct GroupHomeView: View {
     @State private var closeOpen = false
     @State private var closeName = ""
     @State private var login = false
+    /// 로그인 상태 — 바뀌면 모임을 다시 읽는다(2026-12-06 실기기: 설정 탭에서 로그인했는데 먼저 열어 둔 모임 탭은 「로그인 후 이용」 그대로였다)
+    @ObservedObject private var auth: AuthModel = .shared
     @State private var share: BqShareRequest?
     @State private var boardOpen = false
     @State private var forestOpen = false
@@ -238,6 +248,8 @@ struct GroupHomeView: View {
         .environment(\.groupPush, { path.append($0) })
         .environment(\.groupGo, go)
         .task { await model.start() }
+        // 탭은 한 번 만들어지면 살아 있어 start 가 다시 돌지 않는다 — 로그인·로그아웃·계정 전환 때 새로 받는다
+        .onChange(of: auth.user?.userCode) { _ in Task { await model.reloadForAccountChange() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await model.load() } }
         .onReceive(links.$pending.compactMap { $0 }) { link in
             links.pending = nil

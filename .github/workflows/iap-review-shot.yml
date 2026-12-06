@@ -1,0 +1,50 @@
+name: IAP review screenshot
+
+# 구독 심사 정보용 사진 한 벌 — 시뮬레이터에서 「내 이용권」 구매 카드(로컬 StoreKit 구성 Store.storekit 의 ₩6,900·₩49,000)를 찍는다.
+# 스토어에 공개되지 않는 심사관 참고 사진이다. 손으로 돌리거나 iap-review-shot 브랜치에 push 하면 돈다. 산출물 iap-review-shot(PNG).
+on:
+  workflow_dispatch:
+  push:
+    branches: [iap-review-shot]
+
+jobs:
+  shot:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode·XcodeGen
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1); [ -n "$X" ] || { ls -d /Applications/Xcode*.app; exit 1; }
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+      - name: 6.9인치 시뮬레이터
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          c=[(rt,x) for rt,xs in d.items() if "iOS" in rt for x in xs if "Pro Max" in x["name"]]
+          c.sort(key=lambda p:(p[0],p[1]["name"]))
+          print(c[-1][1]["udid"])')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiBars 3 --cellularBars 4 --batteryState charged --batteryLevel 100
+      - name: 찍기
+        run: |
+          set -o pipefail
+          mkdir -p "$PWD/build/shots"
+          TEST_RUNNER_SHOTS_DIR="$PWD/build/shots" TEST_RUNNER_PRICE_SHOT=1 xcodebuild test \
+            -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd \
+            -only-testing:BibleQuizNoteUITests/FlowUITests/testStoreBuyCardShot \
+            CODE_SIGNING_ALLOWED=NO | tail -30
+          ls -la build/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iap-review-shot
+          path: build/shots
