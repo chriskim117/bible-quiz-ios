@@ -85,8 +85,8 @@ enum GardenRouter {
             if parts.count > 1 { return .push(.decorShare(token: parts[1])) }
             return .unknown
         case "gift-pass":
-            // 맛보기(/gift-pass/preview)는 웹 화면이다(안드로이드 NativeRoutes 와 같다)
-            if parts.count > 1, parts[1] != "preview" { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
+            // 선물권 등록은 iOS 앱에서 받지 않는다(App Store 3.1.1, 2026-12-06) — 링크는 웹(Safari)에서 등록한다.
+            // 서버 AASA 도 /gift-pass/* 를 앱으로 가로채지 않는다.
             return .unknown
         case "bible":
             if parts.count > 2, let b = Int(parts[1]), let c = Int(parts[2]) { return .push(.chapter(bookId: b, chapter: c)) }

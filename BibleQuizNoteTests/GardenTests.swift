@@ -276,7 +276,7 @@ final class GardenTests: XCTestCase {
         XCTAssertEqual(GardenRouter.action("/account/journal?verseId=5"), .push(.journal(verseId: 5)))
         XCTAssertEqual(GardenRouter.action("/journey?id=abc"), .push(.journey(id: "abc")))
         XCTAssertEqual(GardenRouter.action("/seasons/lent-2027"), .push(.season(id: "lent-2027")))
-        XCTAssertEqual(GardenRouter.action("/gift-pass/ABCD-EFGH-IJKL?ref=T009"), .push(.giftPass(code: "ABCD-EFGH-IJKL", ref: "T009")))
+        XCTAssertEqual(GardenRouter.action("/gift-pass/ABCD-EFGH-IJKL?ref=T009"), .unknown, "선물권 등록은 웹에서(App Store 3.1.1)")
         XCTAssertEqual(GardenRouter.action("/login?next=%2Flibrary%2Ftrial"), .login)
         XCTAssertEqual(GardenRouter.action("/group"), .group)
     }

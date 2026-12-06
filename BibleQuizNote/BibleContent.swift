@@ -236,9 +236,11 @@ struct BibleQtView: View {
             heading("짧은 기도")
             Text(p.prayer).foregroundStyle(Bq.body)
         } else {
-            // 앱은 판매하지 않는다 — 사실만 말하고 구독 단추·링크는 두지 않는다
-            Text("전체 QT는 베이직에서 읽을 수 있어요.")
-                .foregroundStyle(Bq.body)
+            // 잠긴 자리의 구독 단추는 SubscribeCta 하나 — App Store 결제가 켜졌을 때만 보인다(2026-12-06)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("전체 QT는 베이직에서 읽을 수 있어요.").foregroundStyle(Bq.body)
+                SubscribeCta(from: "qt")
+            }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.line, lineWidth: 1))

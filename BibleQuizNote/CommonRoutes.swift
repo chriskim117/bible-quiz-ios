@@ -12,6 +12,9 @@ enum CommonRoute: Hashable {
     case reviewLogin
     /// 오프라인 착륙(안드로이드 NativeRoutes "/offline" → offline) — 「연결 없이도 읽을 수 있어요」
     case offline
+    /// 내 이용권(App Store 구독) — 약관·푸시·배너의 /premium·/settings/billing 이 여기로 온다(2026-12-06).
+    /// 예전엔 받는 화면이 없어 설정 첫 화면이나 정원 탭으로 떨어졌다. 웹 결제 화면은 열지 않는다(App Store 3.1.1)
+    case subscription
 
     static let legalDocuments: Set<String> = ["terms", "privacy", "refund-policy", "licenses"]
 
@@ -26,6 +29,7 @@ enum CommonRoute: Hashable {
         case "/settings/reports": self = .reports
         case "/review-login": self = .reviewLogin
         case "/offline": self = .offline
+        case "/premium", "/settings/billing": self = .subscription
         case "/offline/help.html": self = .legal(document: "offline-help", anchor: anchor)
         case "/offline/policies.html": self = .legal(document: "offline-policies", anchor: anchor)
         case "/licenses/OFL-NotoSansKR.txt", "/licenses/OFL-GowunDodum.txt":
@@ -78,6 +82,7 @@ struct CommonDestinationView: View {
         case .legal(let doc, let anchor): HelpLegalView(document: doc, anchor: anchor)
         case .reviewLogin: ReviewLoginView()
         case .offline: OfflineLandingView()
+        case .subscription: SubscriptionView().navigationTitle("내 이용권")
         }
     }
 }

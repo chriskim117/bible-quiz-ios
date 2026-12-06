@@ -107,7 +107,8 @@ final class GoldenbellModel: ObservableObject {
         if let room = GoldenbellResume.room, GoldenbellText.validCode(room) { connect(room, mine: generation) }
         async let me = ApiClient.shared.get("/api/auth/me")
         async let rec = GroupApi.get("/api/goldenbell/records")
-        if let m = GroupApi.decode(MeResponse.self, await me) { subscribed = m.user?.plan != nil } else { subscribed = false }
+        // 조회 실패는 「모름」(nil)으로 둔다 — 구독 회원에게 「구독부터」를 보이지 않는다(2026-12-06). 무료면 만들 때 서버가 403 으로 막는다
+        if let m = GroupApi.decode(MeResponse.self, await me) { subscribed = m.user?.plan != nil }
         if let r = GroupApi.decode(GoldenbellRecordsReply.self, await rec), r.group == true { records = r.records ?? [] }
     }
 
@@ -411,7 +412,7 @@ struct GoldenbellLobby: View {
         }
         GroupCard {
             Text("진행자로 방 만들기").bold().frame(maxWidth: .infinity)
-            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : "방 만들기는 베이직 구독부터예요")
+            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : model.subscribed == false ? "방 만들기는 베이직 구독부터예요" : "방을 만들면 참여 코드가 생겨요")
                 .font(.subheadline).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
             // 앱은 판매하지 않는다 — 한도 문장만(SubscriptionLimitNotice goldenbell 본문)
             if model.limitHit { GroupNote(text: "골든벨 방 열기는 베이직 구독부터예요. 참여는 코드만 있으면 돼요.") }

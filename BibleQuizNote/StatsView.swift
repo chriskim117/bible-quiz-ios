@@ -373,6 +373,9 @@ struct StatsStoneField: View {
                     Text("다시 세운 돌").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                     Text("틀렸던 구절을 다시 맞히면 들판에 돌이 하나 서요. 오답 노트가 남은 것을 센다면, 이 들판은 이미 넘어선 것을 셉니다.").font(.callout).foregroundStyle(Bq.muted)
                     Text("사무엘이 돌을 취하여 … 세워 … 에벤에셀이라 하니라 (삼상 7:12)").font(Bq.display(15, relativeTo: .callout)).foregroundStyle(Bq.body)
+                    // 잠겼다는 말이 없어 무료 회원이 기능이 고장 난 줄 알았다(2026-12-06 검수) — 웹 StoneField 와 같게
+                    Text("다시 세운 돌은 구독 회원의 기능이에요. 재료(오답과 그 뒤의 정답)는 지금도 쌓이고 있어요.").font(.callout).foregroundStyle(Bq.muted)
+                    SubscribeCta(from: "stones")
                 } else {
                     field(r)
                 }

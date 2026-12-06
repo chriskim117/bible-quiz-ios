@@ -295,6 +295,14 @@ final class StoreCheckout: ObservableObject {
         case .success(let s): status = s
         case .failure(let e): statusError = e.text; status = nil
         }
+        #if DEBUG
+        // 구독 심사 정보 스크린숏 전용(-previewStoreBuy YES) — 시뮬레이터에서 로그인한 비구독자의 구매 카드를 로컬 StoreKit 상품으로 띄운다. 출시 빌드에는 없다.
+        if UserDefaults.standard.bool(forKey: "previewStoreBuy") {
+            iapOn = true
+            status = StoreSubscriptionStatus(loggedIn: true)
+            statusError = nil
+        }
+        #endif
         if iapOn && options.isEmpty { await loadProducts() }
         loading = false
     }

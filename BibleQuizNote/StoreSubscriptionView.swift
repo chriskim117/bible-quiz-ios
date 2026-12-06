@@ -5,6 +5,7 @@ import SwiftUI
 struct SubscriptionView: View {
     @StateObject private var store = StoreCheckout()
     @State private var web: WebPage?
+    @State private var loginOpen = false
 
     var body: some View {
         ScrollView {
@@ -89,6 +90,11 @@ struct SubscriptionView: View {
             ForEach(StoreCopy.benefits, id: \.self) { Text("· \($0)").foregroundStyle(Bq.body) }
             if store.status?.loggedIn != true {
                 Text(StoreCopy.payLogin).foregroundStyle(Bq.muted).padding(.top, 6)
+                // 손님이 막다른 길에 서지 않게 — 그 자리에서 로그인하고 돌아오면 상품을 다시 읽는다(2026-12-06)
+                Button("로그인하기") { loginOpen = true }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("store.login")
+                    .sheet(isPresented: $loginOpen, onDismiss: { Task { await store.load() } }) { StoreLoginSheet() }
             } else if store.options.isEmpty {
                 Text(store.loading ? "구독 상품을 불러오는 중…" : StoreCopy.noProducts).foregroundStyle(Bq.muted).padding(.top, 6)
             } else {
@@ -133,5 +139,21 @@ struct SubscriptionView: View {
 
     private func open(_ path: String) {
         web = WebPage(url: URL(string: ApiClient.shared.origin.absoluteString + path)!)
+    }
+}
+
+/// 구독 화면의 로그인 시트 — 모임 화면 GroupLoginSheet 와 같은 구성(계정 칸 하나), 로그인되면 닫힌다
+private struct StoreLoginSheet: View {
+    @ObservedObject private var auth = AuthModel.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List { AccountSection(auth: auth) }
+                .navigationTitle("로그인")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+                .task { await auth.refresh() }
+                .onChange(of: auth.user?.nickname) { n in if n != nil { dismiss() } }
+        }
     }
 }

@@ -114,6 +114,24 @@ final class FlowUITests: XCTestCase {
         shot("login-buttons")
     }
 
+    /// 구독 심사 정보 스크린숏 — 로컬 StoreKit 구성(Store.storekit)의 월간·연간이 원화로 보이는 구매 카드. PRICE_SHOT=1 일 때만 돈다.
+    func testStoreBuyCardShot() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PRICE_SHOT"] == "1", "심사 사진 찍을 때만")
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "settings", "-onboarded", "YES", "-previewStoreBuy", "YES"]
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "내 이용권")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "내 이용권 줄이 없다")
+        row.tap()
+        let monthly = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "/월")).firstMatch
+        XCTAssertTrue(monthly.waitForExistence(timeout: 30), "월간 상품 단추가 뜨지 않았다")
+        sleep(2)
+        shot("iap-review-buy-top")
+        app.swipeUp()
+        sleep(1)
+        shot("iap-review-buy-scrolled")
+    }
+
     func testSettingsAccountSection() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "settings"]
