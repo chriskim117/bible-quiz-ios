@@ -60,7 +60,7 @@ struct AccountSection: View {
             }
             Button("취소", role: .cancel) { linkAsk = nil }
         } message: {
-            Text(AccountLink.confirmMessage)
+            Text(AccountLink.confirmText(for: auth.me))
         }
     }
 

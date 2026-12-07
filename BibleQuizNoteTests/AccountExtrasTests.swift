@@ -131,6 +131,36 @@ final class AccountExtrasTests: XCTestCase {
         XCTAssertEqual(AccountLink.errorMessages.count, 9)
     }
 
+    /// Apple 로만 가입한 계정은 Apple 로 본인 확인하고 연결한다(2026-12-07, 서버 POST /api/auth/app/apple/link)
+    func testAppleOnlyMemberReauthsWithApple() throws {
+        func me(_ json: String) throws -> MeResponse { try JSONDecoder().decode(MeResponse.self, from: data(json)) }
+        let appleOnly = try me(#"{"user":{"providers":{"kakao":false,"google":false,"apple":true}},"providers":{"kakao":true,"google":true,"apple":true}}"#)
+        let appleKakao = try me(#"{"user":{"providers":{"kakao":true,"google":false,"apple":true}}}"#)
+        let kakaoOnly = try me(#"{"user":{"providers":{"kakao":true,"google":false,"apple":false}}}"#)
+        let old = try me(#"{"user":{"providers":{"kakao":true}}}"#)
+        XCTAssertTrue(AccountLink.reauthByApple(appleOnly.user?.providers))
+        XCTAssertFalse(AccountLink.reauthByApple(appleKakao.user?.providers), "카카오가 있으면 옛 길(카카오로 확인)")
+        XCTAssertFalse(AccountLink.reauthByApple(kakaoOnly.user?.providers))
+        XCTAssertFalse(AccountLink.reauthByApple(old.user?.providers), "apple 칸이 없는 옛 응답")
+        XCTAssertFalse(AccountLink.reauthByApple(nil))
+        XCTAssertEqual(AccountLink.confirmText(for: appleOnly), AccountLink.confirmMessageApple)
+        XCTAssertEqual(AccountLink.confirmText(for: kakaoOnly), AccountLink.confirmMessage)
+        XCTAssertEqual(AccountLink.confirmText(for: nil), AccountLink.confirmMessage)
+        XCTAssertTrue(AccountLink.confirmMessageApple.contains("Apple 계정으로 본인임을 확인"))
+        XCTAssertFalse(AccountLink.appleOnly.contains("지원하지 않아요"), "연결 단추가 보이므로 「아직 지원하지 않아요」를 말하지 않는다")
+    }
+
+    func testAppleNonceAndLinkReplyDecode() {
+        let raw = String(repeating: "a", count: 43)
+        XCTAssertEqual(AccountDecode.appleNonce(data(#"{"nonce":"\#(raw)"}"#)), raw)
+        XCTAssertNil(AccountDecode.appleNonce(data(#"{"nonce":"short"}"#)))
+        XCTAssertNil(AccountDecode.appleNonce(data(#"{"error":"not_configured"}"#)))
+        // /api/auth/app/apple/link 는 /api/auth/link 와 같은 {url} — 같은 해석·같은 link-start 변환을 탄다
+        let url = "https://accounts.google.com/o/oauth2/v2/auth?state=\(state)&prompt=login"
+        XCTAssertEqual(AccountDecode.linkURL(data(#"{"url":"\#(url)"}"#)), url)
+        XCTAssertNil(AccountDecode.linkURL(data(#"{"error":"지금 로그인한 회원의 Apple 계정이 아니에요.","code":"REAUTH_MISMATCH"}"#)))
+    }
+
     /// 무료 회원의 해설 칸은 평생 맛보기다 — 「새 해설 0/5」가 보였다(2026-12-06)
     func testFreeCommentaryCellIsLifetimeTrial() {
         let json = #"{"balance":0,"attendedToday":false,"canEarn":false,"premium":false,"remaining":{"quiz":3,"quizLimit":3,"retry":3,"retryLimit":3,"commentary":2,"commentaryLimit":3,"commentaryPeriod":"lifetime"}}"#

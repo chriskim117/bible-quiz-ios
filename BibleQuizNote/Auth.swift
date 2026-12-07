@@ -158,6 +158,42 @@ final class AuthModel: ObservableObject {
 
     func start(provider: String) {
         guard busy == nil, ["kakao", "google"].contains(provider) else { return }
+        if provider == "kakao" {
+            busy = "kakao"
+            message = nil
+            Task { @MainActor in await startKakao() }
+            return
+        }
+        startWeb(provider: provider)
+    }
+
+    // MARK: 카카오톡 앱 로그인(2026-12-07, KakaoTalkLogin.swift) — 키·서버 스위치·카카오톡이 다 있을 때만, 아니면 위 브라우저 길
+
+    private func startKakao() async {
+        let key = BqShareConfig.kakaoKey
+        var serverOn = false
+        if !key.isEmpty {
+            await FeatureFlags.shared.refresh()
+            serverOn = KakaoTalkLogin.serverOn(FeatureFlags.shared.flags)
+        }
+        guard KakaoTalkLogin.shouldUse(keyPresent: !key.isEmpty, serverOn: serverOn,
+                                       talkInstalled: KakaoTalkLoginBridge.talkInstalled(key: key)) else {
+            return startWeb(provider: "kakao")
+        }
+        switch await KakaoTalkLoginBridge.login(key: key) {
+        case .cancelled:
+            busy = nil; message = LoginOutcome.errorText("cancelled")
+        case .failed:
+            startWeb(provider: "kakao")
+        case .token(let token):
+            let r = await api.postJSON(KakaoTalkLogin.path, KakaoTalkLogin.body(token, next: nil))
+            if KakaoTalkLogin.afterServer(r) == .browser { return startWeb(provider: "kakao") }
+            await finishExchange(r)
+        }
+    }
+
+    /// 브라우저 로그인 시작 — busy 는 부른 쪽이 이미 잡았거나 여기서 잡는다
+    private func startWeb(provider: String) {
         let verifier = PKCE.verifier()
         pendingVerifier = verifier
         let challenge = PKCE.challenge(verifier)
@@ -253,7 +289,11 @@ final class AuthModel: ObservableObject {
 
     private func exchange(_ path: String, _ body: [String: Any]) async {
         busy = busy ?? "login"
-        let r = await api.postJSON(path, body)
+        await finishExchange(await api.postJSON(path, body))
+    }
+
+    /// 로그인 교환의 답({path})을 문장으로 바꾸고 계정 상태를 다시 읽는다 — redeem·apple·kakao 가 같이 쓴다
+    private func finishExchange(_ r: ApiResult) async {
         switch r {
         case .ok(_, let data):
             let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"
