@@ -157,6 +157,8 @@ struct RootView: View {
             Button("확인", role: .cancel) {}
         } message: { Text(InviteRef.welcomeBody) }
         .onOpenURL { raw in
+            // 카카오톡 로그인에서 돌아온 주소(kakao{키}://oauth?…) — SDK 가 토큰으로 바꾼다(KakaoTalkLoginBridge). 화면은 열지 않는다
+            if KakaoTalkLoginBridge.handleOpenUrl(raw) { return }
             // 카카오톡 「앱에서 열기」(kakao{키}://kakaolink?path=…) — 허용된 공유 화면이면 앱 호스트 주소로 바꿔 아래 길을 그대로 탄다.
             // 키가 비었거나 허용 밖 경로면 아무것도 하지 않는다(그냥 앱이 열린 것)
             let url: URL

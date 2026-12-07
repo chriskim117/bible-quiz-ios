@@ -121,7 +121,12 @@ enum AccountDecode {
         guard let r = ApiClient.decode(NicknameReply.self, data), r.nicknameLocked, r.nickname == sent else { return nil }
         return r
     }
-    /// POST /api/auth/link {url}
+    /// POST /api/auth/app/apple/nonce {nonce} — 서버 lib/auth/apple-nonce 원문(16~128자)
+    static func appleNonce(_ data: Data) -> String? {
+        guard let n = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["nonce"] as? String, n.count >= 16, n.count <= 128 else { return nil }
+        return n
+    }
+    /// POST /api/auth/link·/api/auth/app/apple/link {url}
     static func linkURL(_ data: Data) -> String? {
         guard let u = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["url"] as? String, !u.isEmpty else { return nil }
         return u
@@ -149,9 +154,20 @@ enum AccountLink {
     static let confirmMessage = "현재 회원에 본인의 다른 로그인 수단을 연결합니다. 기록과 구독을 함께 사용하게 됩니다. 먼저 기존 로그인 수단으로 본인 계정임을 확인한 뒤 새 수단을 인증합니다. 다른 사람의 계정은 연결하지 마세요. 계속하시겠어요?"
     static let intro = "본인의 다른 로그인 수단을 연결하면 같은 회원코드의 기록과 구독을 사용할 수 있어요. 기존 수단으로 계정 확인 후 연결합니다."
     static let startFailed = "연결을 시작하지 못했습니다. 다시 시도해 주세요."
-    /// 웹 ProviderButtons — Apple 로만 가입한 계정은 확인할 기존 카카오·구글 수단이 없다(서버도 NO_REAUTH_PROVIDER 로 거절한다).
-    /// 웹 문장의 「아이폰 앱에서 Apple 로 로그인해 주세요」는 이미 아이폰 앱 안이라 뺐다.
-    static let appleOnly = "Apple 로 가입한 계정이에요. 다른 로그인 수단 연결은 아직 지원하지 않아요."
+    /// Apple 로만 가입한 계정 — 확인할 기존 카카오·구글이 없어 **앱 안 Apple 로그인으로 본인 확인**한다
+    /// (서버 POST /api/auth/app/apple/link, 2026-12-07 docs/mobile/APPLE-ONLY-ACCOUNT-PORTABILITY.md 할 일 ①).
+    /// 옛 길(/api/auth/link)은 이런 계정을 NO_REAUTH_PROVIDER 로 거절한다 — 1.1.31 까지는 단추 대신 「아직 지원하지 않아요」였다.
+    static let appleOnly = "Apple 로 가입한 계정이에요. 연결하기를 누르면 Apple 로 본인 확인을 한 뒤 카카오·구글을 연결해요."
+    static let confirmMessageApple = "현재 회원에 본인의 다른 로그인 수단을 연결합니다. 기록과 구독을 함께 사용하게 됩니다. 먼저 이 회원에 연결된 Apple 계정으로 본인임을 확인한 뒤 새 수단을 인증합니다. 다른 사람의 계정은 연결하지 마세요. 계속하시겠어요?"
+    static let appleReauthFailed = "Apple 로 본인 확인을 하지 못했어요. 다시 시도해 주세요."
+
+    /// 본인 확인을 Apple 로 받는가 — Apple 만 연결되고 카카오·구글은 아직 없는 계정(그 밖은 옛 길: 기존 카카오·구글로 확인)
+    static func reauthByApple(_ linked: MeResponse.Providers?) -> Bool {
+        linked?.apple == true && linked?.kakao != true && linked?.google != true
+    }
+    static func confirmText(for me: MeResponse?) -> String {
+        reauthByApple(me?.user?.providers) ? confirmMessageApple : Self.confirmMessage
+    }
 
     static func label(_ provider: String) -> String { provider == "kakao" ? "카카오" : "구글" }
     /// 웹 app/account/page.tsx 의 ?linked= 문장
@@ -212,6 +228,57 @@ enum TalentCopy {
     }
 }
 
+// MARK: Apple 본인 확인 — 연결 전에 앱 안 Apple 로그인으로 신원 토큰을 받는다(로그인 단추 SignInWithAppleButton 과 같은 요청 설정)
+
+final class AppleReauth: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    enum Result: Equatable { case token(String), cancelled, failed }
+
+    private var continuation: CheckedContinuation<Result, Never>?
+    private var controller: ASAuthorizationController?
+
+    /// 이메일·이름을 청하지 않는다. nonce 는 서버가 준 원문의 SHA-256 만 Apple 로 — 토큰의 nonce 칸에 그대로 돌아온다
+    @MainActor
+    func run(nonceHash: String) async -> Result {
+        await withCheckedContinuation { c in
+            continuation = c
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.requestedScopes = []
+            request.nonce = nonceHash
+            let ctl = ASAuthorizationController(authorizationRequests: [request])
+            ctl.delegate = self
+            ctl.presentationContextProvider = self
+            controller = ctl
+            ctl.performRequests()
+        }
+    }
+
+    private func finish(_ r: Result) {
+        let c = continuation
+        continuation = nil
+        controller = nil
+        c?.resume(returning: r)
+    }
+
+    /// 신원 토큰만 꺼낸다(서버가 서명·대상·만료·nonce 를 검증한다)
+    static func result(of authorization: ASAuthorization) -> Result {
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let data = credential.identityToken, let token = String(data: data, encoding: .utf8), !token.isEmpty else { return .failed }
+        return .token(token)
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        finish(Self.result(of: authorization))
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        finish((error as? ASAuthorizationError)?.code == .canceled ? .cancelled : .failed)
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+    }
+}
+
 // MARK: 모델
 
 @MainActor
@@ -231,6 +298,8 @@ final class AccountExtrasModel: ObservableObject {
     private var webSession: ASWebAuthenticationSession?
     private var anchorProvider: AnchorProvider?
     private var pendingVerifier: String?
+    /// 진행 중인 Apple 본인 확인 — 끝날 때까지 붙잡아 둔다(ASAuthorizationController 의 delegate 는 약한 참조)
+    private var appleReauth: AppleReauth?
     let loginOrigin = URL(string: "https://biblequiznote.com")!
 
     init(api: ApiClient = .shared) { self.api = api }
@@ -346,7 +415,39 @@ final class AccountExtrasModel: ObservableObject {
                                         : me.providers?.google == true && user.providers?.google != true
         guard ready else { return }
         busy = "link"; notice = nil
+        if AccountLink.reauthByApple(user.providers) {
+            guard me.providers?.apple == true else { notice = AccountLink.error("not_configured"); busy = nil; return }
+            await startLinkWithApple(provider, auth: auth)
+            return
+        }
         let r = await api.postJSON("/api/auth/link", ["provider": provider, "confirm": true])
+        guard let url = Self.data(r).flatMap(AccountDecode.linkURL) else {
+            notice = CommonApi.message(r, AccountLink.startFailed)
+            busy = nil
+            return
+        }
+        await openLink(url, auth: auth)
+    }
+
+    /// Apple 로 본인 확인 — 서버 nonce(이 기기 세션·10분·한 번) → 앱 안 Apple 로그인(nonce 는 원문의 SHA-256 만 Apple 로)
+    /// → POST /api/auth/app/apple/link 가 토큰을 검증하고 이 회원의 Apple 식별자와 대조한 뒤 **연결할 수단의** 인가 URL 을 준다.
+    /// 그다음은 카카오·구글 재인증 뒤와 같다(openLink → link-start → 교환).
+    private func startLinkWithApple(_ provider: String, auth: AuthModel) async {
+        let nr = await api.postJSON("/api/auth/app/apple/nonce", [:])
+        guard let nonce = Self.data(nr).flatMap(AccountDecode.appleNonce) else {
+            notice = CommonApi.message(nr, AccountLink.startFailed); busy = nil; return
+        }
+        let reauth = AppleReauth()
+        appleReauth = reauth
+        let result = await reauth.run(nonceHash: PKCE.sha256Hex(nonce))
+        appleReauth = nil
+        let token: String
+        switch result {
+        case .token(let t): token = t
+        case .cancelled: busy = nil; return // 닫았으면 조용히 끝낸다(브라우저를 닫았을 때와 같다)
+        case .failed: notice = AccountLink.appleReauthFailed; busy = nil; return
+        }
+        let r = await api.postJSON("/api/auth/app/apple/link", ["provider": provider, "confirm": true, "identityToken": token, "nonce": nonce])
         guard let url = Self.data(r).flatMap(AccountDecode.linkURL) else {
             notice = CommonApi.message(r, AccountLink.startFailed)
             busy = nil
@@ -611,30 +712,29 @@ struct ProviderLinkRows: View {
         let linked = me.user?.providers
         VStack(alignment: .leading, spacing: 8) {
             Text(AccountLink.intro).font(.footnote).foregroundStyle(Bq.muted)
-            if linked?.apple == true && linked?.kakao != true && linked?.google != true {
+            if AccountLink.reauthByApple(linked) {
                 Text(AccountLink.appleOnly).font(.callout).foregroundStyle(Bq.muted).accessibilityIdentifier("account.link.appleOnly")
-            } else {
-                ForEach(["kakao", "google"], id: \.self) { provider in
-                    let isLinked = provider == "kakao" ? linked?.kakao == true : linked?.google == true
-                    let ready = provider == "kakao" ? me.providers?.kakao == true : me.providers?.google == true
-                    if isLinked {
-                        Text("\(AccountLink.label(provider)) 연결됨 ✓").font(.callout.weight(.medium)).foregroundStyle(Bq.muted)
+            }
+            ForEach(["kakao", "google"], id: \.self) { provider in
+                let isLinked = provider == "kakao" ? linked?.kakao == true : linked?.google == true
+                let ready = provider == "kakao" ? me.providers?.kakao == true : me.providers?.google == true
+                if isLinked {
+                    Text("\(AccountLink.label(provider)) 연결됨 ✓").font(.callout.weight(.medium)).foregroundStyle(Bq.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Bq.softPanel, in: Capsule())
+                } else {
+                    Button { onLink(provider) } label: {
+                        Text(busy ? "계정 확인 준비 중…" : "\(AccountLink.label(provider)) 연결하기")
+                            .font(.callout.weight(.bold))
+                            .foregroundStyle(provider == "kakao" ? Bq.rgb(0x191919) : Bq.body)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Bq.softPanel, in: Capsule())
-                    } else {
-                        Button { onLink(provider) } label: {
-                            Text(busy ? "계정 확인 준비 중…" : "\(AccountLink.label(provider)) 연결하기")
-                                .font(.callout.weight(.bold))
-                                .foregroundStyle(provider == "kakao" ? Bq.rgb(0x191919) : Bq.body)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(provider == "kakao" ? Bq.rgb(0xFEE500) : Bq.card, in: Capsule())
-                                .overlay(Capsule().stroke(provider == "kakao" ? Color.clear : Bq.line, lineWidth: 1))
-                                .opacity(ready && !busy ? 1 : 0.5)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!ready || busy)
-                        .accessibilityIdentifier("account.link.\(provider)")
+                            .background(provider == "kakao" ? Bq.rgb(0xFEE500) : Bq.card, in: Capsule())
+                            .overlay(Capsule().stroke(provider == "kakao" ? Color.clear : Bq.line, lineWidth: 1))
+                            .opacity(ready && !busy ? 1 : 0.5)
                     }
+                    .buttonStyle(.plain)
+                    .disabled(!ready || busy)
+                    .accessibilityIdentifier("account.link.\(provider)")
                 }
             }
         }

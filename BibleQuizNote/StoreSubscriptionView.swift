@@ -54,7 +54,17 @@ struct SubscriptionView: View {
         } else if store.status?.subscription == nil && store.status?.lapsedRetry != nil {
             Text("결제가 안 돼 구독 기능이 잠겨 있어요. 결제수단을 확인해 주세요.").foregroundStyle(Bq.body)
         } else if let sub = store.status?.subscription {
-            Text("이용 만료일: \(StoreCopy.date(sub.currentPeriodEnd))").foregroundStyle(Bq.body)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("이용 만료일: \(StoreCopy.date(sub.currentPeriodEnd))").foregroundStyle(Bq.body)
+                // 무료·선물 기간 뒤에 이어진 결제 기간(2026-12-08)
+                if let u = sub.upcomingPaid {
+                    Text(StoreCopy.upcoming(u)).foregroundStyle(Bq.body).accessibilityIdentifier("store.upcomingPaid")
+                }
+                // 받은 기간이 남아 구매 카드가 없다 — 이유와 「언제부터」(2026-12-08)
+                if store.iapOn && StoreCopy.mustWait(sub) {
+                    Text(StoreCopy.waitUntil(sub.currentPeriodEnd)).foregroundStyle(Bq.muted).accessibilityIdentifier("store.waitUntil")
+                }
+            }
         } else if store.status?.loggedIn == true {
             Text("현재 이용 중인 이용권이 없습니다. 구매할 때와 같은 로그인 수단인지 확인해 주세요.").foregroundStyle(Bq.body)
         } else {
