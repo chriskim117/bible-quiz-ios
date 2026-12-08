@@ -401,7 +401,7 @@ struct HelpView: View {
         Task { await model.ask(q) }
     }
 
-    private var humanPath: some View {
+    @ViewBuilder private var humanPath: some View {
         VStack(spacing: 4) {
             Text("여기서 풀리지 않으면 사람에게 물어보세요").font(.body.weight(.bold))
             Button("고객지원으로 문의하기") { go("/support") }.font(.body).underline()
@@ -415,6 +415,11 @@ struct HelpView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // 안드로이드 Help.kt 맨 아래 — 「퀴즈로 돌아가기」(첫 화면으로)
+        Button("퀴즈로 돌아가기") { go("/") }
+            .font(.body).foregroundStyle(Bq.muted).underline()
+            .frame(maxWidth: .infinity).padding(.top, 14)
+            .accessibilityIdentifier("help.backToQuiz")
     }
 }
 

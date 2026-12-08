@@ -59,8 +59,13 @@ struct JournalAnchorReply: Decodable { var anchor: JournalAnchor? = nil; var ref
 enum JournalText {
     /// 구절 나눔 한 줄 한도(lib/constants NOTE_MAX_LENGTH, 나눔 카드 입력과 같다)
     static let noteMax = 120
-    static let noteLength = "나눔은 2~120자로 적어 주세요. 길면 줄여 주세요."
-    static let noteConfirm = "이 글을 이 구절 나눔에 닉네임으로 올릴까요? 묵상 기록 원본은 바뀌지 않아요."
+    static let noteLength = "나눔은 2~120자로 적어 주세요. 복사본을 줄여 주세요."
+    /// 안드로이드 Journal.kt — 「이 복사본을 <구절> 나눔에 닉네임으로 올릴까요? 모두가 볼 수 있어요.」(구절을 모르면 「이 구절」)
+    static func noteConfirm(reference: String?) -> String {
+        "이 복사본을 \(reference ?? "이 구절") 나눔에 닉네임으로 올릴까요? 모두가 볼 수 있어요."
+    }
+    /// 구절이 없는 기록의 「검토한 내용 복사」 결과(안드로이드 Journal.kt)
+    static let copied = "검토한 복사본을 복사했습니다. 공개 나눔은 성경 화면에서 직접 작성해 주세요."
     static let checkingAccount = "로그인 상태를 확인하고 있어요."
     static let scopeUnavailable = "계정을 확인하지 못했어요. 다시 확인할 때까지 개인 기록을 가립니다."
     static let status: [(String, String)] = [("praying", "기도 중"), ("answered", "응답 기록"), ("archived", "보관")]
@@ -305,6 +310,14 @@ final class JournalModel: ObservableObject {
 
     func copyAllowed() async -> Bool { await sameAccount() }
 
+    /// 「검토한 내용 복사」 — 같은 계정일 때만 클립보드로(안드로이드 Journal.kt). 연결된 구절이 없는 기록에서만 보인다
+    func copyReviewed(_ text: String) async {
+        guard await copyAllowed() else { return }
+        // 다시 읽어 확인하지 않는다 — 읽기는 iOS 붙여넣기 허락 창을 띄울 수 있다. 쓰기는 실패를 알려 주지 않는다
+        UIPasteboard.general.string = text
+        message = JournalText.copied
+    }
+
     /// 나눔으로 올릴 구절 — 지금 기록의 본문 자리(없으면 새 기록이 붙은 자리). 첫 절의 id 는 그 장에서 찾는다
     var noteAnchor: JournalAnchor? { current?.passageAnchor ?? (current == nil ? anchor : nil) }
 
@@ -381,7 +394,7 @@ struct JournalView: View {
         }
         .onDisappear { model.hide() }
         .confirmationDialog(confirm?.message ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
-            Button("확인", role: .destructive) { let c = confirm; confirm = nil; c?.action() }
+            Button(confirm?.confirmLabel ?? "확인", role: (confirm?.destructive ?? true) ? .destructive : nil) { let c = confirm; confirm = nil; c?.action() }
             Button("취소", role: .cancel) { confirm = nil }
         }
         .sheet(item: $model.exportFile, onDismiss: { if model.exportFile != nil { model.exportDone(saved: false) } }) { f in
@@ -443,6 +456,9 @@ struct JournalView: View {
 
 struct JournalConfirm {
     let message: String
+    /// 확정 단추 이름 — 지우기·버리기는 「확인」, 나눔 올리기는 「올리기」(안드로이드 Journal.kt)
+    var confirmLabel = "확인"
+    var destructive = true
     let action: () -> Void
 }
 
@@ -555,12 +571,18 @@ struct JournalEditor: View {
             Text("\((model.copyDraft ?? "").count)/\(JournalText.noteMax)").font(.footnote).foregroundStyle(Bq.muted)
             if model.noteAnchor != nil {
                 // 묵상 → 나눔 바로(말씀 순환 1-3) — 복사·성경 화면 이동 없이 확인 한 번으로
-                JournalButton(title: LoopCopy.journalToNote, enabled: !model.busy && (2...JournalText.noteMax).contains((model.copyDraft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count)) {
-                    confirm = JournalConfirm(message: JournalText.noteConfirm) { Task { await model.postNote() } }
+                // 길이 검사는 올릴 때 한다(안드로이드 postToNote — 「나눔은 2~120자로…」 문장으로 알린다)
+                JournalButton(title: LoopCopy.journalToNote, enabled: !model.busy) {
+                    confirm = JournalConfirm(message: JournalText.noteConfirm(reference: model.reference), confirmLabel: "올리기", destructive: false) { Task { await model.postNote() } }
                 }
                 .accessibilityIdentifier("journal.toNote")
             } else {
-                GardenTextLink(title: "성경의 구절 나눔으로 이동") { go("/bible") }
+                // 연결된 구절이 없으면 예전처럼 복사 + 성경 화면 이동(안드로이드 Journal.kt)
+                HStack(spacing: 12) {
+                    JournalButton(title: "검토한 내용 복사") { let t = model.copyDraft ?? ""; Task { await model.copyReviewed(t) } }
+                        .accessibilityIdentifier("journal.copyReviewed")
+                    GardenTextLink(title: "성경의 구절 나눔으로 이동") { go("/bible") }
+                }
             }
         }
         .padding(16)

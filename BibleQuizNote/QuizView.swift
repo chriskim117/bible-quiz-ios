@@ -345,23 +345,78 @@ final class QuizModel: ObservableObject {
     }
 }
 
+/// 문제를 푸는 중 「다음 문제」의 확인 — 안드로이드 QuizScreen confirmSkip 과 같은 조건·문구
+enum QuizSkip {
+    static let confirmLabel = "넘어가기"
+    static let dismissLabel = "계속 풀기"
+    /// 고른 보기나 쓴 암송이 하나라도 있으면 묻는다(빈 글자는 없는 것으로)
+    static func needsConfirm(answers: [String?]) -> Bool {
+        answers.contains { a in !(a ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+    static func message(recite: Bool) -> String {
+        recite ? "아직 제출하지 않았어요. 쓰던 암송은 이 구절에 남겨 두지만 화면에서는 사라져요. 다음 문제로 넘어갈까요?"
+            : "아직 제출하지 않았어요. 고른 보기는 사라져요. 다음 문제로 넘어갈까요?"
+    }
+}
+
+/// 홈 안에 놓인 퀴즈의 위·아래 칸 — 안드로이드 QuizScreen(homeTop·home·footer). 홈에서는 머리줄(로고·제목·「?」)을 퀴즈가 그린다
+struct QuizHomeSlots {
+    /// 착륙 안내·계정 줄·말씀 쇼츠 카드 — 모드 단추 위
+    var top: AnyView
+    /// 진입 줄·여정·절기·말씀 더 깊이·배너 — 문제 카드와 「다음 문제」 아래
+    var bottom: AnyView
+    /// 사업자 정보 — 맨 아래
+    var footer: AnyView
+    /// 머리줄 오른쪽 「?」(앱 사용 정보)
+    var help: () -> Void
+}
+
+/// 첫 카드로 스크롤할지 — 구절을 집어 들어온 진입(쇼츠 「퀴즈로 풀어보기」·성경 「이 절 외우기」·다시 풀기·알림·모임 목표)은 첫 카드도 따라간다.
+/// 평소 출제(오늘의 문제)는 홈 머리줄부터 보이게 둔다(안드로이드 QuizViewModel.focusFirstCard)
+enum QuizFocus {
+    static func firstCard(_ entry: QuizEntry?) -> Bool { entry != nil }
+    /// 카드가 바뀌었다고 볼 열쇠 — 새 문제·결과·한도·실패. 불러오는 중은 nil(스크롤하지 않는다)
+    static func cardKey(_ state: QuizState) -> String? {
+        switch state {
+        case .loading: return nil
+        case .question(let q, _, _, _): return "q:" + q.attemptId
+        case .result(let q, _, _): return "r:" + q.attemptId
+        case .limit: return "limit"
+        case .failed(let m): return "failed:" + m
+        }
+    }
+}
+
 struct QuizView: View {
     @StateObject private var model: QuizModel
     @Environment(\.textScale) private var scale
     @State private var card: VerseCardTarget?
+    /// 문제를 푸는 중 「다음 문제」 — 고른 보기·쓴 암송이 있으면 한 번 묻는다(안드로이드 QuizScreen confirmSkip)
+    @State private var confirmSkip = false
+    /// 처음 뜬 카드 — 두 번째 카드부터는 늘 화면 안으로 따라간다
+    @State private var firstCard: String?
+    @ObservedObject private var onboarding = Onboarding.shared
     @Environment(\.dismiss) private var dismiss
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
     private let embedded: Bool
     /** 빈칸/암송 전환 — 오늘의 문제일 때만. 특정 구절로 들어온 문제(다시 풀기·암송하기)는 입구가 모드를 정한다 */
     private let showsModePicker: Bool
+    /** 홈 안의 퀴즈(안드로이드 HomeScreen → QuizScreen) — 머리줄·위아래 칸을 함께 그리고 내비게이션 막대를 숨긴다 */
+    private let home: QuizHomeSlots?
+    private let focusFirst: Bool
+    private static let cardAnchor = "quiz.cardAnchor"
 
     /// embedded: 바깥이 NavigationStack 을 줄 때 true(홈에서 띄운 퀴즈·오답 다시 풀기). 주지 않으면 entry 가 있을 때만 true.
-    /// from: 들어온 곳(relay·weekly-plan·journey·library) — 결과 맨 위에 돌아가기 한 줄
-    init(entry: QuizEntry? = nil, embedded: Bool? = nil, from: String? = nil) {
+    /// from: 들어온 곳(relay·weekly-plan·journey·library) — 결과 맨 위에 돌아가기 한 줄.
+    /// home: 홈 탭 안에 놓을 때 — 바깥(HomeView)이 NavigationStack 을 준다
+    /// focusFirstCard: 첫 카드로 스크롤할지 — 주지 않으면 진입이 구절을 집었을 때만(QuizFocus.firstCard)
+    init(entry: QuizEntry? = nil, embedded: Bool? = nil, from: String? = nil, focusFirstCard: Bool? = nil, home: QuizHomeSlots? = nil) {
         _model = StateObject(wrappedValue: QuizModel(entry: entry, from: from))
-        self.embedded = embedded ?? (entry != nil)
+        self.home = home
+        self.embedded = home != nil || (embedded ?? (entry != nil))
         // 오늘의 퀴즈·모임 목표는 첫 문제만 집는다 — 그다음은 평소 출제라 모드·범위를 고를 수 있다(안드로이드 Controls)
         showsModePicker = !(entry?.fixesMode ?? false)
+        focusFirst = focusFirstCard ?? QuizFocus.firstCard(entry)
     }
 
     var body: some View {
@@ -369,32 +424,100 @@ struct QuizView: View {
     }
 
     private var page: some View {
+        ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if showsModePicker {
-                    Picker("모드", selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } })) {
-                        Text("빈칸 퀴즈").tag("quiz")
-                        Text("암송 모드").tag("recite")
+                    if let home { QuizHomeHeader(help: home.help); home.top }
+                    controls
+                    VStack(alignment: .leading, spacing: 16) {
+                        content
+                        skipButton
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("quiz.mode")
-                    scopePicker
-                    }
-                    content
+                    .id(Self.cardAnchor)
+                    if let home { home.bottom }
                     QuizFooter()
+                    if let home { home.footer }
                 }
                 .padding(16)
+                // 홈에서는 오른쪽 아래 음악 단추(BgmFloatingButton) 몫을 비워 둔다 — 마지막 줄이 단추 밑에 깔리지 않게(안드로이드 fabClearance)
+                .padding(.bottom, home != nil ? 64 : 0)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Bq.page.ignoresSafeArea())
             .navigationTitle(model.mode == "recite" ? "암송" : "빈칸 퀴즈")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(home != nil ? .hidden : .automatic, for: .navigationBar)
             .task { await model.start() }
+            .onChange(of: QuizFocus.cardKey(model.state)) { key in follow(key, proxy: proxy) }
+            // 첫 방문 안내 「첫 구절 심으러 가기」를 누르면 문제 카드로 — 홈에서는 카드가 계정 줄·쇼츠 카드 아래라 첫 화면 밖이다
+            .onChange(of: onboarding.introSeen) { seen in
+                guard seen, home != nil else { return }
+                Task {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    withAnimation { proxy.scrollTo(Self.cardAnchor, anchor: .top) }
+                }
+            }
+            .confirmationDialog(QuizSkip.message(recite: model.mode == "recite"), isPresented: $confirmSkip, titleVisibility: .visible) {
+                Button(QuizSkip.confirmLabel) { confirmSkip = false; Task { await model.next() } }
+                Button(QuizSkip.dismissLabel, role: .cancel) { confirmSkip = false }
+            }
             .sheet(item: $card, onDismiss: {
                 if case .result(_, let g, _) = model.state { model.refreshCommentaryOpened(g.verseId) }
             }) { t in
                 VerseCardSheet(target: t, memorize: { v in Narrator.shared.stop(); Task { await model.retry(verseId: v) } }, close: { card = nil })
             }
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        if showsModePicker {
+            Picker("모드", selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } })) {
+                Text("빈칸 퀴즈").tag("quiz")
+                Text("암송 모드").tag("recite")
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("quiz.mode")
+            scopePicker
+        }
+    }
+
+    /// 새 카드가 뜨면 화면 안으로 — 처음 연 문제는 집어 들어온 진입일 때만(늦게 차오르는 위쪽 칸에 밀리지 않게 몇 번 더), 두 번째부터는 늘
+    private func follow(_ key: String?, proxy: ScrollViewProxy) {
+        guard let key else { return }
+        if firstCard == nil {
+            firstCard = key
+            guard focusFirst else { return }
+            Task {
+                for wait: UInt64 in [50, 350, 900] {
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000)
+                    proxy.scrollTo(Self.cardAnchor, anchor: .top)
+                }
+            }
+            return
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            withAnimation { proxy.scrollTo(Self.cardAnchor, anchor: .top) }
+        }
+    }
+
+    /// 문제를 푸는 중의 「다음 문제」 — 웹은 카드 아래 하나(옅은 흰 알약). 결과 화면은 nextSteps 가, 한도·실패 화면은 두지 않는다(안드로이드 NextButton)
+    @ViewBuilder private var skipButton: some View {
+        if case .question(_, let answers, let submitting, _) = model.state {
+            Button {
+                if QuizSkip.needsConfirm(answers: answers) { confirmSkip = true } else { Task { await model.next() } }
+            } label: {
+                Text("다음 문제").font(.body.weight(.bold))
+                    .foregroundStyle(Bq.accentStrong)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.vertical, 4)
+                    .background(Bq.card.opacity(0.75), in: Capsule())
+                    .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(submitting)
+            .accessibilityIdentifier("quiz.skip")
+        }
     }
 
     private var busy: Bool {
@@ -511,7 +634,7 @@ struct QuizView: View {
 
             if let note { Text(note).font(.callout).foregroundStyle(Bq.bad) }
 
-            submitButton(title: "채점하기", submitting: submitting, enabled: !answers.contains(where: { $0 == nil }))
+            submitButton(title: "제출하기", submitting: submitting, enabled: !answers.contains(where: { $0 == nil }))
 
             if let count = quiz.todayCount, count > 0 {
                 Text("오늘 \(count)번째 문제").font(.footnote).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
@@ -522,12 +645,11 @@ struct QuizView: View {
     private func recite(_ quiz: Quiz, answers: [String?], submitting: Bool, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             OnboardingHint("quiz.recite")
-            VStack(alignment: .leading, spacing: 8) {
-                Text(quiz.reference.label).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-                Text("말씀을 기억나는 대로 써 보세요.")
-                    .font(.callout).foregroundStyle(Bq.body)
-            }
-            .bqCard()
+            // 안드로이드 ReciteInput — 한 문장 「<구절> 말씀을 기억나는 대로 써 보세요.」
+            Text("\(quiz.reference.label) 말씀을 기억나는 대로 써 보세요.")
+                .font(.body).foregroundStyle(Bq.body)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .bqCard()
 
             if let d = model.draft {
                 VStack(alignment: .leading, spacing: 8) {
@@ -594,7 +716,8 @@ struct QuizView: View {
         Button {
             Task { await model.submit() }
         } label: {
-            if submitting { ProgressView().tint(Bq.onAccent) } else { Text(title) }
+            // 안드로이드 SubmitButton — 채점하는 동안 글자로 「채점 중…」
+            Text(submitting ? "채점 중…" : title)
         }
         .buttonStyle(PrimaryButtonStyle())
         .disabled(submitting || !enabled)

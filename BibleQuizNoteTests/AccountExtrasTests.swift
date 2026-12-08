@@ -50,7 +50,28 @@ final class AccountExtrasTests: XCTestCase {
         let t = TalentsReply(balance: 0, attendedToday: true, premium: false,
                              remaining: .init(quiz: 0, quizLimit: 3, retry: 0, retryLimit: 3, commentary: 0, commentaryLimit: 1))
         XCTAssertEqual(TalentCopy.earnLine(t), "오늘 출석이 기록에 남았어요 — 기록 화면의 출석표에서 볼 수 있어요.")
-        XCTAssertEqual(TalentCopy.noticeFree, "달란트는 구독 회원부터 모여요")
+        XCTAssertEqual(TalentCopy.noticeFree, "달란트는 구독 회원부터 모여요 · 친구 초대 보상은 누구나 받아요")
+    }
+
+    /// 달란트 보상 문구 — 웹 lib/constants.ts·안드로이드 TalentCopy 와 글자 그대로(계약 talent-rewards-contract 2026-12-09)
+    func testTalentRewardCopy() {
+        XCTAssertEqual(TalentCopy.inviteReward, "친구가 링크로 들어오면 나와 친구 모두 +1000, 가입하면 모두 +3000 달란트 (들어온 보상은 하루 5명까지)")
+        XCTAssertEqual(TalentCopy.notice, "달란트로 초장·다시 세운 돌·절기 정원을 꾸며요 · 현금이나 유료 기능에는 쓸 수 없어요")
+        XCTAssertEqual(TalentCopy.inviteGiftLine(1000), "초대 선물로 1000 달란트를 받았어요")
+        XCTAssertEqual(TalentCopy.inviteGiftLine(3000), "가입 선물로 3000 달란트를 받았어요")
+        XCTAssertNil(TalentCopy.inviteGiftLine(nil))
+        XCTAssertNil(TalentCopy.inviteGiftLine(0))
+        XCTAssertNil(TalentCopy.inviteGiftLine(500))
+        XCTAssertEqual(TalentCopy.withInviteGift("환영", reward: 1000), "환영\n초대 선물로 1000 달란트를 받았어요")
+        XCTAssertEqual(TalentCopy.withInviteGift("환영", reward: nil), "환영")
+        func claim(_ json: String) throws -> InviteClaimReply { try JSONDecoder().decode(InviteClaimReply.self, from: data(json)) }
+        XCTAssertEqual(try claim(#"{"welcomed":true,"reward":1000}"#).reward, 1000)
+        XCTAssertEqual(try claim(#"{"welcomed":true,"reward":{"kind":"invitee-signup","amount":3000}}"#).reward, 3000)
+        XCTAssertNil(try claim(#"{"welcomed":true}"#).reward)
+        XCTAssertNil(try claim(#"{"welcomed":true,"reward":0}"#).reward)
+        XCTAssertEqual(try claim(#"{"welcomed":true,"reward":"x"}"#).welcomed, true)
+        XCTAssertEqual(TalentCopy.moreWaysTitle, "더 받는 법")
+        XCTAssertEqual(TalentCopy.moreWays, "연속 출석 7일 +300 · 30일 +1500 / 암송 완성 +100 / 모임 첫 글 +30 · 릴레이·골든벨 +50 · 우승 +300")
     }
 
     func testAttendanceNeedsAllFields() {
@@ -129,6 +150,36 @@ final class AccountExtrasTests: XCTestCase {
         XCTAssertEqual(AccountLink.error("link_conflict"), "그 계정은 이미 다른 사용자에 연결돼 있어요. 계정 복구가 필요하면 로그인 없이도 되는 고객지원(/support)으로 알려주세요.")
         XCTAssertEqual(AccountLink.error("unknown"), "문제가 생겼어요. 다시 시도해 주세요.")
         XCTAssertEqual(AccountLink.errorMessages.count, 9)
+    }
+
+    /// Apple 로만 가입한 계정은 Apple 로 본인 확인하고 연결한다(2026-12-07, 서버 POST /api/auth/app/apple/link)
+    func testAppleOnlyMemberReauthsWithApple() throws {
+        func me(_ json: String) throws -> MeResponse { try JSONDecoder().decode(MeResponse.self, from: data(json)) }
+        let appleOnly = try me(#"{"user":{"providers":{"kakao":false,"google":false,"apple":true}},"providers":{"kakao":true,"google":true,"apple":true}}"#)
+        let appleKakao = try me(#"{"user":{"providers":{"kakao":true,"google":false,"apple":true}}}"#)
+        let kakaoOnly = try me(#"{"user":{"providers":{"kakao":true,"google":false,"apple":false}}}"#)
+        let old = try me(#"{"user":{"providers":{"kakao":true}}}"#)
+        XCTAssertTrue(AccountLink.reauthByApple(appleOnly.user?.providers))
+        XCTAssertFalse(AccountLink.reauthByApple(appleKakao.user?.providers), "카카오가 있으면 옛 길(카카오로 확인)")
+        XCTAssertFalse(AccountLink.reauthByApple(kakaoOnly.user?.providers))
+        XCTAssertFalse(AccountLink.reauthByApple(old.user?.providers), "apple 칸이 없는 옛 응답")
+        XCTAssertFalse(AccountLink.reauthByApple(nil))
+        XCTAssertEqual(AccountLink.confirmText(for: appleOnly), AccountLink.confirmMessageApple)
+        XCTAssertEqual(AccountLink.confirmText(for: kakaoOnly), AccountLink.confirmMessage)
+        XCTAssertEqual(AccountLink.confirmText(for: nil), AccountLink.confirmMessage)
+        XCTAssertTrue(AccountLink.confirmMessageApple.contains("Apple 계정으로 본인임을 확인"))
+        XCTAssertFalse(AccountLink.appleOnly.contains("지원하지 않아요"), "연결 단추가 보이므로 「아직 지원하지 않아요」를 말하지 않는다")
+    }
+
+    func testAppleNonceAndLinkReplyDecode() {
+        let raw = String(repeating: "a", count: 43)
+        XCTAssertEqual(AccountDecode.appleNonce(data(#"{"nonce":"\#(raw)"}"#)), raw)
+        XCTAssertNil(AccountDecode.appleNonce(data(#"{"nonce":"short"}"#)))
+        XCTAssertNil(AccountDecode.appleNonce(data(#"{"error":"not_configured"}"#)))
+        // /api/auth/app/apple/link 는 /api/auth/link 와 같은 {url} — 같은 해석·같은 link-start 변환을 탄다
+        let url = "https://accounts.google.com/o/oauth2/v2/auth?state=\(state)&prompt=login"
+        XCTAssertEqual(AccountDecode.linkURL(data(#"{"url":"\#(url)"}"#)), url)
+        XCTAssertNil(AccountDecode.linkURL(data(#"{"error":"지금 로그인한 회원의 Apple 계정이 아니에요.","code":"REAUTH_MISMATCH"}"#)))
     }
 
     /// 무료 회원의 해설 칸은 평생 맛보기다 — 「새 해설 0/5」가 보였다(2026-12-06)

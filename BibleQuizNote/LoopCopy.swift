@@ -214,7 +214,8 @@ enum JournalLine {
     }
     private struct Failure: Decodable { var error: String? = nil; var message: String? = nil; var code: String? = nil }
 
-    static let failedText = "남기지 못했어요. 잠시 후 다시 시도해 주세요."
+    /// 안드로이드 Loop.kt JournalLine.FAILED 와 같은 글자
+    static let failedText = "남기지 못했어요. 쓴 글은 그대로 있어요. 잠시 후 다시 시도해 주세요."
 
     static func parse(status: Int, data: Data) -> Outcome {
         if status == 401 { return .guest }
@@ -240,7 +241,8 @@ enum JournalLine {
         case .saved(_, _, let share):
             switch share {
             case nil: return LoopCopy.lineSaved
-            case .shared(_, let hidden)?: return LoopCopy.lineSaved + " " + (hidden ? "나눔은 숨김 처리되어 공개되지 않아요." : LoopCopy.lineShared)
+            // 안드로이드 Loop.kt message — 숨김이면 「올렸어요」 뒤에 「다만 숨김 처리되어 공개되지 않아요.」
+            case .shared(_, let hidden)?: return LoopCopy.lineSaved + " " + LoopCopy.lineShared + (hidden ? " 다만 숨김 처리되어 공개되지 않아요." : "")
             case .failed(_, let error)?: return LoopCopy.lineSaved + " " + error
             }
         }

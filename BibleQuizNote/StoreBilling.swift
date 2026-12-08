@@ -76,6 +76,23 @@ enum StoreCopy {
         return "월 \(money) 꼴 · 월간보다 \(pct)% 저렴"
     }
 
+    /// 받은 기간(선물권·초대권·오픈 이벤트 등)이 남아 구매를 막을 때 카드 자리의 글(2026-12-08) — 서버 PERIOD_REMAINING 과 같은 규칙.
+    /// 다른 결제 수단(웹)은 말하지 않는다(App Store 3.1.1). 「언제부터」만 말한다.
+    static func waitUntil(_ end: String?) -> String {
+        "받은 이용 기간이 \(date(end))까지 남아 있어요. 기간이 겹쳐 사라지지 않도록 앱 구독은 그날이 지난 뒤에 할 수 있어요."
+    }
+
+    /// 결제했지만 아직 시작 전인 기간 한 줄(서버 upcomingPaid)
+    static func upcoming(_ u: StoreSubscriptionStatus.Upcoming) -> String {
+        "\(date(u.startsAt))부터 \(u.label) 기간이 이어져요 (\(date(u.endsAt))까지)"
+    }
+
+    /// 구매 카드 대신 기다림 안내를 그릴 구독인가 — 자동결제·스토어 구독이 아니고 기간이 남았다
+    static func mustWait(_ p: StoreSubscriptionStatus.Plan) -> Bool {
+        p.currentPeriodEnd != nil && p.autoRenew != true && p.hasPaymentMethod != true
+            && p.source != "play" && p.source != "apple" && p.provider != "apple"
+    }
+
     /// ISO 시각 → 「2026년 12월 27일」(한국 시간).
     static func date(_ iso: String?) -> String {
         guard let iso, let d = parseISO(iso) else { return "-" }
@@ -132,6 +149,16 @@ struct StoreSubscriptionStatus: Decodable, Equatable {
         var source: String?
         var plan: String?
         var provider: String?
+        /// 자동결제 수단이 붙어 있는가 — 없고 기간이 남았으면 구매를 막는다(서버 PERIOD_REMAINING)
+        var hasPaymentMethod: Bool?
+        /// 결제했지만 아직 시작 전인 기간(2026-12-08) — 무료·선물 기간 뒤에 이어진 결제 기간. 옛 서버에는 없다
+        var upcomingPaid: Upcoming?
+    }
+
+    struct Upcoming: Decodable, Equatable {
+        var startsAt: String
+        var endsAt: String
+        var label: String
     }
 
     struct Lapsed: Decodable, Equatable {

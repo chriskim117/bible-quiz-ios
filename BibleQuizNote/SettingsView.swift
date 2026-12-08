@@ -2,7 +2,7 @@ import SafariServices
 import SwiftUI
 
 /// 설정 — 안드로이드 SettingsScreen.kt 와 같은 칸: 화면(밝기·글자·앱 사용법 다시 보기)·소리(전부 기본 꺼짐)·문제 제보·안내 문서.
-/// 계정 칸은 iOS 1판처럼 맨 위에 둔다(로그인 단추가 첫 화면에 보이게).
+/// 계정은 「내 계정」 진입 줄 하나(안드로이드 「계정과 약관」의 내 계정 단추) — 회원 정보·로그인은 따로 된 화면(AccountScreens.swift).
 /// 알림 칸은 「알림 · 이용권 › 알림」 화면 하나에 안드로이드 「알림과 오늘의 퀴즈」 카드처럼 모았다 — 기기 알림 켜기·끄기(APNs, PushSettings.swift)와
 /// 오늘의 퀴즈 시각·알림 종류(/api/notify/daily-quiz·/api/notify/kinds, NotifySettings.swift).
 /// 앱 안 구독·결제 칸은 두지 않는다(M7 StoreKit 전까지 판매 화면·웹 결제 링크 없음).
@@ -39,14 +39,29 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                // 안드로이드 SettingsScreen 「계정과 약관」 — 계정 일은 따로 된 「내 계정」 화면에(손님이면 그 자리에 로그인 화면)
                 Section {
-                    Text("이 기기의 화면·소리를 정해요. 제보와 약관도 여기 있어요.")
-                        .font(.body).foregroundStyle(Bq.muted)
-                    OnboardingHint("settings")
+                    Text("출석·달란트, 구독, 결제 내역, 문의 내역, 고객지원은 계정 화면에 있어요.")
+                        .font(.footnote).foregroundStyle(Bq.muted)
+                    NavigationLink(value: CommonRoute.account) {
+                        HStack {
+                            Text("내 계정").font(.body.weight(.semibold)).foregroundStyle(Bq.title)
+                            Spacer()
+                            if let nick = auth.user?.nickname { Text(nick).font(.footnote).foregroundStyle(Bq.muted).lineLimit(1) }
+                        }
+                    }
+                    .accessibilityIdentifier("settings.account")
+                } header: {
+                    // 소개와 첫 진입 안내는 「내 계정」 칸의 머리글로 — 따로 된 칸이면 칸 사이 기본 간격(iOS 16 은
+                    // listSectionSpacing 이 없다)만큼 큰 빈칸이 남았다(12-09 CI 캡처 두 번). 안내가 숨으면 높이 0.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("이 기기의 화면·소리를 정해요. 제보와 약관도 여기 있어요.")
+                            .font(.body).foregroundStyle(Bq.muted)
+                        OnboardingHint("settings")
+                    }
+                    .textCase(nil)
+                    .padding(.bottom, 4)
                 }
-                .listRowBackground(Color.clear)
-
-                AccountSection(auth: auth, go: openPath)
 
                 // 사용자 차단(App Store 1.2) — 로그인했을 때만. 차단은 나눔·모임 글의 「차단」 단추로, 여기서는 보고 푼다
                 if auth.user != nil { BlockedUsersSection() }
@@ -74,13 +89,13 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .accessibilityLabel("밝기 모드")
                     Text("시스템을 고르면 휴대폰의 밝기 설정을 따라가요.").font(.footnote).foregroundStyle(Bq.muted)
-                    Picker("글자 크기", selection: $textScaleRaw) {
-                        ForEach(TextScale.allCases) { Text($0.label).tag($0.rawValue) }
+                    // 안드로이드 SettingsScreen — 「글자 크기」 나란한 세 칸(보통·크게·아주 크게) + 「이 기기에만 저장돼요.」
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("글자 크기").font(.body.weight(.medium)).foregroundStyle(Bq.title)
+                        TextScaleSegments(selection: $textScaleRaw)
+                        Text("이 기기에만 저장돼요.").font(.footnote).foregroundStyle(Bq.muted)
                     }
-                    Text("태초에 하나님이 천지를 창조하시니라")
-                        .font(.system(size: (TextScale(rawValue: textScaleRaw) ?? .normal).bodySize))
-                        .foregroundStyle(Bq.body)
-                        .accessibilityLabel("글자 크기 미리보기")
+                    .padding(.vertical, 4)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("앱 사용법").font(.body.weight(.medium)).foregroundStyle(Bq.title)
                         Text("처음 접속했을 때 보여 드린 사용법을 다시 볼 수 있어요. 누르면 홈에서 환영 안내부터 다시 보여 드리고, 메뉴마다 처음 들어갈 때의 안내 카드도 다시 한 번씩 떠요.")

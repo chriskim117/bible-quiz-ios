@@ -6,6 +6,15 @@ import UIKit
 // 안드로이드는 시험 진행을 계정별 암호화 칸에 적어 두지만, iOS 는 이 화면이 살아 있는 동안만 기억한다(앱을 다시 열면 서버 기록으로 복구).
 
 struct CertUsage: Decodable, Equatable { var premium: Bool? = nil; var period: String? = nil; var used: Int? = nil; var limit: Int? = nil; var remaining: Int? = nil }
+
+extension CertUsage {
+    /// 무료(월 한도) 안내 — 이번 달 횟수를 아직 안 썼으면 「다음 달에」가 틀린 말이다(안드로이드 Cert.kt, 2026-12-06 검수)
+    static func freeNotice(_ u: CertUsage?) -> String {
+        (u?.remaining ?? 0) > 0
+            ? "암송 인증은 무료로 한 달에 1번이에요. 이번 달 도전이 남아 있어요."
+            : "암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요."
+    }
+}
 struct CertItem: Decodable, Equatable, Identifiable {
     let certNo: Int
     let bookId: Int
@@ -558,7 +567,7 @@ struct CertView: View {
                 // 무료 계정(월 한도)이면 — 앱 안 결제가 켜졌을 때만 구독 단추(안드로이드 Cert.kt)
                 if model.list?.usage?.period == "month" { SubscribeCta(from: "cert").frame(maxWidth: .infinity) }
                 if model.list?.usage?.period == "month" {
-                    Text("암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요.").font(.body).foregroundStyle(Bq.title)
+                    Text(CertUsage.freeNotice(model.list?.usage)).font(.body).foregroundStyle(Bq.title)
                         .multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity)
                         .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line, lineWidth: 1))

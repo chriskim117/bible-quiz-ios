@@ -30,6 +30,8 @@ final class Narrator: ObservableObject {
 
     @Published private(set) var current: Int?
     @Published private(set) var playing = false
+    /// 저장본이 없어 음원을 받는 중인가 — 초대 받은 말씀의 「불러오기 취소」(안드로이드 Invites.kt loadingAudio)
+    @Published private(set) var loading = false
     /// 따라 말할 시간(절 사이 쉼) 중인가
     @Published private(set) var inGap = false
     @Published private(set) var round = 0
@@ -150,6 +152,7 @@ final class Narrator: ObservableObject {
         queue = []
         current = nil
         playing = false
+        loading = false
         inGap = false
         round = 0
     }
@@ -194,15 +197,18 @@ final class Narrator: ObservableObject {
         let key = MediaDiskCache.narrationKey(url)
         prefetchNext()
         if let file = MediaDiskCache.narration.lookup(key) {
+            loading = false
             setItem(file, cachedKey: key)
             return
         }
+        loading = true
         // 저장본이 없다 — 앞 항목을 비우고(옛 절이 이어 들리지 않게) 받는다
         itemStatus = nil
         player.replaceCurrentItem(with: nil)
         Task { [weak self] in
             let file = await MediaFetcher.shared.fetch(url, key: key, into: .narration)
             guard let self, token == self.loadToken, self.current == head.id else { return }
+            self.loading = false
             self.setItem(file ?? url, cachedKey: file == nil ? nil : key)
         }
     }

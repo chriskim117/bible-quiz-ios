@@ -153,7 +153,7 @@ struct StatsView: View {
                     Text(d.attendedToday == true ? "오늘 출석 완료" : "오늘 출석 전").font(.callout).foregroundStyle(Bq.muted)
                 }
                 Text("출석 +50 · 퀴즈 1개당 +10").font(.callout).foregroundStyle(Bq.muted)
-                Text("달란트로 초장·다시 세운 돌·절기 정원을 꾸며요 (해설은 구독에 포함이라 달란트가 들지 않아요)").font(.callout).foregroundStyle(Bq.muted)
+                Text(TalentCopy.notice).font(.callout).foregroundStyle(Bq.muted)
             }
             .bqCard()
         }

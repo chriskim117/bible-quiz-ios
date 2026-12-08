@@ -84,9 +84,10 @@ final class MeadowModel: ObservableObject {
         codeBusy = true; codeNotice = nil
         let r = await ApiClient.shared.postJSON("/api/invite/claim", ["code": code])
         var welcomed: Bool?
-        if case .ok(_, let d) = r { welcomed = ApiClient.decode(InviteClaimReply.self, d)?.welcomed }
+        var reward: Int?
+        if case .ok(_, let d) = r, let reply = ApiClient.decode(InviteClaimReply.self, d) { welcomed = reply.welcomed; reward = reply.reward }
         switch welcomed {
-        case .some(true): codeNotice = "초대를 받았어요. 그분의 초장에 양 한 마리가 생겼어요 🌿"
+        case .some(true): codeNotice = TalentCopy.withInviteGift("초대를 받았어요. 그분의 초장에 양 한 마리가 생겼어요 🌿", reward: reward, sep: " ")
         case .some(false): codeNotice = "코드를 찾을 수 없거나, 이미 이 앱을 쓰던 기기예요. (한 기기는 한 번만 양이 돼요)"
         case .none: codeNotice = "초대 결과를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."
         }
@@ -175,9 +176,16 @@ struct GardenMeadowView: View {
             Button("로그인하러 가기") { go("/login") }.buttonStyle(PrimaryButtonStyle())
         }
         Button("🏆 랭킹 보기 — 양·퀴즈·열매 10위까지") { go("/ranking") }.buttonStyle(SecondaryButtonStyle())
-        Text("이미 성경 퀴즈 노트를 쓰고 있는 기기나 내 링크로는 양이 생기지 않아요. 랭킹에 올라가는 건 친구가 로그인까지 마친 '다 자란 양'이에요."
-             + (d.me != nil ? " 맨 앞 '나' 이름표를 단 양은 구독 회원에게 드리는 내 양이라 위 숫자에는 세지 않아요." : ""))
-            .font(.body).foregroundStyle(Bq.body)
+        // 뷰 빌더 칸 수(10)를 넘지 않게 끝의 두 줄을 한 묶음으로
+        Group {
+            Text("이미 성경 퀴즈 노트를 쓰고 있는 기기나 내 링크로는 양이 생기지 않아요. 랭킹에 올라가는 건 친구가 로그인까지 마친 '다 자란 양'이에요."
+                 + (d.me != nil ? " 맨 앞 '나' 이름표를 단 양은 구독 회원에게 드리는 내 양이라 위 숫자에는 세지 않아요." : ""))
+                .font(.body).foregroundStyle(Bq.body)
+            // 안드로이드 Meadow.kt 맨 아래 「모임으로 돌아가기」 — 정원 경로 열기(GardenRouter)는 모임을 열지 않으니 탭 구조의 경로 열기로 보낸다
+            Button("모임으로 돌아가기") { PushRouter.shared.open(url: "/group") }
+                .font(.body).foregroundStyle(Bq.accentStrong)
+                .frame(minHeight: 44)
+        }
     }
 
     private func countTile(_ n: String, _ label: String) -> some View {
@@ -298,6 +306,7 @@ struct MeadowInviteCard: View {
                     .accessibilityLabel("공유하기")
             }
             Text(url).font(.footnote.monospaced()).foregroundStyle(Bq.muted).textSelection(.enabled)
+            Text(TalentCopy.inviteReward).font(.callout).foregroundStyle(Bq.muted)
         }
         .bqCard()
     }
@@ -354,7 +363,9 @@ struct MeadowGuide: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     Text("🌿 달란트로 꾸미기").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-                    Text("출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요. 달란트는 구독 회원부터 모여요.").font(.body).foregroundStyle(Bq.muted)
+                    Text("출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요. \(TalentCopy.noticeFree).").font(.body).foregroundStyle(Bq.muted)
+                    Text(TalentCopy.moreWaysTitle).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                    Text(TalentCopy.moreWays).font(.body).foregroundStyle(Bq.muted)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                         ForEach(items) { it in
                             VStack(spacing: 4) {

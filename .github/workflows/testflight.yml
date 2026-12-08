@@ -2,6 +2,7 @@ name: TestFlight
 
 # 손으로만 돌린다(Actions → TestFlight → Run workflow). 비밀값 넷이 있어야 한다:
 #   ASC_KEY_ID · ASC_ISSUER_ID · ASC_KEY_P8(.p8 내용 전체) · APPLE_TEAM_ID
+# 선택: 저장소 변수 KAKAO_NATIVE_APP_KEY(Settings › Secrets and variables › Actions › Variables) — 있으면 카카오톡 공유·로그인이 켜진 빌드
 # 서명은 Xcode 클라우드 서명(-allowProvisioningUpdates + API 키) — 인증서·프로비저닝 파일을 저장소에 두지 않는다.
 on:
   workflow_dispatch:
@@ -52,15 +53,27 @@ jobs:
       # 자동 서명으로 아카이브하면 개발 프로필이 필요한데 팀에 등록 기기가 없어 멈췄고(1차),
       # 배포 인증서를 명령줄로 강제하면 SPM 패키지(Alamofire·Kakao)까지 충돌했다(2차).
       # 3차: 완전 무서명이면 권한(푸시·Apple 로그인·연결 도메인)이 아카이브에 안 남아 내보낸 IPA 에서 빠졌다 → 임시(ad-hoc) 서명으로 권한을 싣는다
+      # 카카오 네이티브 앱 키(카카오톡 공유·카카오톡 로그인) — 저장소 변수(또는 시크릿) KAKAO_NATIVE_APP_KEY 가 있으면 싣고,
+      # 없으면 지금처럼 빈 값(카카오 SDK 를 깨우지 않는다·카카오 로그인은 브라우저). 앱에 실리는 공개 값이라 변수(vars)를 먼저 본다.
+      # 스킴은 반드시 kakao<키> 로 함께 준다(카카오톡 「앱에서 열기」·로그인에서 돌아오는 주소). 32자 16진이 아니면 멈춘다.
       - name: 아카이브(임시 서명, 빌드 번호 = 실행 번호)
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KAKAO_KEY: ${{ vars.KAKAO_NATIVE_APP_KEY || secrets.KAKAO_NATIVE_APP_KEY }}
         run: |
           set -o pipefail
+          KAKAO_ARGS=()
+          if [ -n "$KAKAO_KEY" ]; then
+            [[ "$KAKAO_KEY" =~ ^[0-9a-f]{32}$ ]] || { echo "KAKAO_NATIVE_APP_KEY 모양이 틀렸다(32자 16진이어야 한다)"; exit 1; }
+            KAKAO_ARGS=(KAKAO_NATIVE_APP_KEY="$KAKAO_KEY" KAKAO_URL_SCHEME="kakao$KAKAO_KEY")
+            echo "카카오 키: 있음(공유·카카오톡 로그인 켜짐)"
+          else
+            echo "카카오 키: 없음(기기 공유 시트·브라우저 로그인)"
+          fi
           xcodebuild archive -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
             -destination 'generic/platform=iOS' -archivePath build/BibleQuizNote.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" | tail -20
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" "${KAKAO_ARGS[@]}" | tail -20
 
       - name: 배포 서명으로 내보내기(IPA)
         env:
@@ -92,6 +105,8 @@ jobs:
 
       # 올리기 전에 IPA 의 권한을 확인한다 — 서명 없이 아카이브한 탓에 푸시·Apple 로그인·연결 도메인이 빠지면 여기서 멈춘다
       - name: IPA 권한 확인
+        env:
+          KAKAO_KEY: ${{ vars.KAKAO_NATIVE_APP_KEY || secrets.KAKAO_NATIVE_APP_KEY }}
         run: |
           set -e
           rm -rf build/ipa && mkdir -p build/ipa && cd build/ipa
@@ -101,6 +116,13 @@ jobs:
             grep -q "<key>$k</key>" ent.plist || { echo "권한 빠짐: $k"; cat ent.plist; exit 1; }
           done
           grep -A1 "aps-environment" ent.plist
+          # 카카오 키를 넣었으면 IPA 의 Info.plist 에 키와 kakao<키> 스킴이 같이 실렸는지 본다(값은 출력하지 않는다)
+          if [ -n "$KAKAO_KEY" ]; then
+            K=$(/usr/libexec/PlistBuddy -c "Print :KAKAO_NATIVE_APP_KEY" Payload/*.app/Info.plist)
+            [ "$K" = "$KAKAO_KEY" ] || { echo "Info.plist 에 카카오 키가 안 실렸다"; exit 1; }
+            /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" Payload/*.app/Info.plist | grep -q "kakao$KAKAO_KEY" || { echo "kakao<키> 스킴이 안 실렸다"; exit 1; }
+            echo "카카오 키·스킴 실림"
+          fi
           codesign -dvv Payload/*.app 2>&1 | grep -E "Authority=|TeamIdentifier" | head -3
 
       - name: App Store Connect 로 올리기

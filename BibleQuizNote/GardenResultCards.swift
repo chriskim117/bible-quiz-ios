@@ -1,7 +1,7 @@
 import SwiftUI
 
 // 퀴즈 결과 카드 셋(선물 → 해설 → 나눔) — 안드로이드 ResultCards.kt·ResultCardModels.kt(웹 ResultView 와 같은 순서).
-// 판매하지 않는 앱이라 구독 권유 단추는 두지 않는다(사실 문장만). 해설 열기는 서버가 한도·달란트를 따진다.
+// 판매하지 않는 앱이라 구독 권유 단추는 두지 않는다(사실 문장만). 해설 열기는 서버가 한도를 따진다(달란트로는 열지 않는다, 2026-12-09).
 
 // MARK: - 해설(말씀 더 깊이)
 
@@ -44,7 +44,8 @@ enum DeeperText {
         if !premium && c.cached != true {
             return "이 구절은 아직 해설이 준비되지 않았어요. 해설이 있는 구절에서 무료로 맛볼 수 있어요(맛보기 횟수는 쓰지 않았어요)."
         }
-        if !premium && c.unlocked != true && c.trial?.available != true && (st.balance ?? 0) < (c.cost ?? 30) {
+        // 달란트로 여는 길은 없다(2026-12-09 꾸미기 전용) — 보유 달란트와 무관하게 막는다
+        if !premium && c.unlocked != true && c.trial?.available != true {
             return "해설 카드는 구독 회원부터 열려요."
         }
         return nil
@@ -58,7 +59,7 @@ enum DeeperText {
         if c.unlocked == true { return "해설 카드 다시 열기" }
         if c.trial?.available == true { return "해설 카드 무료 맛보기" }
         if st.premium == true { return "해설 카드 열기 · 구독 무료" }
-        return "해설 카드 열기 · \(c.cost ?? 30) 달란트"
+        return "해설 카드 열기" // 해설을 달란트로 열지 않는다(2026-12-09)
     }
 }
 
@@ -181,7 +182,8 @@ struct DeeperCardView: View {
             HStack {
                 Text("🌱 말씀 더 깊이").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(model.status == nil ? (model.statusFailed ? "" : "보유 달란트 확인 중") : model.status?.premium == true ? "구독 이용 중 🌿" : "보유 \(model.status?.balance ?? 0) 달란트")
+                // 해설은 달란트로 열지 않는다(2026-12-09 꾸미기 전용) — 보유 달란트를 여기서 보이지 않는다(안드로이드 ResultCards 와 같다)
+                Text(model.status?.premium == true ? "구독 이용 중 🌿" : "")
                     .font(.footnote).foregroundStyle(Bq.muted)
             }
             main
@@ -293,7 +295,7 @@ final class VerseGiftModel: ObservableObject {
         if let r, r.ok, let g = r.decode(VerseGiftReply.self) {
             gift = g
         } else if r?.error?.code == "INSUFFICIENT" {
-            error = "이번 주 무료 선물 1번을 보냈어요. 이후에는 달란트 100이 필요해요. 구독 회원은 말씀 선물이 무제한이에요."
+            error = "이번 주 무료 선물을 다 보냈어요. 구독 회원은 말씀 선물이 무제한이에요."
         } else if r == nil {
             error = "연결에 실패했어요"
         } else {
@@ -326,7 +328,6 @@ struct VerseGiftCardView: View {
                         .buttonStyle(PrimaryButtonStyle())
                         BqShareButton(request: .verseGift(url: url, origin: ApiClient.shared.origin.absoluteString)) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
                     }
-                    if g.paidWith == "talent" { Text("달란트로 보냈어요 (잔액 \(g.balance ?? 0))").font(.footnote).foregroundStyle(Bq.muted) }
                 } else {
                     TextField("한 줄 마음 얹기 (선택) — 예: 오늘 이 말씀이 너를 지키길", text: $model.message)
                         .padding(.horizontal, 12).frame(minHeight: 48)
@@ -334,7 +335,7 @@ struct VerseGiftCardView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
                     Button(model.busy ? "만드는 중…" : "선물 만들기") { Task { await model.create() } }
                         .buttonStyle(PrimaryButtonStyle()).disabled(model.busy)
-                    Text("매주 1개 무료 · 이후 달란트 100 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
+                    Text("매주 1개 무료 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
                 }
                 if let e = model.error { Text(e).font(.body).foregroundColor(GardenStyle.warn) }
                 // 무료 선물 한도에 닿았을 때 — 구독이면 무제한이라는 말 바로 아래(안드로이드 ResultCards gift)

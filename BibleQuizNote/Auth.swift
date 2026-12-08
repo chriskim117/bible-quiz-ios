@@ -40,15 +40,12 @@ enum LoginOutcome {
         return (true, "로그인했어요.")
     }
 
+    /// 서버 오류 코드 → 문장. 안드로이드 LoginText.ERROR_MESSAGES(웹 account-shared.tsx)와 같은 표 하나 — AccountLink.errorMessages 를 같이 쓴다.
+    /// 「cancelled」는 서버 코드가 아니라 이 기기에서 창을 닫은 경우(ASWebAuthenticationSession·카카오톡·Apple)라 여기서만 둔다
+    static let cancelledText = "로그인을 취소했어요."
     static func errorText(_ code: String) -> String {
-        switch code {
-        case "blocked": return "이용이 제한된 계정이에요. 자세한 내용은 고객지원으로 문의해 주세요."
-        case "login_switch_limit": return "짧은 시간에 로그인을 너무 자주 바꿨어요. 잠시 뒤에 다시 시도해 주세요."
-        case "not_configured": return "이 로그인 수단은 아직 준비 중이에요."
-        case "link_required": return "이미 다른 계정으로 로그인되어 있어요. 로그아웃한 뒤 다시 시도해 주세요."
-        case "cancelled": return "로그인을 취소했어요."
-        default: return "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
-        }
+        if code == "cancelled" { return cancelledText }
+        return AccountLink.error(code)
     }
 }
 
@@ -135,6 +132,14 @@ final class AuthModel: ObservableObject {
     }
     var user: MeResponse.User? { me?.user }
 
+    /// 로그인 화면의 카카오·구글 단추가 열렸는가 — Apple 로그인이 켜졌고(심사 지침 4.8) 서버가 그 수단을 켰을 때(안드로이드 me.providers)
+    func providerReady(_ provider: String) -> Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "previewLoginButtons") { return true }
+        #endif
+        return LoginCopy.ready(loginAvailable: loginAvailable, server: provider == "kakao" ? me?.providers?.kakao : me?.providers?.google)
+    }
+
     private let api: ApiClient
     private var webSession: ASWebAuthenticationSession?
     private var anchorProvider: AnchorProvider?
@@ -158,6 +163,42 @@ final class AuthModel: ObservableObject {
 
     func start(provider: String) {
         guard busy == nil, ["kakao", "google"].contains(provider) else { return }
+        if provider == "kakao" {
+            busy = "kakao"
+            message = nil
+            Task { @MainActor in await startKakao() }
+            return
+        }
+        startWeb(provider: provider)
+    }
+
+    // MARK: 카카오톡 앱 로그인(2026-12-07, KakaoTalkLogin.swift) — 키·서버 스위치·카카오톡이 다 있을 때만, 아니면 위 브라우저 길
+
+    private func startKakao() async {
+        let key = BqShareConfig.kakaoKey
+        var serverOn = false
+        if !key.isEmpty {
+            await FeatureFlags.shared.refresh()
+            serverOn = KakaoTalkLogin.serverOn(FeatureFlags.shared.flags)
+        }
+        guard KakaoTalkLogin.shouldUse(keyPresent: !key.isEmpty, serverOn: serverOn,
+                                       talkInstalled: KakaoTalkLoginBridge.talkInstalled(key: key)) else {
+            return startWeb(provider: "kakao")
+        }
+        switch await KakaoTalkLoginBridge.login(key: key) {
+        case .cancelled:
+            busy = nil; message = LoginOutcome.errorText("cancelled")
+        case .failed:
+            startWeb(provider: "kakao")
+        case .token(let token):
+            let r = await api.postJSON(KakaoTalkLogin.path, KakaoTalkLogin.body(token, next: nil))
+            if KakaoTalkLogin.afterServer(r) == .browser { return startWeb(provider: "kakao") }
+            await finishExchange(r)
+        }
+    }
+
+    /// 브라우저 로그인 시작 — busy 는 부른 쪽이 이미 잡았거나 여기서 잡는다
+    private func startWeb(provider: String) {
         let verifier = PKCE.verifier()
         pendingVerifier = verifier
         let challenge = PKCE.challenge(verifier)
@@ -253,7 +294,11 @@ final class AuthModel: ObservableObject {
 
     private func exchange(_ path: String, _ body: [String: Any]) async {
         busy = busy ?? "login"
-        let r = await api.postJSON(path, body)
+        await finishExchange(await api.postJSON(path, body))
+    }
+
+    /// 로그인 교환의 답({path})을 문장으로 바꾸고 계정 상태를 다시 읽는다 — redeem·apple·kakao 가 같이 쓴다
+    private func finishExchange(_ r: ApiResult) async {
         switch r {
         case .ok(_, let data):
             let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"

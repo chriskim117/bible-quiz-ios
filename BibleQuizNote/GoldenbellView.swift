@@ -409,10 +409,13 @@ struct GoldenbellLobby: View {
             TextField("내 이름 (별명도 좋아요)", text: $name).textFieldStyle(.roundedBorder).groupLimit($name, 10).accessibilityLabel("내 이름")
             Button("입장하기") { Task { await model.join(code: joinCode, name: name) } }
                 .buttonStyle(PrimaryButtonStyle()).disabled(model.busy)
+            // 안드로이드 Goldenbell.kt 참여하기 카드 — 알림 안내 한 줄 + 기기 알림 켜기(PushToggleStandalone)
+            Text("알림을 켜면 진행자가 골든벨을 열 때 바로 알려드려요.").font(.subheadline).foregroundStyle(Bq.body)
+            PushToggleStandalone()
         }
         GroupCard {
             Text("진행자로 방 만들기").bold().frame(maxWidth: .infinity)
-            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : model.subscribed == false ? "방 만들기는 베이직 구독부터예요" : "방을 만들면 참여 코드가 생겨요")
+            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : "방 만들기는 베이직 구독부터예요")
                 .font(.subheadline).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
             // 앱은 판매하지 않는다 — 한도 문장만(SubscriptionLimitNotice goldenbell 본문)
             if model.limitHit { GroupNote(text: "골든벨 방 열기는 베이직 구독부터예요. 참여는 코드만 있으면 돼요.") }

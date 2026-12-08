@@ -207,7 +207,17 @@ struct VerseCardBody<Extra: View>: View {
         case .commentary: DeeperCardView(verseId: target.verseId, showLine: false)
         case .line: LineComposerView(verseId: target.verseId)
         case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true)
-        case .give: VerseGiftCardView(verseId: target.verseId, open: true)
+        case .give:
+            // 안드로이드 LoopUi.kt GiveSection — 구절 카드 공유(/v/ 짧은 주소 + 내 초대 코드) 다음에 말씀 선물
+            VStack(alignment: .leading, spacing: 8) {
+                BqShareButton(request: .verseCard(verseId: target.verseId, reference: target.reference,
+                                                  origin: ApiClient.shared.origin.absoluteString, userCode: AuthModel.shared.user?.userCode)) {
+                    Text("↗ 카드로 건네기").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("versecard.give.card")
+                VerseGiftCardView(verseId: target.verseId, open: true)
+            }
         case .memorize: EmptyView()
         }
     }
