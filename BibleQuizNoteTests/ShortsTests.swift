@@ -468,7 +468,10 @@ final class ShortsTests: XCTestCase {
     }
 
     func testHomeOrderMatchesAndroid() {
-        XCTAssertEqual(HomeSection.order, [.account, .shorts, .quiz, .due, .course, .journey, .seasons, .deeper, .banner, .today])
+        // 안드로이드 HomeScreen — 머리줄 → 계정 줄 → 쇼츠 → 퀴즈 → 진입 줄…배너. iOS 에만 있던 오늘의 말씀 칸은 뺐다(2026-12-09)
+        XCTAssertEqual(HomeSection.order, [.account, .shorts, .quiz, .due, .course, .journey, .seasons, .deeper, .banner])
+        XCTAssertEqual(HomeSection.top, [.account, .shorts], "퀴즈 위")
+        XCTAssertEqual(HomeSection.bottom, [.due, .course, .journey, .seasons, .deeper, .banner], "퀴즈 아래")
     }
 }
 

@@ -204,10 +204,13 @@ final class GroupWeeklyModel: ObservableObject {
             return
         }
         let v = GroupApi.decode(GroupMeetingState.self, r)
+        meetingFailed = v == nil
+        meetingLoaded = true
+        // 연결 끊김·5xx 는 일시 실패 — 지난 상태를 지우지 않는다. 지우면 따라가기 폴링 조건(session·member)이 거짓이 되어
+        // 폴링이 멈추고 다시 붙지 않았다(R2 P1-1). 간격 늘리기(GroupPollBackoff)는 meetingFailed 로 돈다
+        if v == nil, GroupMeetingSteps.keepOnFailure(r), meeting != nil { return }
         meetingEtag = v == nil ? nil : etag
         meeting = v
-        meetingLoaded = true
-        meetingFailed = v == nil
     }
 
     func loadComments() async {
@@ -680,6 +683,11 @@ struct GroupQtSection: View {
 
 private let groupQuestionChips = ["이 절에서 하나님은 어떤 분으로 보이나요", "이 말씀이 이번 주 내 삶의 어디를 건드리나요", "이 절에서 이해되지 않는 것은 무엇인가요"]
 
+/// 구절 토론 열기의 절 목록 — 어느 장 것인지
+enum GroupDiscussionRules {
+    static func chapterKey(bookId: Int, chapter: Int) -> String { "\(bookId):\(chapter)" }
+}
+
 struct GroupDiscussionSection: View {
     @ObservedObject var model: GroupWeeklyModel
     let role: String
@@ -687,6 +695,8 @@ struct GroupDiscussionSection: View {
     @State private var opening = false
     @State private var verses: [Verse]?
     @State private var verseId: Int?
+    /// verses 를 받은 장(「책:장」) — 목표 장이 바뀌었는지 가른다
+    @State private var versesKey: String?
     @State private var question = ""
     @State private var busy = false
     @State private var note: String?
@@ -726,9 +736,15 @@ struct GroupDiscussionSection: View {
     private func prepareOpener() async {
         guard opening else { return }
         if let goal = model.meeting?.goal {
-            if verses == nil {
+            // 목표 장이 바뀌면 예전 장의 절·고른 절을 버리고 다시 받는다(R2 P2-4)
+            let key = GroupDiscussionRules.chapterKey(bookId: goal.bookId, chapter: goal.chapter)
+            if verses == nil || versesKey != key {
+                verses = nil
+                verseId = nil
                 let list = await model.chapter(bookId: goal.bookId, chapter: goal.chapter) ?? []
+                guard model.meeting?.goal.map({ GroupDiscussionRules.chapterKey(bookId: $0.bookId, chapter: $0.chapter) }) == key else { return }
                 verses = list
+                versesKey = key
                 verseId = list.first?.id
             }
         } else if books.isEmpty {

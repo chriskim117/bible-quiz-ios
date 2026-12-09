@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import UIKit
 
 /// 로그인·손님 세션 쿠키(bq_auth·bq_session 등)를 쿠키 파일(Library/Cookies — 기기 백업에 실린다)이 아니라
 /// Keychain(kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly — 이 기기에서만, 백업·이전으로 옮겨지지 않는다)에 둔다(SEC-20261128 ④).
@@ -72,6 +73,16 @@ enum CookieVaultRules {
         stored.filter { $0.expires > now }
     }
 
+    /// Keychain 을 늦게 읽었을 때(첫 잠금 해제 전에 앱이 떴다, R3 P2-1) 저장소에 덮어쓸 기록 — 같은 이름의 쿠키가 그 사이 새로 생겼어도
+    /// 기록이 이긴다(로그인·쌓인 손님 기록은 기록 쪽에 있다). 그 사이 생긴 다른 이름의 쿠키는 건드리지 않는다(돌려주는 목록에 없다).
+    /// 돌려주는 것 중 지금 값과 다른 것이 있으면 세션이 바뀐 것이다 — 부르는 쪽이 화면 상태를 다시 읽게 알린다.
+    static func lateRestore(stored: [VaultCookie], current: [SeenCookie], now: Double) -> (restore: [VaultCookie], replaced: Bool) {
+        let live = restorable(stored, now: now)
+        let byKey = Dictionary(current.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
+        let replaced = live.contains { r in byKey[r.key].map { $0 != r.value } ?? false }
+        return (live, replaced)
+    }
+
     /// 저장소에 넣을 세션 쿠키 속성(만료 없음 → 디스크에 쓰이지 않는다)
     static func sessionProperties(_ r: VaultCookie) -> [HTTPCookiePropertyKey: Any] {
         var p: [HTTPCookiePropertyKey: Any] = [.name: r.name, .value: r.value, .domain: r.domain, .path: r.path, .discard: "TRUE"]
@@ -94,6 +105,7 @@ final class SessionCookieVault {
     private var loaded = false
     private var stored: [VaultCookie] = []
     private var observer: NSObjectProtocol?
+    private var unlockObserver: NSObjectProtocol?
 
     /// 첫 요청 전에 부른다(BibleQuizNoteApp.init·ApiClient.shared). 여러 번 불러도 한 번만 돈다.
     func start(origin: URL) {
@@ -110,17 +122,31 @@ final class SessionCookieVault {
         observer = NotificationCenter.default.addObserver(forName: .NSHTTPCookieManagerCookiesChanged, object: storage, queue: nil) { [weak self] _ in
             self?.queue.async { self?.reconcile() }
         }
+        // 첫 잠금 해제 전에 떴으면 Keychain 을 못 읽었다 — 풀리는 순간 바로 되살린다(쿠키가 바뀔 때까지 기다리지 않는다, R3 P2-1)
+        unlockObserver = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { self?.reconcile() }
+        }
     }
+
+    /// 늦게 되살린 기록이 그 사이 생긴 세션을 바꿨다 — 계정 상태를 다시 읽는다(AuthModel 이 구독한다)
+    static let sessionReplaced = Notification.Name("bq.sessionCookieReplaced")
 
     // MARK: 저장소 ↔ Keychain (queue 안에서만)
 
     private func loadAndRestore() {
         guard let records = readKeychain() else { return }
+        let late = started && !loaded && !(storage.cookies ?? []).filter { CookieVaultRules.belongs(domain: $0.domain, host: host) }.isEmpty
         loaded = true
         stored = records
         let now = Date().timeIntervalSince1970
-        for r in CookieVaultRules.restorable(records, now: now) {
+        let current = (storage.cookies ?? []).filter { CookieVaultRules.belongs(domain: $0.domain, host: host) }
+            .map { SeenCookie(name: $0.name, value: $0.value, domain: $0.domain, path: $0.path, expires: nil, secure: $0.isSecure, httpOnly: $0.isHTTPOnly, sameSite: nil) }
+        let plan = CookieVaultRules.lateRestore(stored: records, current: current, now: now)
+        for r in plan.restore {
             if let c = HTTPCookie(properties: CookieVaultRules.sessionProperties(r)) { storage.setCookie(c) }
+        }
+        if late && plan.replaced {
+            DispatchQueue.main.async { NotificationCenter.default.post(name: SessionCookieVault.sessionReplaced, object: nil) }
         }
     }
 

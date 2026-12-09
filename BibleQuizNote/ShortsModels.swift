@@ -197,6 +197,11 @@ enum ShortsBackgrounds {
 }
 
 enum ShortsCopy {
+    /// 듣기 단추의 읽기 이름 — 받는 중·읽는 중·멈춤(안드로이드 Shorts SideButtons)
+    static func audioDescription(loading: Bool, playing: Bool) -> String {
+        if loading { return "듣기 정지, 불러오는 중" }
+        return playing ? "듣기 정지" : "듣기"
+    }
     static let offTitle = "잠시 쉬어 가요"
     static let offBody = "말씀 쇼츠를 잠시 정리하고 있어요. 조금 뒤에 다시 와 주세요."
     static let end = "오늘 말씀을 다 봤어요"

@@ -15,7 +15,8 @@ final class SupportReportModel: ObservableObject {
     static let unknown = "접수 여부를 확인하지 못했어요. 중복으로 보내기 전에 내 문의 내역을 확인해 주세요."
 
     @Published var kind = "bug"
-    @Published var message = ""
+    /// 고치기 시작하면 앞선 오류 문장을 걷는다(안드로이드 ReportController.message — error = null)
+    @Published var message = "" { didSet { if message != oldValue, editable { error = nil } } }
     @Published private(set) var sending = false
     @Published private(set) var done: UserReportReply?
     @Published private(set) var error: String?
