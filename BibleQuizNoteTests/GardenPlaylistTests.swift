@@ -102,7 +102,7 @@ final class GardenPlaylistTests: XCTestCase {
         XCTAssertEqual(m.idx, 1)
         XCTAssertEqual(m.resumedIdx, 1, "자리에서 이어 틀었다고 알린다")
         XCTAssertEqual(fake.plays.first?.ids, [12, 13], "그 자리부터 끝까지 한 차례로 낭독기에 넘긴다")
-        XCTAssertEqual(fake.plays.first?.gap, 3, "따라 읽기 기본 켜짐 — 절 사이 3초")
+        XCTAssertEqual(fake.plays.first?.gap, 10, "따라 읽기 기본 켜짐 — 절 사이 10초")
         XCTAssertTrue(m.limited)
 
         m.audioCurrent(13)

@@ -55,12 +55,16 @@ struct HomeEntryPlan: Equatable {
     }
 }
 
-/// 홈 칸의 순서 — 안드로이드 1.1.25 HomeTopSection(계정 줄·쇼츠 카드) → 퀴즈 → HomeEntrySection
-/// (이어서 하기: 물 줄 말씀 → 마지막 코스 · 여정 · 절기 · 말씀 더 깊이 · 배너 카드).
-/// 오늘의 말씀(위젯과 같은 구절)은 안드로이드 홈에 없는 iOS 칸이라 그 뒤에 둔다.
+/// 홈 칸의 순서 — 안드로이드 HomeScreen: 머리줄 → HomeTopSection(계정 줄·쇼츠 카드) → **퀴즈(첫 문제가 열린 상태)** → HomeEntrySection
+/// (이어서 하기: 물 줄 말씀 → 마지막 코스 · 여정 · 절기 · 말씀 더 깊이 · 배너 카드) → 사업자 정보.
+/// 예전 iOS 에만 있던 칸(오늘의 말씀·성경 읽기 카드·「❓ 앱 사용 정보」 줄)은 2026-12-09 에 뺐다 — 앱 사용 정보는 머리줄의 「?」.
 enum HomeSection: CaseIterable, Hashable {
-    case account, shorts, quiz, due, course, journey, seasons, deeper, banner, today
-    static let order: [HomeSection] = [.account, .shorts, .quiz, .due, .course, .journey, .seasons, .deeper, .banner, .today]
+    case account, shorts, quiz, due, course, journey, seasons, deeper, banner
+    /// 퀴즈 위(모드 단추 위)
+    static let top: [HomeSection] = [.account, .shorts]
+    /// 퀴즈 아래(문제 카드·「다음 문제」 아래)
+    static let bottom: [HomeSection] = [.due, .course, .journey, .seasons, .deeper, .banner]
+    static let order: [HomeSection] = top + [.quiz] + bottom
 }
 
 /// 홈 「이어서 하기 · 코스」 — 안드로이드 HomeEntrySection 의 lastCourse 줄. 저장은 서재 코스 화면이 한다(LibraryLastCourse, 30일)
@@ -77,7 +81,6 @@ enum HomeContinue {
 final class HomeModel: ObservableObject {
     @Published var seasons: [SeasonSlot] = []
     @Published var due = 0
-    @Published var today: TodayVerse.Shown? = TodayVerse.cached()
     private let api: ApiClient
 
     init(api: ApiClient = .shared) { self.api = api }
@@ -86,36 +89,30 @@ final class HomeModel: ObservableObject {
         let api = self.api
         async let s = api.get("/api/seasons")
         async let d = api.get("/api/garden/due")
-        async let t = TodayVerse.load(api: api)
         await FeatureFlags.shared.refresh()
-        // 절기·물 줄 말씀·오늘의 말씀 칸은 덤이다 — 못 불러오면 칸을 숨길 뿐 홈은 그대로 쓴다.
+        // 절기·물 줄 말씀 칸은 덤이다 — 못 불러오면 칸을 숨길 뿐 홈은 그대로 쓴다.
         if case .ok(_, let data) = await s, let slots = ApiClient.decode(SeasonSlots.self, data) {
             seasons = Array(slots.slots.prefix(2))
         }
         if case .ok(_, let data) = await d { due = ApiClient.decode(GardenDue.self, data)?.due ?? 0 }
-        if let shown = await t { today = shown }
     }
 }
 
-/// 첫 화면 — 안드로이드 1.1.23 HomeScreen 의 배열(HomeTopSection → 퀴즈 → HomeEntrySection):
-/// 머리줄 → 계정 줄 → 말씀 쇼츠 카드 → 퀴즈 → 이어서 하기(물 줄 말씀) → 오늘의 말씀 여정 → 절기 → 말씀 더 깊이
-/// → (iOS 덧붙임) 오늘의 말씀 · 성경 읽기 · 앱 사용 정보 → 사업자 정보. 순서는 HomeSection.order 가 정하고 ShortsTests 가 잠근다.
+/// 첫 화면 — 안드로이드 HomeScreen(quiz 를 넘긴 배열): 머리줄(로고·제목·부제·「?」) → 계정 줄 → 말씀 쇼츠 카드
+/// → **퀴즈(첫 문제가 열린 상태, QuizView 의 홈 모드)** → 이어서 하기(물 줄 말씀·코스) → 오늘의 말씀 여정 → 절기 → 말씀 더 깊이 → 배너 → 사업자 정보.
+/// 순서는 HomeSection 이 정하고 ShortsTests 가 잠근다. 퀴즈 진입 링크(/quiz·/recite·구절 집은 진입)는 RootView 가 [launch] 를 바꿔 같은 자리에 연다.
 /// 다른 작업자 화면으로 가는 단추는 클로저로만 받는다 — 넘기지 않으면(nil) 그 줄을 그리지 않는다.
 struct HomeView: View {
-    var openQuiz: () -> Void
-    var openBible: () -> Void
+    /// 홈 퀴즈 한 판 — 바뀌면(id) 새 진입으로 다시 연다(안드로이드 HomeEntryRouting.quizEntry)
+    var launch = QuizLaunch()
     /// 물 줄 말씀 목록(안드로이드 /list?kind=due)
     var openDue: (() -> Void)? = nil
     /// 오늘의 말씀 여정(/journey) — 서버 스위치 journey 가 켜졌을 때만 보인다
     var openJourney: (() -> Void)? = nil
-    /// 계정 줄(로그인·내 계정) — 설정 탭의 계정 칸
+    /// 계정 줄 — 로그인했으면 /account, 아니면 /login(안드로이드 HomeTopSection)
     var openAccount: (() -> Void)? = nil
-    /// 오늘의 말씀을 누르면 그 장 — (권 번호, 장)
-    var openChapter: ((Int, Int) -> Void)? = nil
     /// 「연 해설 다시 보기」(/list?kind=solved)
     var openSolved: (() -> Void)? = nil
-    /// 「오류 제보」(설정의 문제 제보하기)
-    var openReport: (() -> Void)? = nil
     /// 말씀 쇼츠(전체 화면)
     var openShorts: (() -> Void)? = nil
     /// 앱 안 경로 열기(배너 단추·「이어서 하기」 코스) — 넘기지 않으면 탭 구조의 경로 열기(RootView.open)로 보낸다(PushRouter 를 거친다)
@@ -130,6 +127,10 @@ struct HomeView: View {
     /// 닉네임 확정 창(NicknamePrompt.swift) — 환영 안내 뒤, 홈 팝업 앞
     @ObservedObject private var nicknamePrompt = NicknamePromptModel.shared
     @State private var path = NavigationPath()
+    /// 다시 보일 때 새로 읽기(안드로이드 OnReturn) — 첫 등장은 .task 가 읽는다
+    @State private var appeared = false
+    @State private var bannersAt: Date?
+    @Environment(\.scenePhase) private var scenePhase
 
     private var plan: HomeEntryPlan {
         .make(due: model.due, journeyFlag: flags.isOn("journey"), hasDue: openDue != nil, hasJourney: openJourney != nil, hasAccount: openAccount != nil)
@@ -143,54 +144,27 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("성경 퀴즈 노트")
-                            .font(Bq.display(32, relativeTo: .largeTitle))
-                            .foregroundStyle(Bq.title)
-                        Text("오늘도 한 구절, 마음에 심어요")
-                            .font(.body)
-                            .foregroundStyle(Bq.muted)
-                    }
-                    .padding(.top, 12)
-
-                    ForEach(HomeSection.order, id: \.self) { section($0) }
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("성경 읽기").font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-                        Text("개역개정 66권을 장별로 읽어요.").font(.callout).foregroundStyle(Bq.body)
-                        Button("성경 펼치기", action: openBible)
-                            .buttonStyle(SecondaryButtonStyle())
-                    }
-                    .bqCard()
-
-                    NavigationLink(value: CommonRoute.help) {
-                        HStack {
-                            Text("❓ 앱 사용 정보").font(.body.weight(.semibold)).foregroundStyle(Bq.title)
-                            Spacer()
-                            Text("›").foregroundStyle(Bq.muted)
-                        }
-                        .padding(.horizontal, 16).frame(minHeight: 48)
-                        .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .accessibilityIdentifier("home.help")
-
-                    // 사업자 정보 — 첫 화면 최하단, 접지 않는다(저작권 고지 포함)
-                    HelpBusinessFooter()
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-            }
-            .background(Bq.page.ignoresSafeArea())
+            QuizView(entry: launch.entry, focusFirstCard: launch.focus,
+                     home: QuizHomeSlots(top: AnyView(topSection), bottom: AnyView(bottomSection),
+                                         footer: AnyView(HelpBusinessFooter()), help: { path.append(CommonRoute.help) }))
+            .id(launch.id)
             .commonDestinations()
             .task {
+                bannersAt = Date()
                 async let b: Void = banners.load()
                 await model.load()
                 if !auth.loaded { await auth.refresh() }
                 await b
             }
-            .onAppear { lastCourse = LibraryLastCourse.read() }
+            .onAppear {
+                lastCourse = LibraryLastCourse.read()
+                // 다른 화면·탭에서 돌아오면 로그인·물 줄 말씀·스위치를 다시 읽는다 — 퀴즈에서 물을 주고 오면 줄이 바로 바뀌어야 한다(안드로이드 HomeScreen OnReturn(vm::refresh))
+                if appeared { Task { await refreshOnReturn() } }
+                appeared = true
+            }
+            .onChange(of: scenePhase) { p in
+                if p == .active, appeared { Task { await refreshOnReturn() } }
+            }
             .refreshable { await model.load(); await auth.refresh(); await banners.load() }
         }
         .environment(\.bqGo, BqGoAction { p in
@@ -224,6 +198,17 @@ struct HomeView: View {
         .bqAppearance()
     }
 
+    /// 돌아왔을 때 — 홈 값은 늘, 배너는 30초 안에 돌아오면 건너뛴다(안드로이드 OnReturn(ReturnGap.BROWSE_MS) { banners.load() })
+    private func refreshOnReturn() async {
+        await model.load()
+        await auth.refresh()
+        let now = Date()
+        if HomeReturn.due(last: bannersAt, now: now, minGap: HomeReturn.browseGap) {
+            bannersAt = now
+            await banners.load()
+        }
+    }
+
     private var popupTrigger: String {
         "\(onboarding.introSeen)|\(auth.loaded)|\(banners.popup.map(BannerRules.key) ?? "-")|\(nicknamePrompt.isPresented)"
     }
@@ -243,27 +228,28 @@ struct HomeView: View {
         switch s {
         case .account: accountRow
         case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open) }
-        case .quiz: quizCard
+        case .quiz: EmptyView() // 퀴즈는 QuizView 자체다(홈 모드)
         case .due: dueRow
         case .course: courseRow
         case .journey: journeyRow
         case .seasons: seasonsCard
         case .deeper: if auth.loaded { deeperCard }
         case .banner: if auth.loaded && onboarding.introSeen { HomeBannerCard(model: banners, go: go) }
-        case .today: if let t = model.today { todayCard(t) }
         }
     }
 
-    private var quizCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("빈칸 퀴즈").font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-            Text("구절의 핵심 단어를 골라 채우며 말씀을 외워요. 하루 몇 문제면 충분해요.")
-                .font(.callout).foregroundStyle(Bq.body)
-            Button("오늘의 문제 풀기", action: openQuiz)
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("home.startQuiz")
+    /// 퀴즈 위 — 계정 줄·쇼츠 카드
+    private var topSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(HomeSection.top, id: \.self) { section($0) }
         }
-        .bqCard()
+    }
+
+    /// 퀴즈 아래 — 진입 줄·여정·절기·말씀 더 깊이·배너
+    private var bottomSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(HomeSection.bottom, id: \.self) { section($0) }
+        }
     }
 
     @ViewBuilder
@@ -274,14 +260,15 @@ struct HomeView: View {
                 let nick = auth.user.map { $0.nickname ?? "성도" }
                 Button(action: open) {
                     HStack(spacing: 8) {
-                        Text("👤")
+                        Image(systemName: "person").font(.system(size: 17, weight: .semibold)) // 이모지는 검게 그려진다 — 칩 글자색(흰색)을 따르는 기호로(12-09)
                         Text(nick ?? "로그인").font(.body.weight(.bold)).lineLimit(1)
-                        Text("›").foregroundStyle(Bq.muted)
+                        Text("›").opacity(0.75)
                     }
-                    .foregroundStyle(Bq.title)
+                    // 12-10 사용자 지시: 빈칸 퀴즈 탭이 쓰던 초록(웹 bg-sage-500 text-white · 안드 Sage500)
+                    .foregroundStyle(Color.white)
                     .padding(.leading, 16).padding(.trailing, 14).frame(minHeight: 44)
-                    .background(Bq.card.opacity(0.65), in: Capsule())
-                    .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
+                    .background(Bq.rgb(0x5F7D58), in: Capsule())
+                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(nick.map { "내 계정 — \($0)" } ?? "로그인")
@@ -333,21 +320,35 @@ struct HomeView: View {
 
     @ViewBuilder
     private var seasonsCard: some View {
+        // 안드로이드 SeasonSlotsRow — 한 상자 안에 두 줄, 줄마다 누르면 그 절기 화면(대림절은 /advent), 끝에 「›」, 줄 사이 구분선
         if !model.seasons.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(model.seasons.enumerated()), id: \.element.id) { i, s in
-                    HStack(spacing: 8) {
-                        Text(s.emoji)
-                        // Text 이어 붙이기의 색은 iOS 16 에서 foregroundColor 만 된다(foregroundStyle 은 17+)
-                        Text("\(s.lead(position: i)) · ").foregroundColor(Bq.muted)
-                            + Text(s.name).foregroundColor(Bq.title).bold()
-                            + Text(" · \(s.line)").foregroundColor(Bq.muted)
+                    if i > 0 { Divider().overlay(Bq.line) }
+                    Button { go(s.path) } label: {
+                        HStack(spacing: 12) {
+                            Text(s.emoji)
+                            // Text 이어 붙이기의 색은 iOS 16 에서 foregroundColor 만 된다(foregroundStyle 은 17+)
+                            (Text("\(s.lead(position: i)) · ").foregroundColor(Bq.muted)
+                                + Text(s.name).foregroundColor(Bq.title).bold()
+                                + Text(" · \(s.line)").foregroundColor(Bq.muted))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 0)
+                            Text("›").foregroundStyle(Bq.muted)
+                        }
+                        .font(.body)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .font(.subheadline)
+                    .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
+                    .accessibilityHint("\(s.name) 열기")
+                    .accessibilityIdentifier("home.season.\(i)")
                 }
             }
-            .bqCard()
+            .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -363,25 +364,6 @@ struct HomeView: View {
             .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
-    }
-
-    private func todayCard(_ t: TodayVerse.Shown) -> some View {
-        let content = VStack(alignment: .leading, spacing: 6) {
-            Text("오늘의 말씀").font(Bq.display(19, relativeTo: .headline)).foregroundStyle(Bq.title)
-            Text(t.text).font(.body).foregroundStyle(Bq.body).fixedSize(horizontal: false, vertical: true)
-            Text(t.reference).font(.footnote).foregroundStyle(Bq.muted)
-        }
-        .bqCard()
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("home.todayVerse")
-        return Group {
-            if let open = openChapter {
-                Button { open(t.bookId, t.chapter) } label: { content }.buttonStyle(.plain)
-                    .accessibilityHint("그 장을 열어요")
-            } else {
-                content
-            }
-        }
     }
 
     /// 「말씀 더 깊이」(말씀 순환 1-7) — 여기서는 열 수 없는 안내 카드를 지우고, 연 해설이 있을 때만 한 줄 링크를 둔다.
@@ -405,11 +387,57 @@ struct HomeView: View {
     }
 }
 
+/// 돌아왔을 때 다시 읽을지 — 안드로이드 ReturnGap.due(minGapMs 0 이면 늘, 아니면 그 시간이 지났을 때). 처음 읽은 적이 없으면 읽는다
+enum HomeReturn {
+    /// 안드로이드 ReturnGap.BROWSE_MS(30초)
+    static let browseGap: TimeInterval = 30
+    static func due(last: Date?, now: Date, minGap: TimeInterval) -> Bool {
+        guard let last, minGap > 0 else { return true }
+        return now.timeIntervalSince(last) >= minGap
+    }
+}
+
 /// 홈 「말씀 더 깊이」 한 줄 — 연 해설(단말 저장본)이 있을 때만
 enum HomeDeeper {
     static let label = "📖 연 해설 다시 보기"
     static let path = "/list?kind=solved"
     static func hasOpened(store: CommentaryStore = .shared, origin: URL = ApiClient.shared.origin) -> Bool {
         CommentaryStore.owner(origin: origin).map { store.hasAny(owner: $0) } ?? false
+    }
+}
+
+/// 홈 머리줄 — 안드로이드 BqHomeHeader(BrandHeading.kt): 로고 40 + 「성경 퀴즈 노트」·부제 + 오른쪽 끝 「앱 사용 정보」(?) 단추
+struct QuizHomeHeader: View {
+    var subtitle = "오늘도 한 구절, 마음에 심어요"
+    let help: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image("BrandMark")
+                .resizable().interpolation(.high).scaledToFill()
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .shadow(color: Bq.rgb(0x5F7D58).opacity(0.25), radius: 6, y: 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("성경 퀴즈 노트").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(.body).foregroundStyle(Bq.muted)
+            }
+            Spacer(minLength: 0)
+            Button(action: help) {
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 20, weight: .medium))
+                    // 12-10 사용자 지시(3차): 이름 칩과 같은 초록(웹 bg-sage-500 text-white · 안드 Sage500)
+                    .foregroundStyle(Color.white)
+                    .frame(width: 48, height: 48)
+                    .background(Bq.rgb(0x5F7D58), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: Bq.rgb(0x2C3627).opacity(0.18), radius: 4, y: 2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("앱 사용 정보")
+            .accessibilityIdentifier("home.help")
+        }
+        .padding(.top, 4)
     }
 }

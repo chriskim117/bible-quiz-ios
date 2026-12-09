@@ -79,9 +79,16 @@ enum PushCopy {
 enum PushPrefs {
     private static let enabledKey = "push.enabled"
     private static let tokenKey = "push.lastToken"
+    private static let autoAskedKey = "push.autoAsked"
     static var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
-        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+        // 사용자가 직접 켜거나 끈 기기는 첫 실행 자동 켜기(PushFirstRun) 대상이 아니다 — 끈 사람을 다시 묻지 않는다
+        set { UserDefaults.standard.set(newValue, forKey: enabledKey); autoAsked = true }
+    }
+    /// 첫 실행 자동 켜기(2026-12-08)를 이미 시도했거나 직접 켜고 끈 적이 있다(안드로이드 PushSupport.autoAsked)
+    static var autoAsked: Bool {
+        get { UserDefaults.standard.bool(forKey: autoAskedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: autoAskedKey) }
     }
     static var lastToken: String? {
         get { UserDefaults.standard.string(forKey: tokenKey) }
@@ -140,19 +147,46 @@ enum PushApi {
     }
 }
 
+/// 토큰을 기다리는 쪽들 — 저마다 번호를 두어, 앞 요청의 시간 초과가 뒤 요청을 nil 로 끝내지 않게 한다(R3 P2-5). 순수 값이라 시험에서 부른다.
+struct PushTokenWaiters {
+    private var next = 0
+    private var items: [Int: (String?) -> Void] = [:]
+
+    var isEmpty: Bool { items.isEmpty }
+    var count: Int { items.count }
+
+    mutating func add(_ resume: @escaping (String?) -> Void) -> Int {
+        next += 1
+        items[next] = resume
+        return next
+    }
+
+    /// 그 번호 하나만 시간 초과로 끝낸다 — 이미 끝났으면 아무것도 안 한다
+    mutating func expire(_ id: Int) {
+        items.removeValue(forKey: id)?(nil)
+    }
+
+    /// 토큰이 왔다(또는 등록 실패) — 기다리던 모두에게
+    mutating func resolveAll(_ value: String?) {
+        let list = items
+        items = [:]
+        for id in list.keys.sorted() { list[id]?(value) }
+    }
+}
+
 /// APNs 토큰 받기 — registerForRemoteNotifications 의 결과는 AppDelegate 로 온다. 기다리는 쪽이 없으면(앱 시작 갱신) 바로 서버에 다시 등록한다.
 @MainActor
 final class PushRegistration {
     static let shared = PushRegistration()
-    private var waiting: [CheckedContinuation<String?, Never>] = []
+    private var waiting = PushTokenWaiters()
 
     func requestToken(timeout: UInt64 = 15_000_000_000) async -> String? {
         await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            waiting.append(c)
+            let id = waiting.add { c.resume(returning: $0) }
             UIApplication.shared.registerForRemoteNotifications()
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: timeout)
-                self.resolve(nil)
+                self.waiting.expire(id)
             }
         }
     }
@@ -164,17 +198,11 @@ final class PushRegistration {
             // 앱 시작 때 갱신(PushRefresh) — 토큰은 바뀔 수 있고 같은 토큰이면 서버가 갱신만 한다
             if PushPrefs.enabled { Task { _ = await PushApi.register(hex: hex) } }
         } else {
-            resolve(hex)
+            waiting.resolveAll(hex)
         }
     }
 
-    func didFail() { resolve(nil) }
-
-    private func resolve(_ value: String?) {
-        let list = waiting
-        waiting.removeAll()
-        list.forEach { $0.resume(returning: value) }
-    }
+    func didFail() { waiting.resolveAll(nil) }
 }
 
 /// 앱 시작 때 한 번 — 켜 둔 기기는 토큰을 다시 등록하고, 휴대폰에서 권한을 끈 기기는 이 기기 주소를 서버에서 지운다(PushRefresh.run 과 같은 판단).
@@ -188,6 +216,28 @@ enum PushRefresh {
         case .denied: if let endpoint = PushPrefs.knownEndpoint { _ = await PushApi.unregister(endpoint: endpoint) }
         case .notAsked: break
         }
+    }
+}
+
+/// 알림 기본 켜짐(2026-12-08 사용자 지시, 안드로이드 PushFirstRun 과 같은 규칙) — 설정을 만지지 않은 기기도 오늘의 퀴즈를 받게,
+/// 첫 실행에 **한 번만** 알림 권한을 묻고 허용되면 이 기기를 등록한다. 시각은 서버가 09:00~20:45 사이로 나눈다(lib/notify/default-time.ts).
+/// 거절·이미 직접 켜거나 끈 기기는 다시 묻지 않는다. 이미 허용된 기기(다른 경로로 허용)는 창 없이 등록만 한다.
+enum PushFirstRun {
+    /// 순수 판정(시험용)
+    static func shouldAsk(asked: Bool, enabled: Bool) -> Bool { !asked && !enabled }
+
+    @MainActor
+    static func onLaunch() async {
+        guard shouldAsk(asked: PushPrefs.autoAsked, enabled: PushPrefs.enabled) else { return }
+        PushPrefs.autoAsked = true
+        let center = UNUserNotificationCenter.current()
+        var status = PushPermission(await center.notificationSettings().authorizationStatus)
+        if status == .notAsked {
+            _ = try? await center.requestAuthorization(options: [.alert, .badge, .sound])
+            status = PushPermission(await center.notificationSettings().authorizationStatus)
+        }
+        guard status == .allowed, let token = await PushRegistration.shared.requestToken() else { return }
+        if await PushApi.register(hex: token) { PushPrefs.enabled = true }
     }
 }
 
@@ -317,7 +367,16 @@ struct PushSettingsView: View {
         _ = await (d, k)
     }
 
-    @ViewBuilder private var toggle: some View {
+    /// 기기 알림 켜기·끄기 — 골든벨 참여 카드와 같은 묶음(PushToggleSection)
+    private var toggle: some View { PushToggleSection(push: push) }
+}
+
+/// 기기 알림 켜기·끄기 묶음 — 안드로이드 SettingsScreen.kt PushToggleNative. 설정 화면과 골든벨 참여 카드(PushToggleStandalone)가 같이 쓴다.
+/// 줄 여럿을 그대로 내놓는다 — 부르는 쪽이 세로로 쌓는다
+struct PushToggleSection: View {
+    @ObservedObject var push: PushController
+
+    var body: some View {
         let s = push.ui
         Text(PushCopy.message(s))
             .foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
@@ -350,6 +409,22 @@ struct PushSettingsView: View {
         if let notice = s.notice {
             Text(notice)
                 .foregroundStyle(Bq.amberFg).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// 알림 켜기 단추 하나 — 설정 밖(골든벨 참여 카드)에서 쓴다. 안드로이드 PushToggleStandalone: 열 때·앱으로 돌아올 때 상태를 다시 읽는다
+struct PushToggleStandalone: View {
+    @StateObject private var push = PushController()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PushToggleSection(push: push)
+        }
+        .task { await push.load() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { Task { await push.load() } }
         }
     }
 }

@@ -116,6 +116,31 @@ struct BgmList: Decodable { var tracks: [BgmTrack]? }
 
 enum BgmPhase: Equatable { case off, loading, playing, paused, interrupted, error }
 
+/// 공용 오디오 세션을 누가 쓰고 있는가 — 낭독·배경 음악·해설 영상이 한 세션(AVAudioSession.sharedInstance)을 같이 쓴다.
+/// 낭독이 멈출 때 세션을 끄면(setActive(false)) 같은 앱의 배경 음악 I/O 도 멈추는데 Bgm 은 알림을 받지 못해 「재생 중」으로 남았다(R1-01).
+/// 그래서 끄기는 「낭독이 실제로 쓰고 있었고, 배경 음악·영상이 쓰고 있지 않을 때」만 한다.
+enum AudioSessionRules {
+    /// 배경 음악이 세션을 쓰고 있다고 볼 단계 — 받는 중·재생 중
+    static func bgmUsesSession(_ phase: BgmPhase) -> Bool { phase == .loading || phase == .playing }
+
+    /// 낭독을 멈추며 세션을 꺼도 되는가
+    static func mayDeactivate(wasNarrating: Bool, bgm: BgmPhase, videoActive: Bool) -> Bool {
+        wasNarrating && !bgmUsesSession(bgm) && !videoActive
+    }
+
+    /// 해설 영상이 배경 음악을 쉬게 하는 단계 — 준비 중·재생 중(안드로이드 NativeVideoController 가 Bgm.hold 를 잡는 동안과 같다)
+    static func videoHoldsBgm(_ phase: BibleVideoModel.Phase) -> Bool { phase == .loading || phase == .playing }
+
+    /// 해설 영상의 Bgm.hold 이름표
+    static let videoHoldOwner = "dailyVideo"
+}
+
+/// 지금 세션을 쓰는 영상이 있는가 — 해설 영상 모델이 켜고 끈다(낭독 정지가 영상 소리를 끊지 않게)
+@MainActor
+enum AudioUsers {
+    static var videoActive = false
+}
+
 /// 찬송가 배경 음악 — 안드로이드 Bgm·BackgroundMusicController 와 같다: 곡을 섞어 한 곡씩 끝까지, 한 바퀴 돌면 다시 섞되 직전 곡과 잇지 않는다.
 /// 음량 0.32 × 곡별 보정. **앱이 화면에 있을 때만** 튼다(백그라운드에서 멈춘다), 낭독 중에도 그대로 흐른다(09-26 결정).
 /// 못 여는 곡은 건너뛰고, 전부 실패하면 사용자가 다시 재생을 누를 때까지 기다린다(재시도 반복 없음).
