@@ -59,7 +59,7 @@ struct GradedBlank: Decodable, Equatable {
 struct Talents: Decodable, Equatable {
     var earned: Int? = nil
     var balance: Int? = nil
-    /** 이 사람이 달란트를 모을 수 있는가(구독 회원) — false 면 결과에 「달란트는 구독 회원부터 모여요」(안드로이드 Talents.canEarn) */
+    /** 이 사람이 달란트를 모을 수 있는가(구독 회원) — false 면 결과에 TalentCopy.noticeFree(안드로이드 Talents.canEarn) */
     var canEarn: Bool? = nil
 }
 
@@ -142,6 +142,8 @@ struct SeasonSlot: Decodable, Identifiable, Equatable {
     let emoji: String
     let status: String
     let line: String
+    /// 줄을 누르면 갈 앱 안 경로 — 서버 lib/church-seasons.ts 의 href(전용 화면이 있으면 그것, 대림절은 /advent). 옛 응답엔 없을 수 있다
+    var href: String? = nil
 }
 
 struct SeasonSlots: Decodable, Equatable {
@@ -154,5 +156,11 @@ extension SeasonSlot {
     func lead(position: Int) -> String {
         if position > 0 { return "그다음" }
         return status == "now" ? "지금" : "다가올 절기"
+    }
+
+    /// 누르면 여는 경로 — href 가 없거나 비면 서버 기본값과 같은 /seasons/<id>(안드로이드 SeasonSlotsRow 는 s.href 로 연다)
+    var path: String {
+        if let h = href?.trimmingCharacters(in: .whitespaces), !h.isEmpty { return h }
+        return "/seasons/\(id)"
     }
 }

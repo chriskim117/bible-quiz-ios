@@ -70,8 +70,10 @@ final class UserBlockTests: XCTestCase {
             let o = UserBlockRules.groupOutcome(r)
             XCTAssertTrue(o.hideLocally)
             XCTAssertFalse(o.reload)
-            XCTAssertEqual(o.notice, "차단하지 못해 이 기기에서만 가렸어요.")
         }
+        // 안드로이드 GroupBoard.block 과 같은 문구(2026-12-09 동등화) — 손님은 로그인 안내 + 이 기기에서만 가림
+        XCTAssertEqual(UserBlockRules.groupOutcome(.loginRequired).notice, "차단하려면 로그인이 필요해요 — 지금은 이 기기에서만 가렸어요.")
+        XCTAssertEqual(UserBlockRules.groupOutcome(.failed(UserBlockText.failed)).notice, "차단하지 못해 이 기기에서만 가렸어요.")
         XCTAssertEqual(UserBlockRules.groupOutcome(.failed("차단은 500명까지예요")).notice, "차단은 500명까지예요")
         XCTAssertEqual(UserBlockRules.groupOutcome(.offline("x")).notice, "연결이 끊겨 이 기기에서만 가렸어요.")
     }

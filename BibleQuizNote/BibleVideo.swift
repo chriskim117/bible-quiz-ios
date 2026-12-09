@@ -20,7 +20,9 @@ enum BibleDailyVideo {
 @MainActor
 final class BibleVideoModel: ObservableObject {
     enum Phase { case idle, loading, playing, paused, ended, error }
-    @Published var phase: Phase = .idle
+    /// 준비·재생 중에는 배경 음악을 쉬게 한다(안드로이드 NativeVideoCard Bgm.hold, R1-02) — 단계가 바뀔 때마다 맞춘다
+    @Published var phase: Phase = .idle { didSet { syncHold() } }
+    private var holding = false
     @Published var preview = false
     @Published var duration = 0.0
     private(set) var player: AVPlayer?
@@ -29,6 +31,8 @@ final class BibleVideoModel: ObservableObject {
     private var rateObservation: NSKeyValueObservation?
 
     func play() async {
+        // 무음 스위치에서도 영상 소리가 나게 — 세션 범주를 영상 재생으로(R1-07). 낭독·배경 음악을 먼저 틀었는지와 무관하게 같게 동작한다
+        activateSession()
         if let p = player, phase == .paused { p.play(); phase = .playing; return }
         stop()
         phase = .loading
@@ -63,6 +67,20 @@ final class BibleVideoModel: ObservableObject {
             Task { @MainActor in self?.phase = .ended }
         }
         p.play()
+    }
+
+    private func activateSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
+    }
+
+    private func syncHold() {
+        let want = AudioSessionRules.videoHoldsBgm(phase)
+        guard want != holding else { return }
+        holding = want
+        AudioUsers.videoActive = want
+        Bgm.shared.hold(AudioSessionRules.videoHoldOwner, want)
     }
 
     func pause() {

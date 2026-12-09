@@ -53,6 +53,8 @@ enum GoldenbellText {
     /// 폴링이 연결 실패를 받았을 때 — 다음 폴링이 성공하면 걷힌다
     static let unstable = "연결이 불안정해요. 새로고침 해주세요."
     static let pollMs = 1500
+    /// 다른 기기에서 이미 보냈을 때(409 ALREADY_NOTIFIED) — 보낸 시각은 모른다
+    static let alreadyNotified = "이미 알림을 보냈어요"
 
     static func validCode(_ c: String) -> Bool { c.count == 6 && c.allSatisfy { $0.isASCII && $0.isNumber } }
 
@@ -284,7 +286,8 @@ final class GoldenbellModel: ObservableObject {
         case .ok: return .success(GroupApi.decode(GoldenbellNotifyReply.self, r) ?? GoldenbellNotifyReply())
         case .http(let status, _):
             if status == 409 && GroupApi.code(r) == "ALREADY_NOTIFIED" {
-                return .success(GoldenbellNotifyReply(sent: -1, noPush: 0, notifiedAt: ISO8601DateFormatter().string(from: Date())))
+                // 서버 409 에는 보낸 시각이 없다 — 지금 시각을 지어내지 않는다(R2 P2-7). 화면은 「이미 알림을 보냈어요」만
+                return .success(GoldenbellNotifyReply(sent: -1, noPush: 0, notifiedAt: nil))
             }
             return .failure(GoldenbellNotifyError(message: GroupApi.message(r, "알림을 보내지 못했어요. 잠시 후 다시 시도해 주세요.")))
         case .network: return .failure(GoldenbellNotifyError(message: "알림을 보내지 못했어요. 잠시 후 다시 시도해 주세요."))
@@ -409,10 +412,13 @@ struct GoldenbellLobby: View {
             TextField("내 이름 (별명도 좋아요)", text: $name).textFieldStyle(.roundedBorder).groupLimit($name, 10).accessibilityLabel("내 이름")
             Button("입장하기") { Task { await model.join(code: joinCode, name: name) } }
                 .buttonStyle(PrimaryButtonStyle()).disabled(model.busy)
+            // 안드로이드 Goldenbell.kt 참여하기 카드 — 알림 안내 한 줄 + 기기 알림 켜기(PushToggleStandalone)
+            Text("알림을 켜면 진행자가 골든벨을 열 때 바로 알려드려요.").font(.subheadline).foregroundStyle(Bq.body)
+            PushToggleStandalone()
         }
         GroupCard {
             Text("진행자로 방 만들기").bold().frame(maxWidth: .infinity)
-            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : model.subscribed == false ? "방 만들기는 베이직 구독부터예요" : "방을 만들면 참여 코드가 생겨요")
+            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : "방 만들기는 베이직 구독부터예요")
                 .font(.subheadline).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
             // 앱은 판매하지 않는다 — 한도 문장만(SubscriptionLimitNotice goldenbell 본문)
             if model.limitHit { GroupNote(text: "골든벨 방 열기는 베이직 구독부터예요. 참여는 코드만 있으면 돼요.") }
@@ -455,6 +461,7 @@ struct GoldenbellPodium: View {
 struct GoldenbellRoomView: View {
     @ObservedObject var model: GoldenbellModel
     @Environment(\.groupPush) private var push
+    @Environment(\.groupGo) private var go
 
     var body: some View {
         let gb = model.gb
@@ -545,7 +552,8 @@ struct GoldenbellRoomView: View {
                 let last = g.askedVerseIds?.last
                 Button(last != nil ? "마지막으로 나온 말씀 다시 풀기" : "개인 성경 퀴즈로 돌아가기") {
                     model.leave()
-                    if let last { push(.quiz(verseId: last)) }
+                    // 안드로이드: 마지막 말씀이 없으면 퀴즈로(go("/")) — 모임 탭 밖 길이 없으면 로비에 남는다
+                    if let last { push(.quiz(verseId: last)) } else { go?("/") }
                 }
                 .buttonStyle(PrimaryButtonStyle())
             }
@@ -559,6 +567,7 @@ struct GoldenbellInvite: View {
     @State private var groupId = ""
     @State private var busy = false
     @State private var notified: String?
+    @State private var alreadyNotified = false
     @State private var result: String?
     @State private var msg: String?
     @State private var share: BqShareRequest?
@@ -570,6 +579,8 @@ struct GoldenbellInvite: View {
             if room.canNotify == true {
                 if let n = notified ?? room.notifiedAt {
                     Text("알림 보냄 · \(GroupDate.hhmm(n))").fontWeight(.medium)
+                } else if alreadyNotified {
+                    Text(GoldenbellText.alreadyNotified).fontWeight(.medium)
                 } else {
                     if groups.count > 1 {
                         Picker("알릴 모임", selection: $groupId) {
@@ -585,8 +596,14 @@ struct GoldenbellInvite: View {
                         Task {
                             switch await model.notify(groupId: gid) {
                             case .success(let r):
-                                notified = r.notifiedAt ?? ISO8601DateFormatter().string(from: Date())
-                                if (r.sent ?? 0) >= 0 { result = GoldenbellText.notifyResult(r) }
+                                if (r.sent ?? 0) >= 0 {
+                                    notified = r.notifiedAt ?? ISO8601DateFormatter().string(from: Date())
+                                    result = GoldenbellText.notifyResult(r)
+                                } else if let at = r.notifiedAt {
+                                    notified = at
+                                } else {
+                                    alreadyNotified = true
+                                }
                             case .failure(let e): result = e.message
                             }
                             busy = false

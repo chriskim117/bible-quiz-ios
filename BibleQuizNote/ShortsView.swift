@@ -394,7 +394,7 @@ private struct ShortsPageView: View {
             ShortsSideButton(glyph: "🌱", label: "해설", description: "해설 보기", onBg: onBg) {
                 openSheet(ShortsSheetTarget(kind: .deeper, verseId: item.verseId))
             }
-            ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: playing ? "듣기 정지" : "듣기", onBg: onBg) {
+            ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: ShortsCopy.audioDescription(loading: playing && narrator.loading, playing: playing), onBg: onBg) {
                 model.toggleAudio(item.verseId)
             }
             BqShareButton(request: .shorts(item, origin: origin, userCode: AuthModel.shared.user?.userCode)) {

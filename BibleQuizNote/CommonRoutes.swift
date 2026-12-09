@@ -15,6 +15,10 @@ enum CommonRoute: Hashable {
     /// 내 이용권(App Store 구독) — 약관·푸시·배너의 /premium·/settings/billing 이 여기로 온다(2026-12-06).
     /// 예전엔 받는 화면이 없어 설정 첫 화면이나 정원 탭으로 떨어졌다. 웹 결제 화면은 열지 않는다(App Store 3.1.1)
     case subscription
+    /// 내 계정(안드로이드 Account.kt /account) — 손님이면 로그인 화면을 대신 그린다
+    case account
+    /// 로그인(안드로이드 Login.kt /login) — deleted: 탈퇴 직후(/login?deleted=1)면 30일 복구 안내. 로그인돼 있으면 내 계정을 그린다
+    case login(deleted: Bool)
 
     static let legalDocuments: Set<String> = ["terms", "privacy", "refund-policy", "licenses"]
 
@@ -30,6 +34,11 @@ enum CommonRoute: Hashable {
         case "/review-login": self = .reviewLogin
         case "/offline": self = .offline
         case "/premium", "/settings/billing": self = .subscription
+        case "/account": self = .account
+        case "/login":
+            let query = parts[0].split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+            let items = URLComponents(string: "?" + query)?.queryItems ?? []
+            self = .login(deleted: items.contains { $0.name == "deleted" && $0.value == "1" })
         case "/offline/help.html": self = .legal(document: "offline-help", anchor: anchor)
         case "/offline/policies.html": self = .legal(document: "offline-policies", anchor: anchor)
         case "/licenses/OFL-NotoSansKR.txt", "/licenses/OFL-GowunDodum.txt":
@@ -83,6 +92,8 @@ struct CommonDestinationView: View {
         case .reviewLogin: ReviewLoginView()
         case .offline: OfflineLandingView()
         case .subscription: SubscriptionView().navigationTitle("내 이용권")
+        case .account: AccountScreen()
+        case .login(let deleted): AccountScreen(deleted: deleted)
         }
     }
 }
