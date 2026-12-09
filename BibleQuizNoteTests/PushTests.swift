@@ -54,4 +54,21 @@ final class PushTests: XCTestCase {
         ui.failed = true
         XCTAssertEqual(PushCopy.message(ui), "알림 상태를 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.")
     }
+
+    // 알림 기본 켜짐(2026-12-08) — 첫 실행에 한 번만, 직접 켜고 끈 기기는 묻지 않는다
+    func testFirstRunAsksOnlyOnce() {
+        XCTAssertTrue(PushFirstRun.shouldAsk(asked: false, enabled: false))
+        XCTAssertFalse(PushFirstRun.shouldAsk(asked: true, enabled: false))
+        XCTAssertFalse(PushFirstRun.shouldAsk(asked: false, enabled: true))
+    }
+
+    func testManualToggleMarksAutoAsked() {
+        let d = UserDefaults.standard
+        let keys = ["push.enabled", "push.autoAsked"]
+        let saved = keys.map { d.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, saved) { d.set(v, forKey: k) } }
+        PushPrefs.autoAsked = false
+        PushPrefs.enabled = false
+        XCTAssertTrue(PushPrefs.autoAsked)
+    }
 }

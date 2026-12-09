@@ -40,15 +40,12 @@ enum LoginOutcome {
         return (true, "로그인했어요.")
     }
 
+    /// 서버 오류 코드 → 문장. 안드로이드 LoginText.ERROR_MESSAGES(웹 account-shared.tsx)와 같은 표 하나 — AccountLink.errorMessages 를 같이 쓴다.
+    /// 「cancelled」는 서버 코드가 아니라 이 기기에서 창을 닫은 경우(ASWebAuthenticationSession·카카오톡·Apple)라 여기서만 둔다
+    static let cancelledText = "로그인을 취소했어요."
     static func errorText(_ code: String) -> String {
-        switch code {
-        case "blocked": return "이용이 제한된 계정이에요. 자세한 내용은 고객지원으로 문의해 주세요."
-        case "login_switch_limit": return "짧은 시간에 로그인을 너무 자주 바꿨어요. 잠시 뒤에 다시 시도해 주세요."
-        case "not_configured": return "이 로그인 수단은 아직 준비 중이에요."
-        case "link_required": return "이미 다른 계정으로 로그인되어 있어요. 로그아웃한 뒤 다시 시도해 주세요."
-        case "cancelled": return "로그인을 취소했어요."
-        default: return "로그인하지 못했어요. 잠시 후 다시 시도해 주세요."
-        }
+        if code == "cancelled" { return cancelledText }
+        return AccountLink.error(code)
     }
 }
 
@@ -135,6 +132,14 @@ final class AuthModel: ObservableObject {
     }
     var user: MeResponse.User? { me?.user }
 
+    /// 로그인 화면의 카카오·구글 단추가 열렸는가 — Apple 로그인이 켜졌고(심사 지침 4.8) 서버가 그 수단을 켰을 때(안드로이드 me.providers)
+    func providerReady(_ provider: String) -> Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "previewLoginButtons") { return true }
+        #endif
+        return LoginCopy.ready(loginAvailable: loginAvailable, server: provider == "kakao" ? me?.providers?.kakao : me?.providers?.google)
+    }
+
     private let api: ApiClient
     private var webSession: ASWebAuthenticationSession?
     private var anchorProvider: AnchorProvider?
@@ -145,7 +150,25 @@ final class AuthModel: ObservableObject {
     /// 로그인 시작 주소의 출처 — 본 사이트. 앱 호스트로 시작해도 서버가 본 사이트로 돌려보낸다(lib/auth/app-handoff appLoginBounceUrl).
     let loginOrigin = URL(string: "https://biblequiznote.com")!
 
-    init(api: ApiClient = .shared) { self.api = api }
+    private var sessionObserver: NSObjectProtocol?
+
+    init(api: ApiClient = .shared) {
+        self.api = api
+        // Keychain 을 늦게 읽어 세션 쿠키가 바뀌었다(SessionCookieVault, R3 P2-1) — 누가 로그인했는지 다시 읽는다
+        sessionObserver = NotificationCenter.default.addObserver(forName: SessionCookieVault.sessionReplaced, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+    }
+
+    /// 로그아웃·탈퇴가 서버에서 끝났으면 다시 읽기 전에 사람부터 비운다 — 이어지는 /api/auth/me 가 실패해도 옛 사람으로 남지 않게(R3 P2-6).
+    /// 연결된 수단 표시는 남긴다(로그인 화면이 쓴다)
+    nonisolated static func signedOut(_ me: MeResponse?) -> MeResponse? {
+        guard var m = me else { return nil }
+        m.user = nil
+        m.deletion = nil
+        m.loginSwitchWarning = nil
+        return m
+    }
 
     func refresh() async {
         if case .ok(_, let data) = await api.get("/api/auth/me"), let me = ApiClient.decode(MeResponse.self, data) {
@@ -158,6 +181,42 @@ final class AuthModel: ObservableObject {
 
     func start(provider: String) {
         guard busy == nil, ["kakao", "google"].contains(provider) else { return }
+        if provider == "kakao" {
+            busy = "kakao"
+            message = nil
+            Task { @MainActor in await startKakao() }
+            return
+        }
+        startWeb(provider: provider)
+    }
+
+    // MARK: 카카오톡 앱 로그인(2026-12-07, KakaoTalkLogin.swift) — 키·서버 스위치·카카오톡이 다 있을 때만, 아니면 위 브라우저 길
+
+    private func startKakao() async {
+        let key = BqShareConfig.kakaoKey
+        var serverOn = false
+        if !key.isEmpty {
+            await FeatureFlags.shared.refresh()
+            serverOn = KakaoTalkLogin.serverOn(FeatureFlags.shared.flags)
+        }
+        guard KakaoTalkLogin.shouldUse(keyPresent: !key.isEmpty, serverOn: serverOn,
+                                       talkInstalled: KakaoTalkLoginBridge.talkInstalled(key: key)) else {
+            return startWeb(provider: "kakao")
+        }
+        switch await KakaoTalkLoginBridge.login(key: key) {
+        case .cancelled:
+            busy = nil; message = LoginOutcome.errorText("cancelled")
+        case .failed:
+            startWeb(provider: "kakao")
+        case .token(let token):
+            let r = await api.postJSON(KakaoTalkLogin.path, KakaoTalkLogin.body(token, next: nil))
+            if KakaoTalkLogin.afterServer(r) == .browser { return startWeb(provider: "kakao") }
+            await finishExchange(r)
+        }
+    }
+
+    /// 브라우저 로그인 시작 — busy 는 부른 쪽이 이미 잡았거나 여기서 잡는다
+    private func startWeb(provider: String) {
         let verifier = PKCE.verifier()
         pendingVerifier = verifier
         let challenge = PKCE.challenge(verifier)
@@ -210,23 +269,47 @@ final class AuthModel: ObservableObject {
 
     /// 서버가 발급한 nonce 원문(POST /api/auth/app/apple/nonce, 보안 점검 SEC-20261128 S4) — 이 기기 세션에 묶였고 10분·한 번이다.
     /// SignInWithAppleButton 의 onRequest 는 동기라 그 안에서 서버를 부를 수 없다 — 로그인 칸이 보일 때(.task)와 시도가 끝날 때마다 미리 받아 둔다.
-    private(set) var serverAppleNonce: String?
+    /// 화면이 지켜본다 — 없거나 낡았으면 Apple 단추를 잠근다(Face ID 까지 마친 뒤 실패하지 않게, R3 P2-4)
+    @Published private(set) var serverAppleNonce: String?
+    private var appleNonceAt: Date?
+    /// 서버 nonce 는 10분 — 1분 여유를 두고 9분이 지나면 새로 받는다
+    nonisolated static let appleNonceMaxAge: TimeInterval = 9 * 60
+
+    nonisolated static func appleNonceUsable(_ nonce: String?, fetchedAt: Date?, now: Date) -> Bool {
+        guard nonce != nil, let at = fetchedAt else { return false }
+        let age = now.timeIntervalSince(at)
+        return age >= 0 && age < appleNonceMaxAge
+    }
+
+    /// Apple 단추를 눌러도 되는가 — 쓸 수 있는 서버 nonce 가 있다
+    var appleReady: Bool { Self.appleNonceUsable(serverAppleNonce, fetchedAt: appleNonceAt, now: Date()) }
 
     func fetchAppleNonce() async {
         if case .ok(_, let data) = await api.postJSON("/api/auth/app/apple/nonce", [:]),
            let n = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["nonce"] as? String,
            n.count >= 16, n.count <= 128 {
+            appleNonceAt = Date()
             serverAppleNonce = n
         } else {
+            appleNonceAt = nil
             serverAppleNonce = nil
+        }
+    }
+
+    /// 로그인 칸이 보이는 동안 — 없거나 9분이 지난 nonce 를 30초마다 확인해 새로 받는다(화면이 사라지면 .task 가 취소한다)
+    func keepAppleNonceFresh() async {
+        while !Task.isCancelled {
+            if !appleReady { await fetchAppleNonce() }
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
         }
     }
 
     /// SignInWithAppleButton 의 요청 설정 — 이메일·이름을 청하지 않는다(서버도 읽지 않는다), nonce 는 서버가 준 원문의 해시만 Apple 로.
     /// 서버 nonce 가 아직 없으면 nonce 를 비워 두고, finishApple 이 서버로 보내지 않고 실패로 끝낸다(앱이 고른 nonce 는 서버가 받지 않는다).
     func prepareApple(_ request: ASAuthorizationAppleIDRequest) {
-        let nonce = serverAppleNonce
+        let nonce = appleReady ? serverAppleNonce : nil
         serverAppleNonce = nil // 한 번만 — 다음 시도는 새로 받는다
+        appleNonceAt = nil
         pendingAppleNonce = nonce
         request.requestedScopes = []
         if let nonce { request.nonce = PKCE.sha256Hex(nonce) }
@@ -253,7 +336,11 @@ final class AuthModel: ObservableObject {
 
     private func exchange(_ path: String, _ body: [String: Any]) async {
         busy = busy ?? "login"
-        let r = await api.postJSON(path, body)
+        await finishExchange(await api.postJSON(path, body))
+    }
+
+    /// 로그인 교환의 답({path})을 문장으로 바꾸고 계정 상태를 다시 읽는다 — redeem·apple·kakao 가 같이 쓴다
+    private func finishExchange(_ r: ApiResult) async {
         switch r {
         case .ok(_, let data):
             let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"
@@ -269,15 +356,19 @@ final class AuthModel: ObservableObject {
 
     // MARK: 로그아웃·탈퇴 (안드로이드 AccountViewModel.logout·withdraw)
 
-    func logout() async {
-        guard busy == nil else { return }
+    /// 성공하면 true — 내 계정 화면이 안드로이드처럼 첫 화면(/)으로 보낸다
+    @discardableResult
+    func logout() async -> Bool {
+        guard busy == nil else { return false }
         busy = "logout"
         let r = await api.postJSON("/api/auth/logout", [:])
         message = Self.outcome(r, what: "로그아웃") ?? "로그아웃했어요."
         // 계정별 해설 저장본은 로그아웃 즉시 지운다(CommentaryStore — 주인이 바뀌면 다음 접근에서도 지운다)
-        if case .ok = r { CommentaryStore.shared.clear(); ScreenSnapshotStore.shared.clear() }
+        var ok = false
+        if case .ok = r { ok = true; me = Self.signedOut(me); CommentaryStore.shared.clear(); ScreenSnapshotStore.shared.clear() }
         await refresh()
         busy = nil
+        return ok
     }
 
     /// 탈퇴 — 30일 유예. 그 사이 다시 로그인하면 되살아난다(서버 lib/auth/service.ts restored).
@@ -288,7 +379,7 @@ final class AuthModel: ObservableObject {
         body["detail"] = detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSNull() : String(detail.prefix(500))
         let r = await api.postJSON("/api/auth/delete", body)
         let failure = Self.outcome(r, what: "탈퇴")
-        if failure == nil { CommentaryStore.shared.clear(); ScreenSnapshotStore.shared.clear() }
+        if failure == nil { me = Self.signedOut(me); CommentaryStore.shared.clear(); ScreenSnapshotStore.shared.clear() }
         message = failure ?? "탈퇴를 신청했어요. 30일 안에 다시 로그인하면 계정을 되살릴 수 있어요."
         await refresh()
         busy = nil

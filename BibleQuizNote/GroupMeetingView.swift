@@ -8,6 +8,18 @@ enum GroupMeetingSteps {
     static let attendCodeLength = 4
     static let followPollMs = 3000
 
+    /// 모임 상태 읽기 실패가 일시적인가(연결 끊김·5xx) — 그렇다면 지난 상태를 두고 실패 표시만 한다(R2 P1-1, 안드로이드 MeetingSteps.keepOnFailure)
+    static func keepOnFailure(_ r: ApiResult) -> Bool {
+        switch r {
+        case .network: return true
+        case .http(let status, _): return status >= 500
+        case .ok: return false
+        }
+    }
+    /// 목표 장이 없을 때 진행 화면 한 줄·단추 — 안드로이드 GroupMeetingScreen Console 과 글자 그대로
+    static let noGoalLine = "이번 주 목표 장이 없으면 함께 읽기·큐티 단계가 비어요."
+    static let setGoalLink = "목표 장 정하기"
+
     static func next(_ step: String) -> String? {
         guard let i = order.firstIndex(of: step), i < order.count - 1 else { return nil }
         return order[i + 1]
@@ -208,6 +220,8 @@ struct GroupMeetingConsole: View {
     @State private var busy = false
     @State private var note: String?
     @State private var ended: GroupMeetingSummary?
+    /// 「목표 장 정하기」 — 모임 시간 화면을 닫아 우리 모임(목표 장 카드)으로 돌아간다(안드로이드 go("/group"))
+    @Environment(\.dismiss) private var dismiss
 
     private func act(_ body: [String: Any], _ fallback: String, then: @escaping (ApiResult) async -> Void) {
         guard !busy else { return }
@@ -272,8 +286,12 @@ struct GroupMeetingConsole: View {
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(busy)
                 if view.goal == nil {
-                    Text("이번 주 목표 장이 없으면 함께 읽기·큐티 단계가 비어요. 모임 화면 아래 「📖 이번 주 목표 장 정하기」에서 정해요.")
-                        .font(.subheadline).foregroundStyle(Bq.muted)
+                    // 안드로이드 GroupMeetingScreen Console — 한 줄 + 「목표 장 정하기」(우리 모임으로 돌아가 목표 장 카드에서 정한다)
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(GroupMeetingSteps.noGoalLine).font(.subheadline).foregroundStyle(Bq.muted)
+                        Spacer(minLength: 0)
+                        GroupLink(GroupMeetingSteps.setGoalLink) { dismiss() }.font(.subheadline)
+                    }
                 }
                 if let note { GroupNote(text: note) }
             }
