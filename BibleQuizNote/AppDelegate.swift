@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             StoreTransactions.startListening()
             // 켜 둔 기기는 토큰을 다시 등록, 권한을 끈 기기는 서버에서 지운다
             await PushRefresh.onLaunch()
+            // 알림 기본 켜짐(2026-12-08) — 첫 실행에 한 번만 권한을 묻고 허용되면 등록
+            await PushFirstRun.onLaunch()
         }
         return true
     }

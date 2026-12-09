@@ -13,6 +13,14 @@ enum NicknamePromptCopy {
     static let keep = "이 이름 그대로 쓰기"
     static let set = "이 이름으로 정하기"
     static let later = "나중에"
+    /// 확인 창 — 안드로이드 NicknameLockText.confirmSet·confirmKeep 의 제목 줄과 둘째 줄, 단추 이름
+    static func confirmSetTitle(_ name: String) -> String { "닉네임을 '\(name)' 로 정할까요?" }
+    static func confirmKeepTitle(_ name: String) -> String { "닉네임을 '\(name)' 그대로 쓸까요?" }
+    static let confirmNote = "한 번 정하면 다시는 바꿀 수 없어요."
+    static let confirmSetButton = "이 닉네임으로 정하기"
+    static let retry = "다시 고를게요"
+    /// 새 이름 입력칸의 읽기 이름(안드로이드 contentDescription)
+    static let fieldLabel = "새 닉네임"
     static let requiredCode = "NICKNAME_REQUIRED"
     static let requiredMessage = "글을 남기기 전에 닉네임을 먼저 정해 주세요. 한 번 정하면 바꿀 수 없어요."
 
@@ -54,6 +62,19 @@ enum NicknamePromptRules {
     }
 
     static func keepBody() -> [String: Any] { ["keep": true] }
+
+    /// 확인 창 제목·단추 — 그대로 쓰기와 새 이름 정하기를 가른다(안드로이드 confirmKeep·confirmSet)
+    static func confirmTitle(_ ask: NicknamePromptSheet.Ask?) -> String {
+        switch ask {
+        case .keep(let n)?: return NicknamePromptCopy.confirmKeepTitle(n)
+        case .set(let n)?: return NicknamePromptCopy.confirmSetTitle(n)
+        case nil: return ""
+        }
+    }
+    static func confirmButton(_ ask: NicknamePromptSheet.Ask?) -> String {
+        if case .keep? = ask { return NicknamePromptCopy.keep }
+        return NicknamePromptCopy.confirmSetButton
+    }
     static func setBody(_ raw: String) -> [String: Any] { ["nickname": Nickname.normalize(raw)] }
 
     /// 확정 응답 — 잠겼고(keep 은 지금 이름, set 은 보낸 이름과 같을 때) 성공
@@ -242,6 +263,12 @@ struct NicknamePromptSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(NicknamePromptCopy.title).font(.title3.weight(.bold)).foregroundStyle(Bq.title)
                     .accessibilityAddTraits(.isHeader)
+                // 409 로 열렸으면 왜 떴는지 먼저(안드로이드 NicknamePrompt.Reason.REQUIRED)
+                if model.reason == .required {
+                    Text(NicknamePromptCopy.requiredMessage).font(.callout.weight(.bold)).foregroundStyle(Bq.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("nicknamePrompt.required")
+                }
                 Text(NicknamePromptCopy.body(current: current, autoLockAt: NicknamePromptCopy.parseDate(model.user?.nicknameAutoLockAt)))
                     .font(.callout).foregroundStyle(Bq.body)
                     .fixedSize(horizontal: false, vertical: true)
@@ -252,8 +279,6 @@ struct NicknamePromptSheet: View {
                         .accessibilityIdentifier("nicknamePrompt.keep")
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("2~12글자, 한글·영문·숫자와 띄어쓰기만 쓸 수 있어요. 이름·전화번호 같은 개인정보는 넣지 말아주세요.")
-                        .font(.footnote).foregroundStyle(Bq.muted)
                     TextField("예: 새벽이슬", text: $name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -262,8 +287,10 @@ struct NicknamePromptSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.line, lineWidth: 1))
                         .disabled(model.busy)
                         .onChange(of: name) { v in if v.count > 36 { name = String(v.prefix(36)) } }
-                        .accessibilityLabel("닉네임")
+                        .accessibilityLabel(NicknamePromptCopy.fieldLabel)
                         .accessibilityIdentifier("nicknamePrompt.field")
+                    Text("2~12글자, 한글·영문·숫자와 띄어쓰기만 쓸 수 있어요. 이름·전화번호 같은 개인정보는 넣지 말아주세요.")
+                        .font(.footnote).foregroundStyle(Bq.muted)
                     if let invalid { Text(invalid).font(.footnote).foregroundStyle(Bq.amberFg) }
                     Button(model.busy ? "정하는 중…" : NicknamePromptCopy.set) { ask = .set(Nickname.normalize(name)) }
                         .buttonStyle(SecondaryButtonStyle())
@@ -283,9 +310,10 @@ struct NicknamePromptSheet: View {
         }
         .background(Bq.page.ignoresSafeArea())
         // 계정 칸과 같은 확인 창 — 되돌릴 수 없는 결정이다
-        .confirmationDialog("닉네임을 '\(ask?.name ?? "")' 로 정할까요?", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }),
+        .confirmationDialog(NicknamePromptRules.confirmTitle(ask), isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }),
                             titleVisibility: .visible) {
-            Button("이 닉네임으로 정하기") {
+            // 안드로이드 NicknameLock — 그대로 쓰기의 확정 단추는 「이 이름 그대로 쓰기」, 새 이름은 「이 닉네임으로 정하기」
+            Button(NicknamePromptRules.confirmButton(ask)) {
                 if let a = ask {
                     Task {
                         switch a {
@@ -296,9 +324,9 @@ struct NicknamePromptSheet: View {
                 }
                 ask = nil
             }
-            Button("다시 고를게요", role: .cancel) { ask = nil }
+            Button(NicknamePromptCopy.retry, role: .cancel) { ask = nil }
         } message: {
-            Text("한 번 정하면 다시는 바꿀 수 없어요.")
+            Text(NicknamePromptCopy.confirmNote)
         }
     }
 }
