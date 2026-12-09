@@ -10,16 +10,16 @@
     "app/licenses/page.tsx": "3543fc5c32942d61dd989bc99ec84996fd4f57e43cd53723c30a88923e819d37",
     "app/privacy/page.tsx": "347a172f27fa0ac82caea9844cb583bc44f32aae4fde41714c96695dfc5679c6",
     "app/refund-policy/page.tsx": "25ce8d9ef6c6fb4dd5a241a176dc383b6efad77dc12ec0f5e8586d567917122e",
-    "app/terms/page.tsx": "9d86461d466a9fa5c5b76ff098f7650918f0a80fd2a891ba25b7014bbe7d4bb9",
+    "app/terms/page.tsx": "e5c860610b5bf8a0d867a8739c6826f92f928a607bfe0a757daa0a828a343e2e",
     "components/BibleCopyrightNotice.tsx": "b74cbdeaa178831526f5753ee5328bd852d7fe2c45d27150ec58b4e3a2a4373d",
     "components/DocIndex.tsx": "e81f649558e52902e5f5043db44128994b24363450e1183bc72a1029854cd6d6",
     "components/RefundPolicySummary.tsx": "3a891d7cd21350eddf39f622d2be796efab3229a8628acb9fb7e68b65cf5a055",
     "lib/bible-edition.ts": "0b009fe29ca8ba1d156f8d73da2e04fa7e6c3950652207297791048be14829c2",
     "lib/bible-translation.ts": "82be712a993ea6840c0df3e86523a783b6870cc1f5c2ba0095ad2d6ee4b722e5",
     "lib/business-info.ts": "c1f9a7c07b10a4b6b7ea0a2155308963c1978212ef0acf3204cb40d0959fe12c",
-    "lib/constants.ts": "c5afba4e1eeccd9d0922df3e7dd2d7cda43e35fa27dd2e2d6b3bac610e4498cd",
+    "lib/constants.ts": "aada70cbb1c6e921433849134df4d197c409be79c9715f9f1742fb1c203e3b37",
     "lib/distribution.ts": "e00255526f5fcf5a52e657c709ea535b398e09fa2e3f99ce9fff00eeeb3541da",
-    "lib/help-content.ts": "8e62e5b5b363825408babc4a920e6745e4a599462f46aac00d380dec82e7a732",
+    "lib/help-content.ts": "e5e8206f5171712c0f4ce1d7aaec6bd91f3811d5b7add84f9c58538494d594d0",
     "lib/page-metadata.ts": "147afec4977e69c6b976a7bfb35d8f808062aa6a3254b59357229cb263442c57",
     "lib/payment/annual-refund.ts": "47954c9856d40bd29f1dbd4271ab2e2876e85a9485a2e6d46a6a01d9236e04a9",
     "lib/payment/order-kind.ts": "b8c5cac5bb46be598c34fc0dd0e3a5a36b6e2780f6545c5ed917e25a7e37b32f",
@@ -715,7 +715,7 @@
           "tag": "p",
           "runs": [
             {
-              "text": "달란트는 구독 회원의 출석·퀴즈로 적립되는 무상 포인트로, 현금으로 구매·환전할 수 없습니다. 서비스 종료 시 달란트는 소멸되며 별도 보상하지 않습니다."
+              "text": "달란트는 서비스가 정한 활동(구독 회원의 출석·퀴즈·암송·모임 활동, 그리고 회원 누구나 받을 수 있는 친구 초대 보상)으로 적립되는 무상 포인트입니다. 달란트는 초장·다시 세운 돌·절기 정원 꾸미기에만 쓸 수 있으며, 현금으로 구매·환전하거나 다른 회원에게 넘길 수 없고, 구독·결제·유료 기능의 대가로 쓸 수 없습니다. 부정한 방법(여러 기기·계정을 이용한 반복 초대 등)으로 적립한 달란트는 회수할 수 있습니다. 서비스 종료 시 달란트는 소멸되며 별도 보상하지 않습니다."
             }
           ]
         },
@@ -4991,7 +4991,7 @@
           "tag": "li",
           "runs": [
             {
-              "text": "달란트로 초장·다시 세운 돌·절기 정원을 꾸밀 수 있어요."
+              "text": "친구 초대 보상은 누구나 받아요. 친구가 내 링크로 들어오면 나와 친구 모두 +1000, 가입하면 모두 +3000 달란트예요(들어온 보상은 하루 5명까지)."
             }
           ]
         },
@@ -4999,7 +4999,15 @@
           "tag": "li",
           "runs": [
             {
-              "text": "달란트는 돈으로 살 수 없어요. 직접 모으는 것만 가능해요."
+              "text": "달란트로 초장·다시 세운 돌·절기 정원을 꾸밀 수 있어요. 꾸미기 말고 다른 곳에는 쓸 수 없어요."
+            }
+          ]
+        },
+        {
+          "tag": "li",
+          "runs": [
+            {
+              "text": "달란트는 돈으로 살 수 없고, 현금으로 바꾸거나 다른 회원에게 넘길 수 없어요."
             }
           ]
         },
@@ -5865,7 +5873,7 @@
           "tag": "li",
           "runs": [
             {
-              "text": "달란트는 이용권이 있는 회원만 모을 수 있어요. 무료 회원도 준비된 해설을 평생 3구절까지 맛볼 수 있고, 이미 연 해설은 다시 볼 수 있어요."
+              "text": "달란트는 이용권이 있는 회원부터 모여요(친구 초대 보상은 누구나 받아요). 무료 회원도 준비된 해설을 평생 3구절까지 맛볼 수 있고, 이미 연 해설은 다시 볼 수 있어요."
             }
           ]
         },
