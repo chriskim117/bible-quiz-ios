@@ -20,6 +20,8 @@ struct ShortsView: View {
     @State private var openedSheet: ShortsSheetTarget?
     @State private var quiz: QuizLaunch?
     @State private var coach = false
+    /// 해설 쇼츠(카드의 「🎬 해설 보기」) — 전체 화면
+    @State private var commentary: CommentaryShortsLaunch?
 
     init(start: Int?, close: @escaping () -> Void, openLogin: @escaping () -> Void) {
         self.close = close
@@ -37,6 +39,9 @@ struct ShortsView: View {
         ZStack(alignment: .topLeading) {
             Bq.page.ignoresSafeArea()
             content
+                .fullScreenCover(item: $commentary) { launch in
+                    CommentaryShortsView(launch: launch) { commentary = nil }
+                }
             // 구절이 없는 화면(불러오는 중·오류)에도 닫는 길은 같은 자리에
             if model.items.isEmpty { ShortsCloseButton(onBg: false, action: close).padding(8) }
             if coach {
@@ -119,7 +124,8 @@ struct ShortsView: View {
                 ShortsPageView(item: model.items[k], current: k == model.page && pageIndex == i, model: model,
                                background: bg ? ShortsBackgrounds.name(forVerse: model.items[k].verseId) : nil,
                                insets: insets, animate: !reduceMotion, origin: ApiClient.shared.origin.absoluteString,
-                               openSheet: presentSheet(_:), openQuiz: openQuiz(_:), openLogin: openLogin, next: { step(+1) })
+                               openSheet: presentSheet(_:), openQuiz: openQuiz(_:), openCommentary: { openCommentary($0, bg: bg) },
+                               openLogin: openLogin, next: { step(+1) })
             }
         case .summary:
             summary(more: { step(+1) }, close: nil).padding(EdgeInsets(top: insets.top + 60, leading: 0, bottom: insets.bottom, trailing: 0))
@@ -138,6 +144,14 @@ struct ShortsView: View {
     private func openQuiz(_ verseId: Int) {
         model.stopAudio()
         quiz = QuizLaunch(entry: ShortsCopy.memorizeEntry(verseId))
+    }
+
+    /// 「🎬 해설 보기」 — 그 카드와 같은 그림으로 해설 쇼츠를 띄운다. 쇼츠의 듣기는 먼저 멈춘다
+    private func openCommentary(_ verseId: Int, bg: Bool) {
+        model.stopAudio()
+        let item = model.items.first { $0.verseId == verseId }
+        let background = bg ? ShortsBackgrounds.name(forVerse: verseId) : nil
+        commentary = CommentaryShortsLaunch(verseId: verseId, reference: item?.ref ?? "", background: background)
     }
 
     /// 끝 카드 — 「오늘 n절을 읽었어요 · 마음에 담은 구절 k」 + 더 넘기기(더 있을 때) + 담은 구절로 퀴즈 풀기(담은 것이 있을 때)
@@ -301,6 +315,7 @@ private struct ShortsPageView: View {
     let origin: String
     let openSheet: (ShortsSheetTarget) -> Void
     let openQuiz: (Int) -> Void
+    let openCommentary: (Int) -> Void
     let openLogin: () -> Void
     let next: () -> Void
     @ObservedObject private var narrator = Narrator.shared
@@ -336,15 +351,17 @@ private struct ShortsPageView: View {
                     .accessibilityLabel(ShortsCopy.pageDescription(item))
                     .accessibilityAction(named: item.liked ? "좋아요 취소" : "좋아요") { Task { await model.toggleLike(item.verseId) } }
                     .accessibilityAction(named: "다음 구절", next)
-                    Button { openQuiz(item.verseId) } label: {
-                        Text("✏️ \(ShortsCopy.memorize)").font(.body.weight(.bold))
-                            .foregroundStyle(onBg ? Bq.rgb(0x2C3627) : Bq.onAccent)
-                            .padding(.horizontal, 20).padding(.vertical, 12)
-                            .frame(minHeight: 44)
-                            .background(onBg ? Color.white.opacity(0.92) : Bq.accent, in: Capsule())
+                    // 퀴즈 · 해설 쇼츠 — 한 줄에 안 들어가면 두 줄로
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            memorizeButton(onBg: onBg)
+                            commentaryButton(onBg: onBg)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            memorizeButton(onBg: onBg)
+                            commentaryButton(onBg: onBg)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("shorts.memorize")
                     if current { notes(onBg: onBg) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -365,6 +382,35 @@ private struct ShortsPageView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         })
+    }
+
+    private func memorizeButton(onBg: Bool) -> some View {
+        Button { openQuiz(item.verseId) } label: {
+            Text("✏️ \(ShortsCopy.memorize)").font(.body.weight(.bold))
+                .foregroundStyle(onBg ? Bq.rgb(0x2C3627) : Bq.onAccent)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .frame(minHeight: 44)
+                .background(onBg ? Color.white.opacity(0.92) : Bq.accent, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("shorts.memorize")
+    }
+
+    /// 「🎬 해설 보기」 — 저장된 해설로 쇼츠식 화면(해설이 없는 절도 단추는 둔다)
+    private func commentaryButton(onBg: Bool) -> some View {
+        let ink: Color = onBg ? Color.white : Bq.body
+        let fill: Color = onBg ? Color.white.opacity(0.22) : Bq.softPanel
+        return Button { openCommentary(item.verseId) } label: {
+            Text(CommentaryShortsCopy.button).font(.body.weight(.bold))
+                .foregroundStyle(ink)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .frame(minHeight: 44)
+                .background(fill, in: Capsule())
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(CommentaryShortsCopy.buttonLabel)
+        .accessibilityIdentifier("shorts.commentary")
     }
 
     @ViewBuilder private func notes(onBg: Bool) -> some View {
@@ -394,7 +440,7 @@ private struct ShortsPageView: View {
             ShortsSideButton(glyph: "🌱", label: "해설", description: "해설 보기", onBg: onBg) {
                 openSheet(ShortsSheetTarget(kind: .deeper, verseId: item.verseId))
             }
-            ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: playing ? "듣기 정지" : "듣기", onBg: onBg) {
+            ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: ShortsCopy.audioDescription(loading: playing && narrator.loading, playing: playing), onBg: onBg) {
                 model.toggleAudio(item.verseId)
             }
             BqShareButton(request: .shorts(item, origin: origin, userCode: AuthModel.shared.user?.userCode)) {

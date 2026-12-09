@@ -48,9 +48,15 @@ final class GroupHomeModel: ObservableObject {
         await load()
     }
 
+    /// 요청 번호 — 모임을 바꾸는 사이 먼저 나간 응답이 늦게 와도 고른 모임 화면을 덮지 않는다(R2 P2-1)
+    private var loadSeq = 0
+
     func load() async {
+        loadSeq += 1
+        let my = loadSeq
         let key = snapshotKey
         let r = await GroupApi.get("/api/group")
+        guard GroupHomeRules.isCurrent(my, latest: loadSeq, sentKey: key, nowKey: snapshotKey) else { return }
         let s = GroupApi.decode(GroupStatus.self, r)
         if let s { status = s }
         failed = s == nil
@@ -187,6 +193,11 @@ final class GroupHomeModel: ObservableObject {
     }
 }
 
+/// 늦게 온 /api/group 응답을 받을지 — 가장 최근 요청이고, 보낸 뒤 고른 모임(x-bq-group)이 바뀌지 않았을 때만
+enum GroupHomeRules {
+    static func isCurrent(_ my: Int, latest: Int, sentKey: String, nowKey: String) -> Bool { my == latest && sentKey == nowKey }
+}
+
 private struct GroupConfirm: Identifiable {
     let id = UUID()
     let message: String
@@ -214,6 +225,8 @@ struct GroupHomeView: View {
     @ObservedObject private var auth: AuthModel = .shared
     @State private var share: BqShareRequest?
     @State private var boardOpen = false
+    @State private var newsOpen = false
+    @State private var newsCount: Int?
     @State private var forestOpen = false
     @State private var recordsOpen = false
 
@@ -371,6 +384,10 @@ struct GroupHomeView: View {
         GroupFold(title: "🗣️ 나눔 게시판", hint: GroupText.boardHint(boardCount), open: $boardOpen) {
             GroupBoardView(role: role, memberCount: memberCount(g), inviteUrl: inviteUrl, goal: g.goal) { boardCount = $0 }
         }
+        // 공유 게시판(2026-12-09, GroupNews.swift) — 리더·조원 모두, 나눔 게시판과 같은 접힘
+        GroupFold(title: GroupNewsText.title, hint: GroupNewsText.hint(newsCount), open: $newsOpen) {
+            GroupNewsView { newsCount = $0 }
+        }
         GroupProgressSection(progress: g.progress) { card = GroupNickname(id: $0) }
         GroupFold(title: "🌳 우리 모임 숲", hint: "전체 \((g.forest ?? []).count)그루", open: $forestOpen) {
             GroupForestSection(forest: g.forest ?? [], goal: g.goal, totals: g.forestTotals) { card = GroupNickname(id: $0) }
@@ -476,7 +493,9 @@ private struct GroupLoginSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            List { AccountSection(auth: auth) }
+            // 따로 된 로그인 화면(안드로이드 Login.kt) — 「게스트로 시작하기」·「돌아가기」는 시트를 닫는다
+            LoginView(leave: { dismiss() })
+                .commonDestinations()
                 .navigationTitle("로그인")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }

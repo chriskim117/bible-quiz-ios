@@ -48,6 +48,13 @@ enum GardenRouter {
         return Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
     }
 
+    /// 경로의 # 뒤 자리 이름(/garden#faith-tree → "faith-tree"). 없거나 비면 nil
+    static func fragment(_ raw: String) -> String? {
+        let parts = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[1].isEmpty else { return nil }
+        return String(parts[1])
+    }
+
     /// 안드로이드 화면이 부르는 경로 문자열을 iOS 행동으로 바꾼다.
     static func action(_ raw: String) -> GardenAction {
         let noFragment = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? raw
