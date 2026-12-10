@@ -6,6 +6,15 @@ import UIKit
 // 안드로이드는 시험 진행을 계정별 암호화 칸에 적어 두지만, iOS 는 이 화면이 살아 있는 동안만 기억한다(앱을 다시 열면 서버 기록으로 복구).
 
 struct CertUsage: Decodable, Equatable { var premium: Bool? = nil; var period: String? = nil; var used: Int? = nil; var limit: Int? = nil; var remaining: Int? = nil }
+
+extension CertUsage {
+    /// 무료(월 한도) 안내 — 이번 달 횟수를 아직 안 썼으면 「다음 달에」가 틀린 말이다(안드로이드 Cert.kt, 2026-12-06 검수)
+    static func freeNotice(_ u: CertUsage?) -> String {
+        (u?.remaining ?? 0) > 0
+            ? "암송 인증은 무료로 한 달에 1번이에요. 이번 달 도전이 남아 있어요."
+            : "암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요."
+    }
+}
 struct CertItem: Decodable, Equatable, Identifiable {
     let certNo: Int
     let bookId: Int
@@ -401,6 +410,9 @@ enum CertFileSheet: Identifiable {
         case .export(let f), .share(let f, _): return f.url
         }
     }
+    /// 시트가 닫힐 때 지울 임시 파일 — 지금 값이 있으면 그것, 없으면 띄울 때 쥐어 둔 것(R1-04)
+    static func leftover(current: URL?, staged: URL?) -> URL? { current ?? staged }
+
     var id: String {
         switch self {
         case .export(let f): return "e-" + f.id
@@ -414,6 +426,8 @@ struct CertView: View {
     @State private var book = 19
     @State private var chapter = "23"
     @State private var file: CertFileSheet?
+    /// 띄운 시트의 임시 파일 — onDismiss 때는 file 이 이미 nil 이라 따로 쥔다(R1-04)
+    @State private var staged: URL?
     @State private var toast: String?
     @Environment(\.gardenGo) private var go
 
@@ -443,7 +457,12 @@ struct CertView: View {
         .navigationTitle("암송 인증")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
-        .sheet(item: $file, onDismiss: { GardenShareFile.remove(file?.url); file = nil }) { f in
+        .onChange(of: file?.url) { u in if let u { staged = u } }
+        .sheet(item: $file, onDismiss: {
+            GardenShareFile.remove(CertFileSheet.leftover(current: file?.url, staged: staged))
+            staged = nil
+            file = nil
+        }) { f in
             switch f {
             case .export(let x):
                 GardenExportPicker(url: x.url) { saved in
@@ -452,7 +471,7 @@ struct CertView: View {
                     file = nil
                 }
             case .share(let x, let text):
-                GardenActivitySheet(items: [x.url, text]) { file = nil }
+                GardenActivitySheet(items: [x.url, text]) { GardenShareFile.remove(x.url); file = nil }
             }
         }
     }
@@ -558,7 +577,7 @@ struct CertView: View {
                 // 무료 계정(월 한도)이면 — 앱 안 결제가 켜졌을 때만 구독 단추(안드로이드 Cert.kt)
                 if model.list?.usage?.period == "month" { SubscribeCta(from: "cert").frame(maxWidth: .infinity) }
                 if model.list?.usage?.period == "month" {
-                    Text("암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요.").font(.body).foregroundStyle(Bq.title)
+                    Text(CertUsage.freeNotice(model.list?.usage)).font(.body).foregroundStyle(Bq.title)
                         .multilineTextAlignment(.center).padding(12).frame(maxWidth: .infinity)
                         .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line, lineWidth: 1))

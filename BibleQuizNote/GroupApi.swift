@@ -166,6 +166,12 @@ enum GroupDate {
         return formatter("M월 d일 a h:mm", tz: kst).string(from: d)
     }
 
+    /// 게시판 글·답의 작성 시각 「2026년 12월 10일 14:05」(12-10 사용자, 웹 koreanDateTimeLabel 과 같은 모양)
+    static func postTime(_ iso: String?) -> String {
+        guard let iso, let d = instant(iso) else { return "" }
+        return formatter("yyyy년 M월 d일 HH:mm", tz: kst).string(from: d)
+    }
+
     /// 「오후 08:05」
     static func hhmm(_ iso: String) -> String {
         guard let d = instant(iso) else { return "" }
@@ -240,14 +246,23 @@ struct GroupFold<Content: View>: View {
     let title: String
     let hint: String?
     @Binding var open: Bool
+    /// 모임 게시판 칸(board·news·qt·discussion·prayer)이면 제목 옆에 「(글 수) N」 — 펴면 읽음(GroupBoardBadges)
+    var board: String? = nil
     @ViewBuilder var content: () -> Content
+    @ObservedObject private var badges = GroupBoardBadges.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { open.toggle() } label: {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+                        HStack(alignment: .center, spacing: 6) {
+                            Text(title).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+                            if let board, let count = badges.count(board) {
+                                Text("(\(count))").font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)
+                                if badges.unread(board) { GroupNewBadge() }
+                            }
+                        }
                         if let hint { Text(hint).font(.subheadline).foregroundStyle(Bq.muted).multilineTextAlignment(.leading) }
                     }
                     Spacer(minLength: 0)
@@ -264,6 +279,9 @@ struct GroupFold<Content: View>: View {
             }
         }
         .bqCard()
+        // 편 채로 새 글이 들어와도 바로 읽음으로 — 웹 BoardFold 와 같다
+        .onChange(of: open) { o in if o, let board { badges.markRead(board) } }
+        .onChange(of: board.map { badges.unread($0) } ?? false) { u in if u, open, let board { badges.markRead(board) } }
     }
 }
 

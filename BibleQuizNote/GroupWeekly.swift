@@ -204,10 +204,13 @@ final class GroupWeeklyModel: ObservableObject {
             return
         }
         let v = GroupApi.decode(GroupMeetingState.self, r)
+        meetingFailed = v == nil
+        meetingLoaded = true
+        // 연결 끊김·5xx 는 일시 실패 — 지난 상태를 지우지 않는다. 지우면 따라가기 폴링 조건(session·member)이 거짓이 되어
+        // 폴링이 멈추고 다시 붙지 않았다(R2 P1-1). 간격 늘리기(GroupPollBackoff)는 meetingFailed 로 돈다
+        if v == nil, GroupMeetingSteps.keepOnFailure(r), meeting != nil { return }
         meetingEtag = v == nil ? nil : etag
         meeting = v
-        meetingLoaded = true
-        meetingFailed = v == nil
     }
 
     func loadComments() async {
@@ -337,6 +340,8 @@ struct GroupWeeklySection: View {
     let role: String
     let goal: GroupGoalProgress?
     let memberCount: Int
+    /// 「이번 주 모임」 바로 아래·「큐티 나눔」 위에 놓을 칸 — 공유 게시판(12-10 사용자)
+    var afterMeeting: AnyView? = nil
     @StateObject private var model = GroupWeeklyModel()
     @State private var qtOpen = false
     @State private var discussionOpen = false
@@ -347,13 +352,14 @@ struct GroupWeeklySection: View {
         VStack(alignment: .leading, spacing: 16) {
             GroupWeeklyPlanCard(model: model, openQt: { qtOpen = true })
             GroupMeetingCard(model: model, role: role)
-            GroupFold(title: "📖 큐티 나눔", hint: "이번 주 목표 장 본문에 응답을 남겨요", open: $qtOpen) {
+            if let afterMeeting { afterMeeting }
+            GroupFold(title: "📖 큐티 나눔", hint: "이번 주 목표 장 본문에 응답을 남겨요", open: $qtOpen, board: "qt") {
                 GroupQtSection(model: model, role: role) { Task { await model.loadComments() } }
             }
-            GroupFold(title: "💬 구절 토론", hint: "궁금한 구절을 묻고 답해요", open: $discussionOpen) {
+            GroupFold(title: "💬 구절 토론", hint: "궁금한 구절을 묻고 답해요", open: $discussionOpen, board: "discussion") {
                 GroupDiscussionSection(model: model, role: role)
             }
-            GroupFold(title: "🙏 기도 제목", hint: "우리 모임 사람만 볼 수 있어요", open: $prayerOpen) {
+            GroupFold(title: "🙏 기도 제목", hint: "우리 모임 사람만 볼 수 있어요", open: $prayerOpen, board: "prayer") {
                 GroupPrayerSection(model: model, memberCount: memberCount)
             }
         }
@@ -666,11 +672,14 @@ struct GroupQtSection: View {
         if answers.isEmpty {
             Text("아직 응답이 없어요. 첫 응답을 남겨 보세요.").font(.subheadline).foregroundStyle(Bq.muted)
         } else {
-            let per = 3
+            let per = 5 // 12-10 사용자: 모임 게시판은 모두 5개씩
             let pages = max(1, (answers.count + per - 1) / per)
             let pg = min(max(page, 0), pages - 1)
             ForEach(Array(answers.dropFirst(pg * per).prefix(per))) { a in
-                Text("\(a.author)\(a.mine == true ? " (나)" : "")  \(a.content)")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(a.author)\(a.mine == true ? " (나)" : "")  \(a.content)")
+                    GroupPostTime(iso: a.createdAt)
+                }
             }
             GroupPager(page: pg, pageCount: pages, label: "큐티 응답", total: answers.count) { page = $0 }
         }
@@ -680,6 +689,11 @@ struct GroupQtSection: View {
 
 private let groupQuestionChips = ["이 절에서 하나님은 어떤 분으로 보이나요", "이 말씀이 이번 주 내 삶의 어디를 건드리나요", "이 절에서 이해되지 않는 것은 무엇인가요"]
 
+/// 구절 토론 열기의 절 목록 — 어느 장 것인지
+enum GroupDiscussionRules {
+    static func chapterKey(bookId: Int, chapter: Int) -> String { "\(bookId):\(chapter)" }
+}
+
 struct GroupDiscussionSection: View {
     @ObservedObject var model: GroupWeeklyModel
     let role: String
@@ -687,6 +701,8 @@ struct GroupDiscussionSection: View {
     @State private var opening = false
     @State private var verses: [Verse]?
     @State private var verseId: Int?
+    /// verses 를 받은 장(「책:장」) — 목표 장이 바뀌었는지 가른다
+    @State private var versesKey: String?
     @State private var question = ""
     @State private var busy = false
     @State private var note: String?
@@ -714,7 +730,7 @@ struct GroupDiscussionSection: View {
                 Text(role == "leader" ? "아직 연 토론이 없어요. 위 ‘토론 열기’를 누르면 이번 주 목표 장의 절을 골라 바로 열 수 있어요. 성경 읽기 화면에서 절을 눌러 여는 방법도 있어요." : "리더가 토론을 열면 여기에 보여요.")
                     .font(.subheadline).foregroundStyle(Bq.muted)
             }
-            let per = 2
+            let per = 5 // 12-10 사용자: 모임 게시판은 모두 5개씩
             let pages = max(1, (discussions.count + per - 1) / per)
             let pg = min(max(page, 0), pages - 1)
             ForEach(Array(discussions.dropFirst(pg * per).prefix(per))) { d in item(d) }
@@ -726,9 +742,15 @@ struct GroupDiscussionSection: View {
     private func prepareOpener() async {
         guard opening else { return }
         if let goal = model.meeting?.goal {
-            if verses == nil {
+            // 목표 장이 바뀌면 예전 장의 절·고른 절을 버리고 다시 받는다(R2 P2-4)
+            let key = GroupDiscussionRules.chapterKey(bookId: goal.bookId, chapter: goal.chapter)
+            if verses == nil || versesKey != key {
+                verses = nil
+                verseId = nil
                 let list = await model.chapter(bookId: goal.bookId, chapter: goal.chapter) ?? []
+                guard model.meeting?.goal.map({ GroupDiscussionRules.chapterKey(bookId: $0.bookId, chapter: $0.chapter) }) == key else { return }
                 verses = list
+                versesKey = key
                 verseId = list.first?.id
             }
         } else if books.isEmpty {
@@ -804,8 +826,14 @@ struct GroupDiscussionSection: View {
     private func item(_ d: GroupComment) -> some View {
         GroupPanel {
             Text("\(d.reference ?? "") · \(d.author ?? "")").font(.subheadline).foregroundStyle(Bq.muted)
+            GroupPostTime(iso: d.createdAt)
             Text(d.content).bold()
-            ForEach(d.answers ?? []) { a in Text("│ \(a.author)  \(a.content)") }
+            ForEach(d.answers ?? []) { a in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("│ \(a.author)  \(a.content)")
+                    GroupPostTime(iso: a.createdAt).padding(.leading, 10)
+                }
+            }
             if (d.answersMeta?.total ?? 0) > (d.answers ?? []).count {
                 Text("답 \(d.answersMeta?.total ?? 0)개 · 나머지는 나눔 목록에서").font(.subheadline).foregroundStyle(Bq.muted)
             }
@@ -874,7 +902,7 @@ struct GroupPrayerSection: View {
             if prayers.isEmpty {
                 Text("아직 기도 제목이 없어요. 첫 제목을 남겨 보세요.").font(.subheadline).foregroundStyle(Bq.muted)
             } else {
-                let per = 4
+                let per = 5 // 12-10 사용자: 모임 게시판은 모두 5개씩
                 let pages = max(1, (prayers.count + per - 1) / per)
                 let pg = min(max(page, 0), pages - 1)
                 ForEach(Array(prayers.dropFirst(pg * per).prefix(per))) { p in row(p) }
@@ -890,6 +918,7 @@ struct GroupPrayerSection: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text((p.author ?? "") + (p.mine == true ? " (나)" : "")).font(.subheadline).foregroundStyle(Bq.muted)
+                    GroupPostTime(iso: p.createdAt)
                     Text(p.content + (p.editedAt != nil ? " (수정함)" : ""))
                     if p.mine == true {
                         GroupMineActions(id: p.id, content: p.content) { Task { await model.loadComments() } }

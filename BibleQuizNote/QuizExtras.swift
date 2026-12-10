@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 // 퀴즈 화면의 부속 — 안드로이드 1.1.31 과 같은 규칙(NativeRoutes.kt QuizEntry.parse · QuizViewModel Scope · QuizScreen Result ·
@@ -152,25 +153,369 @@ enum QuizListen {
     static func toggleLabel(on: Bool) -> String { on ? "자동 낭독 끄기" : "자동 낭독 켜기" }
 }
 
-/// 결과 화면의 「말씀 듣기」와 자동 낭독 스위치 — 스위치는 설정의 「채점 뒤 자동 낭독」(sound.tts)과 같은 값이다
+/// 결과 낭독의 상태와 글자 — 안드로이드 QuizNarrationController·NativeQuizListen 글자 그대로.
+/// 준비된 음원(/api/tts)을 먼저 틀고, 못 받으면 이 기기에 설치된 한국어 음성으로 읽는다(결과 화면만, 성경·정원 낭독은 하지 않는다).
+enum QuizNarrationRules {
+    enum Phase: Equatable { case idle, loading, playing }
+    enum Outcome: Equatable { case none, ended, stopped, failed, unavailable }
+
+    /// 단추 글자 — 받는 중·읽는 중에 누르면 멈춘다
+    static func buttonLabel(phase: Phase, deviceVoice: Bool, outcome: Outcome) -> String {
+        switch phase {
+        case .loading: return deviceVoice ? "기기 음성을 준비하는 중… (누르면 멈춤)" : "불러오는 중… (누르면 멈춤)"
+        case .playing: return deviceVoice ? "기기 음성으로 낭독 중 · 멈추기" : "⏹ 멈추기"
+        case .idle: return outcome == .failed || outcome == .unavailable ? "다시 듣기" : "🔊 말씀 듣기"
+        }
+    }
+
+    /// 단추 아래 한 줄 — 멈춰 있을 때만(읽는 동안은 비운다)
+    static func message(phase: Phase, outcome: Outcome, deviceVoice: Bool) -> String? {
+        guard phase == .idle else { return nil }
+        switch outcome {
+        case .none: return nil
+        case .ended: return deviceVoice ? "낭독을 마쳤어요. 준비된 음성을 받지 못해 이 기기의 음성으로 읽었어요." : "낭독을 마쳤어요."
+        case .stopped: return "낭독을 멈췄어요."
+        case .unavailable: return "음원을 받지 못했고 설치된 한국어 기기 음성을 찾지 못했어요. 기기의 음성 출력 설정에서 한국어 음성을 확인해 주세요."
+        case .failed: return "음원과 기기 음성으로 낭독하지 못했어요. 다시 시도해 주세요."
+        }
+    }
+
+    /// 지금 단계 — 기기 음성이면 그쪽 단계, 아니면 공용 낭독기(Narrator)가 이 절을 받는 중인지·읽는 중인지
+    static func phase(deviceVoice: Bool, devicePhase: Phase, remoteActive: Bool, narratorCurrent: Int?, narratorLoading: Bool, verseId: Int) -> Phase {
+        if deviceVoice { return devicePhase }
+        guard remoteActive, narratorCurrent == verseId else { return .idle }
+        return narratorLoading ? .loading : .playing
+    }
+
+    /// 기기 음성 고르기 — 한국어만, ko-KR 먼저, 품질 높은 것, 이름 순(안드로이드 koreanDeviceVoice). 내려받기·네트워크 합성은 요청하지 않는다
+    struct VoiceChoice: Equatable {
+        let identifier: String
+        let language: String
+        let quality: Int
+    }
+
+    static func koreanVoice(_ voices: [VoiceChoice]) -> VoiceChoice? {
+        voices
+            .filter { $0.language.lowercased().hasPrefix("ko") }
+            .sorted { a, b in
+                let ak = a.language == "ko-KR", bk = b.language == "ko-KR"
+                if ak != bk { return ak }
+                if a.quality != b.quality { return a.quality > b.quality }
+                return a.identifier < b.identifier
+            }
+            .first
+    }
+}
+
+/// 이 기기의 한국어 음성으로 한 번 읽기 — 안드로이드 NativeDeviceSpeech(속도 0.85·높이 0.8, 10초 안에 시작하지 못하면 실패)
+final class QuizDeviceSpeech: NSObject, AVSpeechSynthesizerDelegate {
+    enum Result { case ended, failed, unavailable, interrupted }
+
+    private let synth = AVSpeechSynthesizer()
+    private var generation = 0
+    private var current: AVSpeechUtterance?
+    private var onStart: (() -> Void)?
+    private var onEnd: ((Result) -> Void)?
+    private var timeout: DispatchWorkItem?
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func speak(_ text: String, onStart: @escaping () -> Void, onEnd: @escaping (Result) -> Void) {
+        stop()
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { onEnd(.failed); return }
+        let voices = AVSpeechSynthesisVoice.speechVoices().map {
+            QuizNarrationRules.VoiceChoice(identifier: $0.identifier, language: $0.language, quality: $0.quality.rawValue)
+        }
+        guard let pick = QuizNarrationRules.koreanVoice(voices), let voice = AVSpeechSynthesisVoice(identifier: pick.identifier) else {
+            onEnd(.unavailable); return
+        }
+        generation += 1
+        let ticket = generation
+        self.onStart = onStart
+        self.onEnd = onEnd
+        let u = AVSpeechUtterance(string: trimmed)
+        u.voice = voice
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.85
+        u.pitchMultiplier = 0.8
+        current = u
+        let t = DispatchWorkItem { [weak self] in
+            guard let self, ticket == self.generation else { return }
+            self.finish(.failed)
+        }
+        timeout = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: t)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        synth.speak(u)
+    }
+
+    /// 멈춘다 — 알림은 보내지 않는다(부르는 쪽이 이미 상태를 바꿨다)
+    func stop() {
+        generation += 1
+        timeout?.cancel(); timeout = nil
+        onStart = nil
+        onEnd = nil
+        current = nil
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+    }
+
+    private func finish(_ r: Result) {
+        let cb = onEnd
+        stop()
+        cb?(r)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, utterance === self.current else { return }
+            self.timeout?.cancel(); self.timeout = nil
+            let cb = self.onStart
+            self.onStart = nil
+            cb?()
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, utterance === self.current else { return }
+            self.finish(.ended)
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, utterance === self.current else { return }
+            self.finish(.interrupted)
+        }
+    }
+}
+
+/// 결과 낭독 한 판 — 안드로이드 QuizNarrationController. 음원이 실패하면 기기 음성으로 넘어간다
+@MainActor
+final class QuizNarration: ObservableObject {
+    typealias Phase = QuizNarrationRules.Phase
+    typealias Outcome = QuizNarrationRules.Outcome
+
+    @Published private(set) var outcome: Outcome = .none
+    @Published private(set) var deviceVoice = false
+    @Published private(set) var devicePhase: Phase = .idle
+    @Published private(set) var remoteActive = false
+
+    private let speech = QuizDeviceSpeech()
+    private var generation = 0
+
+    func phase(narrator: Narrator, verseId: Int) -> Phase {
+        QuizNarrationRules.phase(deviceVoice: deviceVoice, devicePhase: devicePhase, remoteActive: remoteActive,
+                                 narratorCurrent: narrator.current, narratorLoading: narrator.loading, verseId: verseId)
+    }
+
+    func play(verseId: Int, text: String, title: String) {
+        stop(announce: false)
+        generation += 1
+        let ticket = generation
+        remoteActive = true
+        Narrator.shared.play(verses: [(verseId, TTSPath.quiz(verseId))], title: title) { [weak self] ending in
+            guard let self, ticket == self.generation else { return }
+            switch ending {
+            case .finished: self.finish(.ended)
+            case .failed: self.fallback(text)
+            case .interrupted: self.stop(announce: true)
+            }
+        }
+    }
+
+    private func fallback(_ text: String) {
+        generation += 1
+        let ticket = generation
+        remoteActive = false
+        deviceVoice = true
+        devicePhase = .loading
+        outcome = .none
+        speech.speak(text, onStart: { [weak self] in
+            guard let self, ticket == self.generation else { return }
+            self.devicePhase = .playing
+        }, onEnd: { [weak self] r in
+            guard let self, ticket == self.generation else { return }
+            switch r {
+            case .ended: self.finish(.ended)
+            case .failed: self.finish(.failed)
+            case .unavailable: self.finish(.unavailable)
+            case .interrupted: self.stop(announce: true)
+            }
+        })
+    }
+
+    private func finish(_ o: Outcome) {
+        generation += 1
+        speech.stop()
+        remoteActive = false
+        devicePhase = .idle
+        outcome = o
+    }
+
+    /// 멈춘다 — announce 면 「낭독을 멈췄어요.」, 아니면 아무 말 없이(화면을 떠날 때·새로 틀 때)
+    func stop(announce: Bool = true) {
+        generation += 1
+        speech.stop()
+        if remoteActive { Narrator.shared.stop() }
+        remoteActive = false
+        deviceVoice = false
+        devicePhase = .idle
+        outcome = announce ? .stopped : .none
+    }
+}
+
+/// 결과 화면의 「말씀 듣기」와 자동 낭독 스위치 — 스위치는 설정의 「채점 뒤 자동 낭독」(sound.tts)과 같은 값이다.
+/// 자동 낭독은 이 화면이 맡는다(정답 900ms·오답 400ms 뒤, 안드로이드 NativeQuizListen). 화면을 떠나면 말없이 멈춘다
 struct QuizListenControls: View {
     let verseId: Int
     let title: String
+    let text: String
+    let correct: Bool
     @AppStorage(SoundPrefs.ttsKey) private var automatic = false
+    @StateObject private var narration = QuizNarration()
+    @ObservedObject private var narrator = Narrator.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let phase = narration.phase(narrator: narrator, verseId: verseId)
         VStack(spacing: 4) {
-            ListenButton(verseId: verseId, title: title)
+            Button(QuizNarrationRules.buttonLabel(phase: phase, deviceVoice: narration.deviceVoice, outcome: narration.outcome)) {
+                if phase == .idle { narration.play(verseId: verseId, text: text, title: title) } else { narration.stop() }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityIdentifier("listen.verse")
             Button(QuizListen.toggleLabel(on: automatic)) {
                 automatic.toggle()
-                if !automatic, Narrator.shared.current == verseId { Narrator.shared.stop() }
+                if !automatic { narration.stop() }
             }
             .font(.callout)
             .foregroundStyle(Bq.accentStrong)
             .frame(minHeight: 44)
             .accessibilityIdentifier("quiz.autoListen")
+            if let m = QuizNarrationRules.message(phase: phase, outcome: narration.outcome, deviceVoice: narration.deviceVoice) {
+                Text(m).font(.callout).foregroundStyle(Bq.body).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("listen.message")
+            }
         }
         .frame(maxWidth: .infinity)
+        .task(id: verseId) {
+            try? await Task.sleep(nanoseconds: UInt64(QuizListen.autoDelayMs(correct: correct)) * 1_000_000)
+            guard !Task.isCancelled, automatic, scenePhase == .active,
+                  narration.phase(narrator: narrator, verseId: verseId) == .idle, narration.outcome == .none else { return }
+            narration.play(verseId: verseId, text: text, title: title)
+        }
+        .onDisappear { narration.stop(announce: false) }
+        .onChange(of: scenePhase) { p in if p == .background { narration.stop() } }
+    }
+}
+
+// MARK: - 출제 취소 — 홈 .task 가 취소되면 결과를 오류로 보이지 않고 다음 등장 때 다시(R1-03)
+
+enum QuizCancel {
+    /// 이 요청을 「취소됨」으로 볼지 — 작업이 취소됐고 문제를 받지 못했으면(연결 오류 모양·429 재시도 중단).
+    /// 문제를 받았으면(.ok) 그대로 쓴다 — 받은 문제를 버리지 않는다. 다시 받을 때는 resume 이라 같은 문제가 돌아온다
+    static func isCancelled(_ taskCancelled: Bool, _ result: ApiResult) -> Bool {
+        guard taskCancelled else { return false }
+        if case .ok = result { return false }
+        return true
+    }
+}
+
+// MARK: - 문제 카드 빈칸·보기 — 안드로이드 QuizScreen Question(웹 QuizClient): 조사는 보기 안에, 문장에는 구두점만
+
+enum QuizBlankText {
+    /// 빈칸 번호의 조사 꼬리(quiz.blanks[no].suffix) — 없으면 ""
+    static func suffix(_ quiz: Quiz, _ no: Int) -> String {
+        guard let b = quiz.blanks, b.indices.contains(no) else { return "" }
+        return b[no].suffix ?? ""
+    }
+    /// 빈칸 칸의 글자 — 고르면 「고른 답+받침에 맞춘 조사」, 아니면 「빈칸 N」
+    static func hole(chosen: String?, no: Int, suffix: String) -> String {
+        guard let c = chosen else { return "빈칸 \(no + 1)" }
+        return CertJosa.with(c, suffix)
+    }
+    /// 빈칸 뒤 문장에 남길 구두점 — 본문의 꼬리(조사+구두점)에서 구두점만
+    static func punct(_ tail: String) -> String { CertJosa.split(tail).punct }
+    /// 보기 단추의 글자 — 보기에 조사를 붙여 보인다(고른 값은 조사 없는 보기 그대로 보낸다)
+    static func choice(_ option: String, suffix: String) -> String { CertJosa.with(option, suffix) }
+}
+
+/// 문제 위 참조 배지 — 안드로이드 ReferenceBadge(웹 rounded-full bg-sage-100 「📖 구절」, 제목으로 읽힌다)
+enum QuizReference {
+    static func badge(_ label: String) -> String { "📖 \(label)" }
+}
+
+struct QuizReferenceBadge: View {
+    let label: String
+    var body: some View {
+        Text(QuizReference.badge(label))
+            .font(.callout.weight(.bold))
+            .foregroundStyle(Bq.accentStrong)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Bq.softPanel, in: Capsule())
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("quiz.reference")
+    }
+}
+
+// MARK: - 오늘의 진행 — 안드로이드 QuizScreen TodayProgress: 점 7개(지금 것은 길게) + 「오늘 N번째 문제」
+
+enum QuizTodayProgress {
+    static let dots = 7
+    static func label(_ todayCount: Int) -> String { "오늘 \(todayCount)번째 문제" }
+    /// 점의 진하기 — 지금 것 1, 지난 것 0.7, 남은 것 0.25
+    static func opacity(index i: Int, todayCount: Int) -> Double {
+        let upto = min(todayCount, dots)
+        if i == upto - 1 { return 1 }
+        return i < upto ? 0.7 : 0.25
+    }
+    static func isCurrent(index i: Int, todayCount: Int) -> Bool { i == min(todayCount, dots) - 1 }
+}
+
+struct QuizTodayProgressView: View {
+    let todayCount: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<QuizTodayProgress.dots, id: \.self) { i in
+                Capsule()
+                    .fill(Bq.accent.opacity(QuizTodayProgress.opacity(index: i, todayCount: todayCount)))
+                    .frame(width: QuizTodayProgress.isCurrent(index: i, todayCount: todayCount) ? 24 : 6, height: 6)
+            }
+            Spacer(minLength: 0)
+            Text(QuizTodayProgress.label(todayCount)).font(.callout.weight(.medium)).foregroundStyle(Bq.muted)
+        }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(QuizTodayProgress.label(todayCount))
+        .accessibilityIdentifier("quiz.todayProgress")
+    }
+}
+
+/// 문제를 불러오는 동안의 자리 — 안드로이드 LoadingSkeleton(배지 하나·본문 두 줄·단추 하나의 옅은 막대), 읽기 도구에는 「문제 불러오는 중」
+struct QuizLoadingSkeleton: View {
+    static let accessibilityText = "문제 불러오는 중"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // 오래 걸리면 기도하시는 예수님(12-10 사용자, 0.35초 뒤에 나타난다 — JesusLoading.swift)
+            JesusLoadingView(message: "말씀을 준비하고 있어요", minHeight: 0)
+            Capsule().fill(Bq.softPanel).frame(width: 128, height: 28)
+            RoundedRectangle(cornerRadius: 8).fill(Bq.line.opacity(0.7)).frame(height: 24)
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 8).fill(Bq.line.opacity(0.7)).frame(width: g.size.width * 0.75, height: 24)
+            }
+            .frame(height: 24)
+            Capsule().fill(Bq.softPanel).frame(height: 48).padding(.top, 12)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bqCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.accessibilityText)
+        .accessibilityIdentifier("quiz.loading")
     }
 }
 
@@ -333,6 +678,22 @@ final class ReciteDrafts {
 }
 
 /// 쓰다 만 암송 — 본문 판이 같으면 채우고(restored), 다르거나 모르면 묻는다(offer)
+/// 암송 초안의 주인 — /api/auth/me 가 답했으면 안다(손님이면 user nil), 답하지 못했으면 모른다(R1-05)
+enum ReciteDraftOwner {
+    struct Who: Equatable { let known: Bool; let user: String? }
+
+    static func resolve(_ r: ApiResult) -> Who {
+        guard case .ok(_, let data) = r, let me = ApiClient.decode(MeResponse.self, data) else { return Who(known: false, user: nil) }
+        return Who(known: true, user: me.user?.userCode)
+    }
+
+    /// 새로 쓰기 시작하면 닫을 안내인가 — 제안(offer)만. 불러온 안내(restored)는 「지우고 새로 쓰기」가 남아야 한다
+    static func closesOffer(_ d: DraftNotice?) -> Bool {
+        if case .offer? = d { return true }
+        return false
+    }
+}
+
 enum DraftNotice: Equatable {
     case restored(age: String)
     case offer(text: String, age: String, stale: Bool)
@@ -595,6 +956,9 @@ enum QuizLimitCopy {
     /// 무료 한도에 닿은 사람에게만, 앱 안 결제가 켜졌을 때만(SubscribeCta 가 스스로 숨는다)
     static let subscribeLine = "구독하면 하루 \(paidDailyLimit)구절까지 풀 수 있어요."
     static let gardenAction = "그동안 심은 말씀 정원 둘러보기"
+    /// 안드로이드 Limit 의 글자 링크 — 첫 화면(/)으로
+    static let detailsLink = "오늘 남은 횟수 자세히 보기"
+    static let detailsPath = "/"
 
     /// 플랜이 없으면 무료(안드로이드 HomeViewModel free = user?.plan.isNullOrEmpty(), 손님도 무료)
     static func isFree(plan: String?) -> Bool { (plan ?? "").isEmpty }

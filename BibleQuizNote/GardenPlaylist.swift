@@ -5,7 +5,7 @@ import SwiftUI
 // GET /api/garden/playlist?mode=due|order|fruits → {premium,total,limited,items:[{verseId,reference,text,stage}]}.
 // 범위는 서버가 정한다 — 무료는 앞 3구절(FREE_GARDEN_PLAYLIST_PREVIEW)만 오고 limited=true, 구독은 전체. 앱은 늘리지 못한다.
 // 재생은 퀴즈 경로 낭독(TTSPath.quiz, 속도 1.0)을 기존 낭독기(Narrator)로 이어 읽는다 — 새 재생기를 두지 않는다.
-// 따라 읽기는 절 사이 3초 쉼(Narrator 의 따라 말할 시간), 끝나면 반복이 켜진 경우만 처음으로. 듣기만으로는 자라지 않는다.
+// 따라 읽기는 절 사이 10초 쉼(Narrator 의 따라 말할 시간), 끝나면 반복이 켜진 경우만 처음으로. 듣기만으로는 자라지 않는다.
 
 struct PlaylistItem: Decodable, Equatable {
     let verseId: Int
@@ -38,8 +38,8 @@ enum GardenPlaylist {
     static let modeIds: Set<String> = ["due", "order", "fruits"]
     /// lib/constants.ts FREE_GARDEN_PLAYLIST_PREVIEW
     static let freePreview = 3
-    /// 웹 FOLLOW_GAP_MS 3000
-    static let followGapSeconds = 3
+    /// 웹 FOLLOW_GAP_MS 10000 (12-09 사용자: 3초는 짧다)
+    static let followGapSeconds = 10
     static let title = "내 정원 듣기"
 
     // 문장 — 안드로이드 PlaylistCard 와 같다
@@ -443,7 +443,7 @@ struct GardenPlaylistCard: View {
             }
         }
         HStack(spacing: 6) {
-            chip("🗣 따라 읽기 3초", on: model.follow) { model.toggleFollow() }
+            chip("🗣 따라 읽기 10초", on: model.follow) { model.toggleFollow() }
             chip("🔁 반복", on: model.repeatOn) { model.toggleRepeat() }
         }
         if model.limited {

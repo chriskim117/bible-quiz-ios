@@ -112,7 +112,7 @@ struct LibraryView: View {
                 } else if model.failed {
                     GardenRetry(message: "서재를 불러오지 못했어요.") { Task { await model.load(shelf: shelf) } }
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    JesusLoadingView()
                 }
             }
             .padding(16)
@@ -274,7 +274,7 @@ struct LibraryCourseView: View {
                 } else if model.failed {
                     GardenRetry(message: "코스를 불러오지 못했어요.") { Task { await model.load() } }
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    JesusLoadingView()
                 }
             }
             .padding(16)

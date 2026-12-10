@@ -6,6 +6,14 @@ import UIKit
 struct UserReportReply: Decodable, Equatable {
     var ok: Bool?
     var userCode: String?
+    /// 오류 제보 감사(12-10) — 로그인 회원의 kind bug, 하루 1번 +3000. 못 받았으면 0·없음
+    var reward: Int?
+}
+
+/// 오류 제보 감사 문구 — 웹 components/talent-reward-copy.ts REPORT_REWARD_HINT·reportRewardLine 과 글자 그대로
+enum ReportCopy {
+    static let rewardHint = "로그인한 채 오류를 제보하면 감사의 뜻으로 3000 달란트를 드려요 (하루 1번)"
+    static func rewardLine(_ amount: Int) -> String { "감사의 뜻으로 \(GroupDate.number(amount)) 달란트를 드렸어요 🎁" }
 }
 
 @MainActor
@@ -15,7 +23,8 @@ final class SupportReportModel: ObservableObject {
     static let unknown = "접수 여부를 확인하지 못했어요. 중복으로 보내기 전에 내 문의 내역을 확인해 주세요."
 
     @Published var kind = "bug"
-    @Published var message = ""
+    /// 고치기 시작하면 앞선 오류 문장을 걷는다(안드로이드 ReportController.message — error = null)
+    @Published var message = "" { didSet { if message != oldValue, editable { error = nil } } }
     @Published private(set) var sending = false
     @Published private(set) var done: UserReportReply?
     @Published private(set) var error: String?
@@ -90,6 +99,7 @@ struct SupportReportCard: View {
             .font(.body).foregroundStyle(Bq.muted).buttonStyle(.plain).multilineTextAlignment(.leading)
         if let done = model.done {
             Text("보내주셔서 고맙습니다 🌿 확인하고 고쳐 나갈게요.").font(.body)
+            if let r = done.reward, r > 0 { Text(ReportCopy.rewardLine(r)).font(.body.bold()).foregroundStyle(Bq.accentStrong) }
             if let code = done.userCode { Text("회신이 필요하면 내 코드 \(code) 로 찾아 연락드려요.").font(.body).foregroundStyle(Bq.muted) }
             Button("하나 더 보내기") { model.reset() }.buttonStyle(SecondaryButtonStyle())
         } else {
@@ -99,6 +109,7 @@ struct SupportReportCard: View {
             .pickerStyle(.menu)
             .tint(Bq.body)
             .disabled(!model.editable)
+            if model.kind == "bug" { Text(ReportCopy.rewardHint).font(.footnote).foregroundStyle(Bq.muted) }
             TextField("어떤 화면에서 무엇이 잘못됐는지 적어주시면 큰 도움이 돼요.", text: $model.message, axis: .vertical)
                 .lineLimit(4...10)
                 .textFieldStyle(.roundedBorder)

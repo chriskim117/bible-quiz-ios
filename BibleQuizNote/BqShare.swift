@@ -17,6 +17,17 @@ enum BqShare {
 
     static var origin: String { ApiClient.shared.origin.absoluteString }
 
+    /// 스토리 카드 받기 — 회원 카드에는 내 초대 코드가 든다(private 응답). 디스크 캐시에 남기지 않는다(R2 P2-3, Api.swift 와 같은 규칙: urlCache=nil)
+    static let storySession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpCookieStorage = HTTPCookieStorage.shared
+        config.httpShouldSetCookies = true
+        config.httpCookieAcceptPolicy = .always
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
     static func label(_ ch: BqShareChannel) -> String {
         switch ch {
         case .kakao: return "카카오톡"
@@ -49,7 +60,8 @@ enum BqShare {
         await api.ensureSession()
         var r = api.request(path, method: "GET")
         r.setValue("image/png", forHTTPHeaderField: "Accept")
-        guard let res = try? await URLSession.shared.data(for: r), let http = res.1 as? HTTPURLResponse else { return nil }
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let res = try? await storySession.data(for: r), let http = res.1 as? HTTPURLResponse else { return nil }
         let data = res.0
         guard http.statusCode == 200, !data.isEmpty, UIImage(data: data) != nil else { return nil }
         let short = http.value(forHTTPHeaderField: "x-bq-short-url")

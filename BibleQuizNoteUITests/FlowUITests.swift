@@ -19,10 +19,12 @@ final class FlowUITests: XCTestCase {
         }
     }
 
+    /// 홈 안의 퀴즈(2026-12-09 — 안드로이드처럼 홈에 첫 문제가 열린 채). 환영 안내는 따로 시험한다(testHomeOpensQuizInline)
     func testQuizPickSubmitAndNext() {
         let app = XCUIApplication()
-        app.launchArguments = ["-startTab", "quiz"]
+        app.launchArguments = ["-startTab", "quiz", "-onboarded", "YES"]
         app.launch()
+        XCTAssertTrue(app.buttons["home.help"].waitForExistence(timeout: 30), "퀴즈가 홈 안에 열리지 않았다(머리줄이 없다)")
 
         // 빈칸마다 첫 보기를 고른다(맞고 틀림은 상관없다 — 채점 흐름만 본다)
         let first = app.buttons["quiz.choice.0.0"]
@@ -48,7 +50,7 @@ final class FlowUITests: XCTestCase {
 
     func testReciteHintAndSubmit() {
         let app = XCUIApplication()
-        app.launchArguments = ["-startTab", "quiz"]
+        app.launchArguments = ["-startTab", "quiz", "-onboarded", "YES"]
         app.launch()
         let recite = app.segmentedControls.buttons["암송 모드"]
         XCTAssertTrue(recite.waitForExistence(timeout: 30))
@@ -85,7 +87,7 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["shorts.memorize"].firstMatch.waitForExistence(timeout: 10), "넘긴 장이 보이지 않는다")
         shot("shorts-2")
         app.buttons["shorts.close"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["home.startQuiz"].firstMatch.waitForExistence(timeout: 15), "닫은 뒤 홈으로 돌아오지 않았다")
+        XCTAssertTrue(app.buttons["home.help"].firstMatch.waitForExistence(timeout: 15), "닫은 뒤 홈으로 돌아오지 않았다")
         shot("shorts-closed-home")
     }
 
@@ -104,12 +106,17 @@ final class FlowUITests: XCTestCase {
         shot("stats")
     }
 
+    /// 설정 → 「내 계정」 → (손님이라) 따로 된 로그인 화면 — 안드로이드 Login.kt 와 같은 단추 글자
     func testLoginButtonsPreview() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "settings", "-previewLoginButtons", "YES"]
         app.launch()
-        XCTAssertTrue(app.buttons["카카오로 계속하기"].waitForExistence(timeout: 20), "카카오 단추가 없다")
-        XCTAssertTrue(app.buttons["구글로 계속하기"].exists)
+        let account = app.buttons["settings.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 20), "설정에 「내 계정」 줄이 없다")
+        account.tap()
+        XCTAssertTrue(app.buttons["카카오로 시작하기"].waitForExistence(timeout: 20), "카카오 단추가 없다")
+        XCTAssertTrue(app.buttons["구글로 시작하기"].exists)
+        XCTAssertTrue(app.buttons["login.support"].exists, "「로그인할 수 없나요?」 줄이 없다")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple")).firstMatch.exists, "Apple 단추가 없다")
         shot("login-buttons")
     }
@@ -132,19 +139,57 @@ final class FlowUITests: XCTestCase {
         shot("iap-review-buy-scrolled")
     }
 
+    /// 설정에는 「내 계정」 진입 줄만 — 누르면 손님(CI)은 로그인 화면이 따로 열린다(안드로이드 /account → /login)
     func testSettingsAccountSection() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "settings"]
         app.launch()
-        // 운영 서버가 Apple 로그인을 켜기 전에는 「손님으로 이용 중」, 켠 뒤에는 Apple 로그인 단추 — 둘 중 하나는 있어야 한다
-        let guest = app.staticTexts["손님으로 이용 중"]
-        let apple = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple")).firstMatch
-        XCTAssertTrue(guest.waitForExistence(timeout: 20) || apple.exists, "계정 칸이 보이지 않는다")
-        shot("settings-account")
+        let account = app.buttons["settings.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 20), "설정에 「내 계정」 줄이 없다")
+        XCTAssertFalse(app.buttons["account.withdraw"].exists, "설정 첫 화면에 계정 칸(탈퇴 단추)이 남아 있다")
         // 사용자 차단(App Store 1.2) — 「차단한 사용자」 칸은 로그인한 회원에게만. CI 는 손님이라 없어야 한다
-        if guest.exists {
-            XCTAssertFalse(app.staticTexts["차단한 사용자"].exists, "손님에게 차단 목록 칸이 보인다")
-        }
+        let blockedOnRoot = app.staticTexts["차단한 사용자"].exists
+        account.tap()
+        // 손님 — 로그인 화면: 제목 「로그인」과 (서버가 Apple 을 켰으면 Apple 단추, 아니면 「(준비 중)」 단추와 게스트 상자)
+        let title = app.navigationBars["로그인"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "로그인 화면이 열리지 않았다")
+        let apple = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple")).firstMatch
+        let guest = app.buttons["login.guest"]
+        XCTAssertTrue(apple.waitForExistence(timeout: 20) || guest.exists, "로그인 수단도 게스트 상자도 없다")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "카카오로 시작하기")).firstMatch.exists, "카카오 단추가 없다")
+        XCTAssertFalse(blockedOnRoot, "손님에게 차단 목록 칸이 보인다")
+        shot("settings-account-login")
+    }
+
+    /// 홈 — 머리줄(로고·제목·「?」) 아래 퀴즈가 첫 문제가 열린 채 있다(전체 화면 덮개·닫기 단추 없음). 환영 안내를 닫으면 문제 카드로 내려간다
+    func testHomeOpensQuizInline() {
+        let app = XCUIApplication()
+        app.launch()
+        let start = app.buttons["onboarding.intro.start"]
+        if start.waitForExistence(timeout: 15) { start.tap() }
+        XCTAssertTrue(app.buttons["home.help"].waitForExistence(timeout: 30), "홈 머리줄의 「?」 단추가 없다")
+        XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 30), "홈에 문제가 열리지 않았다")
+        XCTAssertFalse(app.buttons["닫기"].exists, "홈의 퀴즈에 덮개 닫기 단추가 있다")
+        XCTAssertFalse(app.buttons["home.startQuiz"].exists, "옛 「오늘의 문제 풀기」 단추가 남아 있다")
+        shot("home-inline-quiz")
+        app.buttons["home.help"].tap()
+        XCTAssertTrue(app.navigationBars["앱 사용 정보"].waitForExistence(timeout: 15), "「?」가 앱 사용 정보를 열지 않았다")
+    }
+
+    /// 글자 크기 — 나란한 세 칸(보통·크게·아주 크게), 「작게」 없음
+    func testTextScaleThreeSegments() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "settings", "-textScale", "small"]
+        app.launch()
+        let normal = app.buttons["settings.textScale.normal"]
+        var swipes = 0
+        while !normal.waitForExistence(timeout: 2) && swipes < 8 { app.swipeUp(); swipes += 1 }
+        XCTAssertTrue(normal.exists, "글자 크기 「보통」 칸이 없다")
+        XCTAssertTrue(app.buttons["settings.textScale.large"].exists)
+        XCTAssertTrue(app.buttons["settings.textScale.xlarge"].exists)
+        XCTAssertFalse(app.buttons["settings.textScale.small"].exists, "「작게」가 남아 있다")
+        XCTAssertTrue(normal.isSelected, "옛 「작게」 저장값이 「보통」으로 읽히지 않는다")
+        XCTAssertTrue(app.staticTexts["이 기기에만 저장돼요."].exists)
     }
 
     func testBibleOpenGenesisOneAndNext() {

@@ -48,9 +48,15 @@ final class GroupHomeModel: ObservableObject {
         await load()
     }
 
+    /// 요청 번호 — 모임을 바꾸는 사이 먼저 나간 응답이 늦게 와도 고른 모임 화면을 덮지 않는다(R2 P2-1)
+    private var loadSeq = 0
+
     func load() async {
+        loadSeq += 1
+        let my = loadSeq
         let key = snapshotKey
         let r = await GroupApi.get("/api/group")
+        guard GroupHomeRules.isCurrent(my, latest: loadSeq, sentKey: key, nowKey: snapshotKey) else { return }
         let s = GroupApi.decode(GroupStatus.self, r)
         if let s { status = s }
         failed = s == nil
@@ -187,6 +193,11 @@ final class GroupHomeModel: ObservableObject {
     }
 }
 
+/// 늦게 온 /api/group 응답을 받을지 — 가장 최근 요청이고, 보낸 뒤 고른 모임(x-bq-group)이 바뀌지 않았을 때만
+enum GroupHomeRules {
+    static func isCurrent(_ my: Int, latest: Int, sentKey: String, nowKey: String) -> Bool { my == latest && sentKey == nowKey }
+}
+
 private struct GroupConfirm: Identifiable {
     let id = UUID()
     let message: String
@@ -214,6 +225,8 @@ struct GroupHomeView: View {
     @ObservedObject private var auth: AuthModel = .shared
     @State private var share: BqShareRequest?
     @State private var boardOpen = false
+    @State private var newsOpen = false
+    @State private var newsCount: Int?
     @State private var forestOpen = false
     @State private var recordsOpen = false
 
@@ -248,6 +261,9 @@ struct GroupHomeView: View {
         .environment(\.groupPush, { path.append($0) })
         .environment(\.groupGo, go)
         .task { await model.start() }
+        // 게시판 칸 「(글 수) N」 — 진입·복귀·모임 바꿈 때 다시 받는다
+        .task(id: "\(model.generation):\(model.status?.selectedGroupId ?? "")") { await GroupBoardBadges.shared.refresh(force: true) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in Task { await GroupBoardBadges.shared.refresh() } }
         // 탭은 한 번 만들어지면 살아 있어 start 가 다시 돌지 않는다 — 로그인·로그아웃·계정 전환 때 새로 받는다
         .onChange(of: auth.user?.userCode) { _ in Task { await model.reloadForAccountChange() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await model.load() } }
@@ -360,7 +376,7 @@ struct GroupHomeView: View {
             Text("모임을 불러오지 못했어요.")
             Button("다시 시도") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
         } else {
-            Text("불러오는 중…").frame(maxWidth: .infinity)
+            JesusLoadingView()
         }
     }
 
@@ -368,8 +384,8 @@ struct GroupHomeView: View {
 
     @ViewBuilder private func sharedSections(_ g: GroupInfo, role: String, inviteUrl: String?) -> some View {
         OnboardingHint("group.first")
-        GroupFold(title: "🗣️ 나눔 게시판", hint: GroupText.boardHint(boardCount), open: $boardOpen) {
-            GroupBoardView(role: role, memberCount: memberCount(g), inviteUrl: inviteUrl, goal: g.goal) { boardCount = $0 }
+        GroupFold(title: "🗣️ 나눔 게시판", hint: GroupText.boardHint(boardCount), open: $boardOpen, board: "board") {
+            GroupBoardView(role: role, memberCount: memberCount(g), inviteUrl: inviteUrl, goal: g.goal) { boardCount = $0; Task { await GroupBoardBadges.shared.refresh() } }
         }
         GroupProgressSection(progress: g.progress) { card = GroupNickname(id: $0) }
         GroupFold(title: "🌳 우리 모임 숲", hint: "전체 \((g.forest ?? []).count)그루", open: $forestOpen) {
@@ -382,9 +398,16 @@ struct GroupHomeView: View {
         }
     }
 
+    /// 공유 게시판(2026-12-09, GroupNews.swift) — 12-10 사용자: 「이번 주 모임」과 「큐티 나눔」 사이에 놓는다(GroupWeeklySection 이 꽂는다)
+    private var newsFold: AnyView {
+        AnyView(GroupFold(title: GroupNewsText.title, hint: GroupNewsText.hint(newsCount), open: $newsOpen, board: "news") {
+            GroupNewsView { newsCount = $0; Task { await GroupBoardBadges.shared.refresh() } }
+        })
+    }
+
     @ViewBuilder private func leader(_ g: GroupInfo) -> some View {
         let inviteUrl = g.inviteCode.map { "\(origin)/join/\($0)" }
-        GroupWeeklySection(role: "leader", goal: g.goal, memberCount: memberCount(g))
+        GroupWeeklySection(role: "leader", goal: g.goal, memberCount: memberCount(g), afterMeeting: newsFold)
         GroupCard {
             Text(g.name).font(Bq.display(19, relativeTo: .headline)).bold()
             Text("조원 \(g.members?.count ?? 0) / \(g.maxMembers ?? 0)명").font(.subheadline).foregroundStyle(Bq.muted)
@@ -457,7 +480,7 @@ struct GroupHomeView: View {
     }
 
     @ViewBuilder private func member(_ g: GroupInfo) -> some View {
-        GroupWeeklySection(role: "member", goal: g.goal, memberCount: memberCount(g))
+        GroupWeeklySection(role: "member", goal: g.goal, memberCount: memberCount(g), afterMeeting: newsFold)
         // 조원 응답에는 초대 코드가 없어 inviteUrl 은 nil — 웹과 같다
         sharedSections(g, role: "member", inviteUrl: nil)
         GroupCard {
@@ -476,7 +499,9 @@ private struct GroupLoginSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            List { AccountSection(auth: auth) }
+            // 따로 된 로그인 화면(안드로이드 Login.kt) — 「게스트로 시작하기」·「돌아가기」는 시트를 닫는다
+            LoginView(leave: { dismiss() })
+                .commonDestinations()
                 .navigationTitle("로그인")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }

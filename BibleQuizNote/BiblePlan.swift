@@ -135,7 +135,7 @@ struct BiblePlanScreen: View {
                 BibleTextLink(title: "계획 그만두기") { confirmStop = true }
             }
         } else if model.error == nil {
-            Text("불러오는 중…").foregroundStyle(Bq.muted)
+            JesusLoadingView()
         }
     }
 

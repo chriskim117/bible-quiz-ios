@@ -102,7 +102,7 @@ struct GardenListView: View {
                 Text(k.title).font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                 Text(k.description).font(.body).foregroundStyle(Bq.muted)
                 if model.kind == "fruit" || model.kind == "stage4" {
-                    Button("믿음의 나무 보러 가기") { go("/garden") }.buttonStyle(SecondaryButtonStyle())
+                    Button("믿음의 나무 보러 가기") { go("/garden#faith-tree") }.buttonStyle(SecondaryButtonStyle())
                 }
                 list
                 GardenTextLink(title: "돌아가기") { go(k.back) }.frame(maxWidth: .infinity).padding(.top, 20)
@@ -147,7 +147,7 @@ struct GardenListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Bq.amberBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
-            Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted).frame(maxWidth: .infinity).padding(.vertical, 40)
+            JesusLoadingView()
         }
     }
 

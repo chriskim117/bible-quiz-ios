@@ -324,8 +324,13 @@ struct SupportReportsView: View {
                         }
                     }
                 } else {
-                    Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
+                    JesusLoadingView()
                 }
+                // 안드로이드 ReportsScreen 맨 아래 — 「설정으로 돌아가기」
+                Button(SettingsCopy.backToSettings) { go("/settings") }
+                    .font(.body).foregroundStyle(Bq.muted).underline()
+                    .frame(maxWidth: .infinity, minHeight: 44).padding(.top, 8)
+                    .accessibilityIdentifier("reports.backToSettings")
             }
             .font(.body)
             .foregroundStyle(Bq.body)

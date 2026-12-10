@@ -103,6 +103,12 @@ enum HelpText {
         return out
     }
 
+    /// 구독 길 상자의 문장 — 구독 절(id premium)의 요약. 없거나 비면 nil(상자를 그리지 않는다)
+    static func premiumPath(_ help: HelpReply) -> String? {
+        guard let s = help.sections.first(where: { $0.id == "premium" })?.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        return s
+    }
+
     /// FAQ 답이면 그 절의 요약·요점을, 아니면 서버 문장을
     static func replyText(_ answer: HelpChatReply, sections: [HelpSection]) -> String? {
         if answer.source == "faq", let s = sections.first(where: { $0.id == answer.sectionId }) {
@@ -173,6 +179,7 @@ struct HelpView: View {
     @State private var input = ""
     @Environment(\.bqGo) private var go
     @Environment(\.openURL) private var openURL
+    @ObservedObject private var subscribe = SubscribeAvailability.shared
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -191,6 +198,18 @@ struct HelpView: View {
 
                     if let help = model.help {
                         index(help, proxy: proxy)
+                        // 앱 안 결제가 켜졌을 때만 — 색인 아래 구독 길 하나(안드로이드 Help.kt HelpPathBox: 구독 절 요약 + 「구독하기」)
+                        if subscribe.available, let summary = HelpText.premiumPath(help) {
+                            VStack(spacing: 8) {
+                                Text(summary).font(.body).multilineTextAlignment(.center)
+                                SubscribeCta(from: "help")
+                            }
+                            .foregroundStyle(Bq.accentStrong)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .accessibilityIdentifier("help.premiumPath")
+                        }
                         noticeFold
                         if model.noticeFailed {
                             Button("공지 다시 불러오기") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
@@ -210,8 +229,6 @@ struct HelpView: View {
                                     }
                                 }
                                 .padding(.top, 12)
-                                // 앱 안 결제가 켜졌을 때만 — 구독 길 하나(안드로이드 Help.kt help)
-                                if s.id == "premium" { SubscribeCta(from: "help").padding(.top, 12) }
                             }
                             .id(s.id)
                         }
@@ -224,7 +241,7 @@ struct HelpView: View {
                         Button("다시 시도") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
                         Button("오프라인 사용법 읽기") { go("/offline/help.html") }.font(.body).underline()
                     } else {
-                        Text("불러오는 중…").font(.body).foregroundStyle(Bq.muted)
+                        JesusLoadingView()
                     }
                     CopyrightFooter()
                 }
@@ -401,7 +418,7 @@ struct HelpView: View {
         Task { await model.ask(q) }
     }
 
-    private var humanPath: some View {
+    @ViewBuilder private var humanPath: some View {
         VStack(spacing: 4) {
             Text("여기서 풀리지 않으면 사람에게 물어보세요").font(.body.weight(.bold))
             Button("고객지원으로 문의하기") { go("/support") }.font(.body).underline()
@@ -415,6 +432,11 @@ struct HelpView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // 안드로이드 Help.kt 맨 아래 — 「퀴즈로 돌아가기」(첫 화면으로)
+        Button("퀴즈로 돌아가기") { go("/") }
+            .font(.body).foregroundStyle(Bq.muted).underline()
+            .frame(maxWidth: .infinity).padding(.top, 14)
+            .accessibilityIdentifier("help.backToQuiz")
     }
 }
 

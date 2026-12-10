@@ -166,7 +166,7 @@ struct GardenGiftPassView: View {
                     card(v)
                     Text("퀴즈도, 해설도, 우리 조와 나누는 것도 — 말씀 습관에 필요한 걸 넉넉하게.").font(.footnote).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
                 } else {
-                    Text("불러오는 중…").font(.body).foregroundStyle(Bq.muted)
+                    JesusLoadingView()
                 }
             }
             .frame(maxWidth: 448)

@@ -48,6 +48,9 @@ enum SeasonText {
         }
     }
     /** 「2027-02-10」 → 「2월 10일」 */
+    /// 열린 날은 모두, 아직 안 열린 날은 바로 다음 하루만(웹 lib/season-days.ts isShownDay, 12-09)
+    static func shownDay(it day: Int, hasVerse: Bool, openCount: Int) -> Bool { hasVerse || day <= openCount + 1 }
+
     static func md(_ date: String?) -> String {
         guard let date else { return "" }
         let p = date.split(separator: "-").compactMap { Int($0) }
@@ -125,7 +128,7 @@ struct SeasonDetailView: View {
                     if model.failed {
                         GardenRetry(message: "절기를 불러오지 못했어요.") { Task { await model.load() } }
                     } else {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                        JesusLoadingView()
                     }
                 }
                 CopyrightFooter()
@@ -169,7 +172,7 @@ struct SeasonDetailView: View {
                 ProgressView(value: Double(d.planted ?? 0), total: Double(max(total, 1))).tint(Bq.accent)
                 Text("\(d.planted ?? 0) / \(total)").font(.callout.weight(.semibold)).foregroundStyle(Bq.body)
             }
-            ForEach(d.items ?? []) { it in
+            ForEach((d.items ?? []).filter { SeasonText.shownDay(it: $0.day, hasVerse: $0.verse != nil, openCount: s.openCount ?? 0) }) { it in
                 SeasonVerseRow(label: SeasonText.md(it.opensOn), verse: it.verse, opened: it.day <= (s.openCount ?? 0)) { go("/?verse=\($0)") }
             }
         }
@@ -249,7 +252,7 @@ struct SeasonAdventView: View {
                 } else if model.failed {
                     GardenRetry(message: "말씀을 불러오지 못했어요.") { Task { await model.load() } }
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    JesusLoadingView()
                 }
                 CopyrightFooter()
             }
@@ -276,7 +279,7 @@ struct SeasonAdventView: View {
                 Text("놓친 날의 말씀도 언제든 풀 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
             }
             .bqCard()
-            ForEach(d.items ?? []) { it in
+            ForEach((d.items ?? []).filter { SeasonText.shownDay(it: $0.day, hasVerse: $0.verse != nil, openCount: d.openCount ?? 0) }) { it in
                 SeasonVerseRow(label: "12월 \(it.day)일", verse: it.verse, opened: it.day <= (d.openCount ?? 0)) { go("/?verse=\($0)") }
             }
         }
