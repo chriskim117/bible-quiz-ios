@@ -1,7 +1,7 @@
 import SwiftUI
 
 // 퀴즈 결과 카드 셋(선물 → 해설 → 나눔) — 안드로이드 ResultCards.kt·ResultCardModels.kt(웹 ResultView 와 같은 순서).
-// 판매하지 않는 앱이라 구독 권유 단추는 두지 않는다(사실 문장만). 해설 열기는 서버가 한도·달란트를 따진다.
+// 판매하지 않는 앱이라 구독 권유 단추는 두지 않는다(사실 문장만). 해설 열기는 서버가 한도를 따진다(달란트로는 열지 않는다, 2026-12-09).
 
 // MARK: - 해설(말씀 더 깊이)
 
@@ -36,6 +36,8 @@ struct DeeperReportReply: Decodable { var content: DeeperCommentary? = nil; var 
 
 enum DeeperText {
     static let unknownReport = "접수 여부를 확인하지 못했어요. 중복 제보를 막기 위해 문의 내역에서 먼저 확인해 주세요."
+    /** 제보 뒤 문의 내역 단추(안드로이드 ResultCards DeeperCard) */
+    static let reportsLink = "문의 내역에서 접수 확인"
 
     /** 무료 이용으로 열 수 없는 경우의 안내. nil 이면 단추를 보인다 */
     static func lockedNotice(_ st: DeeperStatus) -> String? {
@@ -44,7 +46,8 @@ enum DeeperText {
         if !premium && c.cached != true {
             return "이 구절은 아직 해설이 준비되지 않았어요. 해설이 있는 구절에서 무료로 맛볼 수 있어요(맛보기 횟수는 쓰지 않았어요)."
         }
-        if !premium && c.unlocked != true && c.trial?.available != true && (st.balance ?? 0) < (c.cost ?? 30) {
+        // 달란트로 여는 길은 없다(2026-12-09 꾸미기 전용) — 보유 달란트와 무관하게 막는다
+        if !premium && c.unlocked != true && c.trial?.available != true {
             return "해설 카드는 구독 회원부터 열려요."
         }
         return nil
@@ -58,7 +61,7 @@ enum DeeperText {
         if c.unlocked == true { return "해설 카드 다시 열기" }
         if c.trial?.available == true { return "해설 카드 무료 맛보기" }
         if st.premium == true { return "해설 카드 열기 · 구독 무료" }
-        return "해설 카드 열기 · \(c.cost ?? 30) 달란트"
+        return "해설 카드 열기" // 해설을 달란트로 열지 않는다(2026-12-09)
     }
 }
 
@@ -167,6 +170,7 @@ final class DeeperModel: ObservableObject {
 struct DeeperCardView: View {
     @StateObject private var model: DeeperModel
     @State private var reportOpen = false
+    @State private var reportsOpen = false
     @State private var reason = ""
     /// 해설 끝 「내 말로 한 줄」(말씀 순환 1-2) — 구절 카드 안에서는 같은 입력칸이 따로 있어 끈다
     private let showLine: Bool
@@ -181,10 +185,18 @@ struct DeeperCardView: View {
             HStack {
                 Text("🌱 말씀 더 깊이").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(model.status == nil ? (model.statusFailed ? "" : "보유 달란트 확인 중") : model.status?.premium == true ? "구독 이용 중 🌿" : "보유 \(model.status?.balance ?? 0) 달란트")
+                // 해설은 달란트로 열지 않는다(2026-12-09 꾸미기 전용) — 보유 달란트를 여기서 보이지 않는다(안드로이드 ResultCards 와 같다)
+                Text(model.status?.premium == true ? "구독 이용 중 🌿" : "")
                     .font(.footnote).foregroundStyle(Bq.muted)
             }
             main
+            // 안드로이드 DeeperCard — 제보 뒤 「문의 내역에서 접수 확인」(문의 내역 화면을 연다)
+            if model.report != nil {
+                Button(DeeperText.reportsLink) { reportsOpen = true }
+                    .font(.footnote).foregroundStyle(Bq.accentStrong)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("deeper.reports")
+            }
             if let e = model.error {
                 Text(e).font(.body).foregroundColor(GardenStyle.warn)
                 if model.retryable { Button(model.opening ? "다시 여는 중…" : "다시 열기") { Task { await model.open() } }.buttonStyle(SecondaryButtonStyle()).disabled(model.opening) }
@@ -192,6 +204,7 @@ struct DeeperCardView: View {
         }
         .bqCard()
         .task { await model.load() }
+        .sheet(isPresented: $reportsOpen) { DeeperReportsSheet() }
         .alert("어떤 점이 어색했나요? (선택)", isPresented: $reportOpen) {
             TextField("예: 본문과 다른 이야기가 섞여 있어요", text: $reason)
             Button("제보 보내기") { Task { await model.sendReport(reason) } }
@@ -205,9 +218,6 @@ struct DeeperCardView: View {
         // 저장본(CommentaryStore)은 상태 확인 전·상태를 못 받았을 때도 보인다
         if let content = model.content {
             contentView(content)
-            if model.report != nil {
-                Text("접수 내용은 설정의 문의 내역에서 확인할 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
-            }
         } else if let st = model.status {
             let c = st.commentary ?? DeeperCommentaryStatus()
             let daily = st.commentaryDailyVerses ?? 5
@@ -232,9 +242,6 @@ struct DeeperCardView: View {
                 }
                 Text("구독 회원은 새 해설을 하루 \(daily)구절까지 열 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
                 SubscribeCta(from: "commentary") { Task { await model.load() } }
-            }
-            if model.report != nil {
-                Text("접수 내용은 설정의 문의 내역에서 확인할 수 있어요.").font(.footnote).foregroundStyle(Bq.muted)
             }
         } else if model.statusFailed {
             Text("해설 상태를 확인하지 못했어요. 다시 시도해 주세요.").font(.body)
@@ -267,6 +274,21 @@ struct DeeperCardView: View {
     }
 }
 
+/// 문의 내역 시트 — 해설 카드는 퀴즈 결과·여정·구절 카드 어디에나 있어 공통 화면 스택이 없을 수 있다. 시트 안에 스택을 따로 둔다
+struct DeeperReportsSheet: View {
+    @State private var path: [CommonRoute] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            SupportReportsView()
+                .commonDestinations()
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+        }
+        .environment(\.bqGo, BqGoAction { p in if let r = CommonRoute(path: p) { path.append(r) } })
+    }
+}
+
 // MARK: - 말씀 선물
 
 struct VerseGiftReply: Decodable, Equatable { let code: String; let url: String; var paidWith: String? = nil; var balance: Int? = nil }
@@ -293,7 +315,7 @@ final class VerseGiftModel: ObservableObject {
         if let r, r.ok, let g = r.decode(VerseGiftReply.self) {
             gift = g
         } else if r?.error?.code == "INSUFFICIENT" {
-            error = "이번 주 무료 선물 1번을 보냈어요. 이후에는 달란트 100이 필요해요. 구독 회원은 말씀 선물이 무제한이에요."
+            error = "이번 주 무료 선물을 다 보냈어요. 구독 회원은 말씀 선물이 무제한이에요."
         } else if r == nil {
             error = "연결에 실패했어요"
         } else {
@@ -326,7 +348,6 @@ struct VerseGiftCardView: View {
                         .buttonStyle(PrimaryButtonStyle())
                         BqShareButton(request: .verseGift(url: url, origin: ApiClient.shared.origin.absoluteString)) { Text("보내기") }.buttonStyle(SecondaryButtonStyle()).frame(width: 96)
                     }
-                    if g.paidWith == "talent" { Text("달란트로 보냈어요 (잔액 \(g.balance ?? 0))").font(.footnote).foregroundStyle(Bq.muted) }
                 } else {
                     TextField("한 줄 마음 얹기 (선택) — 예: 오늘 이 말씀이 너를 지키길", text: $model.message)
                         .padding(.horizontal, 12).frame(minHeight: 48)
@@ -334,7 +355,7 @@ struct VerseGiftCardView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
                     Button(model.busy ? "만드는 중…" : "선물 만들기") { Task { await model.create() } }
                         .buttonStyle(PrimaryButtonStyle()).disabled(model.busy)
-                    Text("매주 1개 무료 · 이후 달란트 100 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
+                    Text("매주 1개 무료 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
                 }
                 if let e = model.error { Text(e).font(.body).foregroundColor(GardenStyle.warn) }
                 // 무료 선물 한도에 닿았을 때 — 구독이면 무제한이라는 말 바로 아래(안드로이드 ResultCards gift)

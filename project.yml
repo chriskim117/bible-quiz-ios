@@ -10,7 +10,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
-# 카카오톡 공유(KakaoSDKShare). 키(KAKAO_NATIVE_APP_KEY)가 비면 SDK 를 깨우지 않는다
+# 카카오톡 공유(KakaoSDKShare)·카카오톡 로그인(KakaoSDKAuth·KakaoSDKUser). 키(KAKAO_NATIVE_APP_KEY)가 비면 SDK 를 깨우지 않는다
 packages:
   KakaoSDK:
     url: https://github.com/kakao/kakao-ios-sdk
@@ -39,6 +39,11 @@ targets:
         product: KakaoSDKTemplate
       - package: KakaoSDK
         product: KakaoSDKShare
+      # 카카오톡 앱 로그인(KakaoTalkLoginBridge) — 같은 키·같은 kakao<키> 스킴(돌아오는 주소 kakao<키>://oauth)
+      - package: KakaoSDK
+        product: KakaoSDKAuth
+      - package: KakaoSDK
+        product: KakaoSDKUser
     settings:
       base:
         # 유입 두 줄기(설계 ACQUISITION-KAKAO-INSTAGRAM-DESIGN-20261130) — 둘 다 앱에 실리는 공개 값. 비면 지금처럼 기기 공유 시트만.
@@ -80,11 +85,12 @@ targets:
           - CFBundleURLName: com.biblequiznote.app.open
             CFBundleURLSchemes:
               - biblequiznote
-          # 카카오톡 「앱에서 열기」 실행 값(kakao<키>://kakaolink?path=…)
+          # 카카오톡 「앱에서 열기」 실행 값(kakao<키>://kakaolink?path=…)·카카오톡 로그인에서 돌아오는 주소(kakao<키>://oauth)
           - CFBundleURLName: com.biblequiznote.app.kakao
             CFBundleURLSchemes:
               - $(KAKAO_URL_SCHEME)
-        # 카카오 SDK(카카오톡 공유)·인스타 스토리 공유가 여는 앱이 있는지 묻는 주소
+        # 카카오 SDK(카카오톡 공유·로그인)·인스타 스토리 공유가 여는 앱이 있는지 묻는 주소 — 카카오 iOS 문서의 허용 목록
+        # (kakaokompassauth = 카카오톡 로그인, kakaolink = 공유, kakaoplus = 채널). 카카오톡 로그인 확인은 kakaokompassauth://authorize
         LSApplicationQueriesSchemes:
           - kakaokompassauth
           - kakaolink

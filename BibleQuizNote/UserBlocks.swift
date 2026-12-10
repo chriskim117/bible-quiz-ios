@@ -14,6 +14,10 @@ enum UserBlockText {
     static let done = "차단했어요. 설정 › 차단한 사용자에서 풀 수 있어요."
     static let groupLocalOnly = "차단하지 못해 이 기기에서만 가렸어요."
     static let groupOffline = "연결이 끊겨 이 기기에서만 가렸어요."
+    /// 손님이 모임 글을 차단하려 할 때 — 안드로이드 GroupBoard.block(LOGIN + 이 문구)
+    static let groupLoginLocalOnly = "차단하려면 로그인이 필요해요 — 지금은 이 기기에서만 가렸어요."
+    /// 연결 끊김(안드로이드 UserBlocks.post Network)
+    static let network = "연결을 확인한 뒤 다시 시도해 주세요."
     static let settingsTitle = "차단한 사용자"
     static let settingsBody = "차단한 사람의 나눔과 모임 글은 보이지 않아요. 상대에게는 알리지 않아요."
     static let empty = "차단한 사람이 없어요."
@@ -59,7 +63,7 @@ struct UserBlockClient {
     func block(_ target: UserBlockTarget) async -> UserBlockResult {
         let r = await send("POST", "/api/blocks", target.body)
         switch r {
-        case .ok: return .blocked
+        case .ok: return UserBlockRules.okBody(r) ? .blocked : .failed(UserBlockText.failed)
         case .http(401, _): return .loginRequired
         case .http: return .failed(GroupApi.message(r, UserBlockText.failed))
         case .network(let m): return .offline(m)
@@ -96,11 +100,28 @@ enum UserBlockRules {
         }
     }
 
+    /// 서버가 2xx 와 함께 {ok:true} 를 줬는가 — 안드로이드 UserBlocks.post 는 이것이 아니면 「차단하지 못했어요」
+    static func okBody(_ r: ApiResult) -> Bool {
+        guard case .ok(_, let data) = r,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return (obj["ok"] as? Bool) == true
+    }
+
+    /// 공유 게시판 — 안드로이드 GroupNewsController.block: 이 기기에서 가리지 않고 문구만(성공이면 다시 읽기)
+    static func newsOutcome(_ r: UserBlockResult) -> (notice: String, reload: Bool) {
+        switch r {
+        case .blocked: return (UserBlockText.done, true)
+        case .loginRequired: return (UserBlockText.loginRequired, false)
+        case .failed(let m): return (m, false)
+        case .offline: return (UserBlockText.network, false)
+        }
+    }
+
     /// 모임 — 실패하면 웹처럼 이 기기에서만 가린다(눈앞에서 치우기는 지킨다)
     static func groupOutcome(_ r: UserBlockResult) -> (notice: String, hideLocally: Bool, reload: Bool) {
         switch r {
         case .blocked: return (UserBlockText.done, false, true)
-        case .loginRequired: return (UserBlockText.groupLocalOnly, true, false)
+        case .loginRequired: return (UserBlockText.groupLoginLocalOnly, true, false)
         case .failed(let m): return (m == UserBlockText.failed ? UserBlockText.groupLocalOnly : m, true, false)
         case .offline: return (UserBlockText.groupOffline, true, false)
         }

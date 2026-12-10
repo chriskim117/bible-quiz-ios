@@ -42,6 +42,14 @@ extension BqShareRequest {
                        description: "성경 퀴즈 노트에서 함께 말씀을 외워요 🌿", imageUrl: ShareKit.appIcon(origin: origin), story: .invite(code))
     }
 
+    /// 구절 카드 「↗ 카드로 건네기」 /v/{절-내 코드} — 안드로이드 LoopUi.kt GiveSection 과 같은 글·제목·그림
+    static func verseCard(verseId: Int, reference: String, origin: String, userCode: String? = nil) -> BqShareRequest {
+        let url = ShortLink.verseURL(origin: origin, verseId: verseId, userCode: userCode)
+        return BqShareRequest(subject: "성경 퀴즈 노트", item: .text("\(reference) — 성경 퀴즈 노트\n\(url)"), url: url,
+                              title: "\(reference) — 성경 퀴즈 노트", imageUrl: ShareKit.verseFeedImage(origin: origin, verseId: verseId),
+                              imageWidth: 800, imageHeight: 400, story: .verse(verseId))
+    }
+
     /// 말씀 쇼츠 /v/{절-내 코드} (ShortsView) — 카드 그림은 쇼츠 배경(본문 없음). 2026-12-01 말씀 순환 3-1: 장 단위 웹 성경 대신 그 구절 착륙
     static func shorts(_ item: ShortsItem, origin: String, userCode: String? = nil) -> BqShareRequest {
         BqShareRequest(subject: "성경 퀴즈 노트", item: .text(ShortsCopy.shareText(item, origin: origin, userCode: userCode)),
