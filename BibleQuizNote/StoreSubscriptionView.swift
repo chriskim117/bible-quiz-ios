@@ -2,10 +2,27 @@ import SwiftUI
 
 /// 「내 이용권」 — 안드로이드 NativeAccessScreen(이용권 상태·구독 혜택·구독하기)과 NativeBillingScreen 의 「지금 구독」 카드(Play 구독 관리)를 합친 화면.
 /// 구매는 서버 /api/features 의 appleIap 이 켜졌을 때만 연다. 꺼져 있으면 「구매를 제공하지 않습니다」 한 줄만(웹 결제 안내·링크 없음).
+/// 「지금 로그인한 계정」 글자 — 안드로이드 NativeBilling.kt AccessAccount 와 같은 모양. iOS 는 Apple 로그인도 있어 수단에 Apple 을 더한다
+enum AccessAccount {
+    static func name(nickname: String?, userCode: String?) -> String {
+        let code = userCode?.trimmingCharacters(in: .whitespaces) ?? ""
+        return (nickname ?? "닉네임 없음") + (code.isEmpty ? "" : " · 내 코드 \(code)")
+    }
+    static func providers(_ p: MeResponse.Providers?) -> String {
+        var names: [String] = []
+        if p?.kakao == true { names.append("카카오") }
+        if p?.google == true { names.append("구글") }
+        if p?.apple == true { names.append("Apple") }
+        return "로그인 수단: " + (names.isEmpty ? "확인할 수 없음" : names.joined(separator: "·"))
+    }
+}
+
 struct SubscriptionView: View {
     @StateObject private var store = StoreCheckout()
-    @State private var web: WebPage?
+    /// 약관·방침은 앱에 든 원문(native-legal.json)으로 연다 — 웹을 열면 사이트 메뉴로 웹 결제 화면까지 갈 수 있다(App Store 3.1.1, 2026-12-10)
+    @State private var legal: LegalSheet?
     @State private var loginOpen = false
+    @ObservedObject private var auth = AuthModel.shared
 
     var body: some View {
         ScrollView {
@@ -15,6 +32,7 @@ struct SubscriptionView: View {
                     .accessibilityAddTraits(.isHeader)
                 OnboardingHint("access")
                 Text(store.iapOn ? StoreCopy.note : StoreCopy.noSale).foregroundStyle(Bq.body)
+                accountBox
                 statusLine
                 if let sub = store.status?.subscription { currentCard(sub) }
                 if store.iapOn && !store.loading && store.statusError == nil && store.status?.subscription == nil {
@@ -37,9 +55,35 @@ struct SubscriptionView: View {
         .background(Bq.page.ignoresSafeArea())
         .navigationTitle("내 이용권")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $web) { SafariView(url: $0.url).ignoresSafeArea() }
-        .task { await store.load() }
+        .sheet(item: $legal) { doc in
+            NavigationStack {
+                HelpLegalView(document: doc.id, anchor: nil)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { legal = nil } } }
+            }
+        }
+        .task {
+            async let s: Void = store.load()
+            async let a: Void = auth.refresh()
+            _ = await (s, a)
+        }
         .refreshable { await store.load() }
+    }
+
+    /// 지금 어느 계정인지 먼저 — 이용권은 계정에 붙는다(안드로이드 NativeBillingScreen 「지금 로그인한 계정」, 웹 data-access-account).
+    /// 이용권 조회가 로그인 상태라고 답했고 /api/auth/me 의 본인 값이 있을 때만
+    @ViewBuilder private var accountBox: some View {
+        if store.status?.loggedIn == true, let u = auth.user {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("지금 로그인한 계정").font(.body.weight(.bold)).foregroundStyle(Bq.body)
+                Text(AccessAccount.name(nickname: u.nickname, userCode: u.userCode)).font(.body).foregroundStyle(Bq.body)
+                Text(AccessAccount.providers(u.providers ?? auth.me?.providers)).font(.body).foregroundStyle(Bq.muted)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("access.account")
+        }
     }
 
     @ViewBuilder private var statusLine: some View {
@@ -54,7 +98,17 @@ struct SubscriptionView: View {
         } else if store.status?.subscription == nil && store.status?.lapsedRetry != nil {
             Text("결제가 안 돼 구독 기능이 잠겨 있어요. 결제수단을 확인해 주세요.").foregroundStyle(Bq.body)
         } else if let sub = store.status?.subscription {
-            Text("이용 만료일: \(StoreCopy.date(sub.currentPeriodEnd))").foregroundStyle(Bq.body)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("이용 만료일: \(StoreCopy.date(sub.currentPeriodEnd))").foregroundStyle(Bq.body)
+                // 무료·선물 기간 뒤에 이어진 결제 기간(2026-12-08)
+                if let u = sub.upcomingPaid {
+                    Text(StoreCopy.upcoming(u)).foregroundStyle(Bq.body).accessibilityIdentifier("store.upcomingPaid")
+                }
+                // 받은 기간이 남아 구매 카드가 없다 — 이유와 「언제부터」(2026-12-08)
+                if store.iapOn && StoreCopy.mustWait(sub) {
+                    Text(StoreCopy.waitUntil(sub.currentPeriodEnd)).foregroundStyle(Bq.muted).accessibilityIdentifier("store.waitUntil")
+                }
+            }
         } else if store.status?.loggedIn == true {
             Text("현재 이용 중인 이용권이 없습니다. 구매할 때와 같은 로그인 수단인지 확인해 주세요.").foregroundStyle(Bq.body)
         } else {
@@ -122,8 +176,8 @@ struct SubscriptionView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(StoreCopy.renewalTerms).font(.footnote).foregroundStyle(Bq.muted)
             HStack(spacing: 16) {
-                Button("이용약관") { open("/terms") }
-                Button("개인정보처리방침") { open("/privacy") }
+                Button("이용약관") { legal = LegalSheet(id: "terms") }
+                Button("개인정보처리방침") { legal = LegalSheet(id: "privacy") }
             }
             .font(.footnote)
             .foregroundStyle(Bq.accent)
@@ -137,10 +191,10 @@ struct SubscriptionView: View {
         }
     }
 
-    private func open(_ path: String) {
-        web = WebPage(url: URL(string: ApiClient.shared.origin.absoluteString + path)!)
-    }
 }
+
+/// 구독 화면에서 여는 약관 문서 하나(native-legal.json 의 이름)
+struct LegalSheet: Identifiable { let id: String }
 
 /// 구독 화면의 로그인 시트 — 모임 화면 GroupLoginSheet 와 같은 구성(계정 칸 하나), 로그인되면 닫힌다
 private struct StoreLoginSheet: View {
@@ -148,7 +202,9 @@ private struct StoreLoginSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            List { AccountSection(auth: auth) }
+            // 따로 된 로그인 화면(안드로이드 Login.kt) — 「게스트로 시작하기」·「돌아가기」는 시트를 닫는다
+            LoginView(leave: { dismiss() })
+                .commonDestinations()
                 .navigationTitle("로그인")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }

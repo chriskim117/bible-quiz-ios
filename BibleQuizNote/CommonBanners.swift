@@ -74,7 +74,9 @@ enum AuthLostText {
     private static let keep = "이 화면의 입력은 지우지 않았어요. 로그인하기 전에 필요한 내용은 따로 옮겨 두세요."
     static func text(_ kind: String) -> String {
         switch kind {
-        case "session-gone": return "이 기기의 로그인이 끊겼어요. 다른 기기에서 로그인했거나 로그인이 만료된 거예요 — 한 계정은 한 기기에서만 쓸 수 있어요. 다시 로그인하면 기록은 그대로 이어져요. \(keep)"
+        // 안드로이드와 같은 짜임(끊김 → ONE_DEVICE_NOTICE → 이어짐). 한 기기 문장은 iOS 상수(AuthModel.oneDeviceNotice) —
+        // iOS 로그인 창은 임시 세션(prefersEphemeralWebBrowserSession)이라 안드로이드의 「브라우저 로그인은 함께 유지」가 맞지 않는다
+        case "session-gone": return "이 기기의 로그인이 끊겼어요. 다른 기기에서 로그인했거나 로그인이 만료된 거예요. \(AuthModel.oneDeviceNotice) 다시 로그인하면 기록은 그대로 이어져요. \(keep)"
         case "still-signed-in": return "로그인 상태는 그대로예요. 잠깐의 오류였던 것 같아요."
         case "check-failed": return "로그인 상태를 확인하지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요. \(keep)"
         case "checking": return "로그인 상태를 확인하고 있어요."

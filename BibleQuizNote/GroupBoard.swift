@@ -99,8 +99,8 @@ struct GroupMyListPage: Decodable, Equatable {
 }
 
 enum GroupBoardText {
-    /// 한 번에 보이는 글 — 서버 한 쪽(20)을 4개씩 나눠 본다
-    static let view = 4
+    /// 한 번에 보이는 글 — 서버 한 쪽(20)을 5개씩 나눠 본다(12-10 사용자: 모임 게시판은 모두 5개씩)
+    static let view = 5
     /// lib/pagination COMMENTS_PER_PAGE
     static let serverPage = 20
     static let feedbackNoteMax = 60
@@ -115,6 +115,9 @@ enum GroupBoardText {
     static let limitGroupPost = "나눔·질문 글쓰기는 구독에 포함돼요. 들어주기와 답하기는 지금도 무료예요."
     static let limitRelay = "함께 외우기에서 절 맡기는 구독에 포함돼요. 들어주기는 무료로 참여할 수 있어요."
     static let networkRetry = "연결이 끊겼어요. 새 소식 확인하기로 접수 상태를 확인한 뒤 다시 시도해주세요."
+    /// 나눔 글쓰기 실패 — 연결 끊김일 때만 접수 확인 안내(입력 보존). 서버가 거절했으면 nil(위 notice 에 서버 문장이 뜬다, R2 P2-2)
+    static let postUnknown = "저장을 확인하지 못했어요. 입력은 보존했으니 새 소식 확인하기로 접수 여부를 확인해 주세요."
+    static func postFailureLine(network: Bool) -> String? { network ? postUnknown : nil }
 
     static func millis(_ iso: String?) -> Double? {
         guard let iso, let d = GroupDate.instant(iso) else { return nil }
@@ -259,9 +262,13 @@ final class GroupBoardModel: ObservableObject {
     func unhide(_ code: String) { prefs.show(code); hidden = prefs.hidden() }
     func unhideAll() { prefs.showAll(); hidden = prefs.hidden() }
 
+    /// 마지막 글쓰기 실패가 연결 끊김이었는가 — 그때만 「접수 여부를 확인해 주세요」를 보인다(R2 P2-2). 서버 거절은 notice(서버 문장)만
+    @Published private(set) var lastPostNetworkFailure = false
+
     func post(_ body: [String: Any], firstPage: Bool = false) async -> Bool {
         busy = true
         notice = nil
+        lastPostNetworkFailure = false
         // 409 NICKNAME_REQUIRED → 닉네임 확정 창, 정하면 같은 글을 다시 보낸다(NicknamePrompt.swift)
         let r = await NicknameGate.send({ await GroupApi.post("/api/group/comments", body) })
         switch r {
@@ -273,6 +280,7 @@ final class GroupBoardModel: ObservableObject {
             if status == 403 && GroupApi.code(r) == "PREMIUM_REQUIRED" { limitHit = true }
         case .network:
             notice = GroupBoardText.networkRetry
+            lastPostNetworkFailure = true
         }
         busy = false
         return GroupApi.isOk(r)
@@ -707,7 +715,7 @@ struct GroupComposer: View {
                     let ok = await b.post(["kind": kind, "verseId": v, "content": content.trimmingCharacters(in: .whitespacesAndNewlines)], firstPage: true)
                     saving = false
                     if ok { content = ""; picked = nil; open = false }
-                    else { error = "저장을 확인하지 못했어요. 입력은 보존했으니 새 소식 확인하기로 접수 여부를 확인해 주세요." }
+                    else { error = GroupBoardText.postFailureLine(network: b.lastPostNetworkFailure) }
                 }
             }
             .buttonStyle(.borderedProminent).tint(Bq.accent)

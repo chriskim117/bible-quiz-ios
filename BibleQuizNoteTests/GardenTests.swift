@@ -242,6 +242,10 @@ final class GardenTests: XCTestCase {
         let premium = try JSONDecoder().decode(DeeperStatus.self, from: data(#"{"balance":0,"premium":true,"commentary":{"cached":true,"unlocked":false,"canOpenToday":true,"openedToday":1,"remainingToday":4,"cost":30},"commentaryDailyVerses":5}"#))
         XCTAssertNil(DeeperText.lockedNotice(premium))
         XCTAssertEqual(DeeperText.openLabel(premium, opening: false), "해설 카드 열기 · 구독 무료")
+        // 달란트는 꾸미기 전용(2026-12-09) — 무료 회원은 달란트가 넉넉해도 해설을 달란트로 열지 않는다
+        let rich = DeeperStatus(balance: 500, premium: false, commentary: DeeperCommentaryStatus(cached: true, unlocked: false, cost: 30))
+        XCTAssertEqual(DeeperText.lockedNotice(rich), "해설 카드는 구독 회원부터 열려요.")
+        XCTAssertFalse(DeeperText.openLabel(rich, opening: false).contains("달란트"))
         let notes = try JSONDecoder().decode(NotesPage.self, from: data(#"{"canWrite":false,"writeAccess":"login_required","page":0,"pageCount":1,"total":1,"notes":[{"id":"n1","nickname":"양","content":"은혜","mine":false,"reactions":{"amen":2,"grace":0,"pray":1},"myReaction":null}]}"#))
         XCTAssertEqual(notes.notes.first?.reactions?.amen, 2)
     }

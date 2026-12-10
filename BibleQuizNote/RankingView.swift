@@ -19,6 +19,7 @@ struct RankingReply: Decodable, Equatable {
 }
 
 enum RankingText {
+    static let backToGroup = "모임으로 돌아가기"
     static func medal(_ rank: Int) -> String { rank == 1 ? "🥇" : rank == 2 ? "🥈" : rank == 3 ? "🥉" : "\(rank)" }
 }
 
@@ -91,6 +92,10 @@ struct RankingView: View {
             Text("🌾 내 초장 보러 가기").font(.body.weight(.bold)).foregroundStyle(Bq.accentStrong).frame(maxWidth: .infinity).bqCard()
         }
         .buttonStyle(.plain)
+        // 안드로이드 RankingScreen 맨 아래 「모임으로 돌아가기」(muted 밑줄) — 모임은 모임 탭이 연다(초장과 같은 길)
+        GardenTextLink(title: RankingText.backToGroup) { PushRouter.shared.open(url: "/group") }
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("ranking.backToGroup")
     }
 
     private func mineTile(_ value: String, _ label: String, _ href: String) -> some View {

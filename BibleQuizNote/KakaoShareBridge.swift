@@ -8,16 +8,8 @@ import KakaoSDKTemplate
 
 @MainActor
 enum KakaoShareBridge {
-    private static var initializedKey: String?
-
-    private static func initialize(_ key: String) -> Bool {
-        guard !key.isEmpty else { return false }
-        if initializedKey != key {
-            KakaoSDK.initSDK(appKey: key)
-            initializedKey = key
-        }
-        return true
-    }
+    /// 초기화는 로그인과 같이 쓴다(KakaoSdkSetup, KakaoTalkLoginBridge.swift)
+    private static func initialize(_ key: String) -> Bool { KakaoSdkSetup.ensure(key) }
 
     /// 키가 있고 카카오톡이 깔려 있는가(LSApplicationQueriesSchemes 에 kakaolink)
     static func ready(key: String) -> Bool {

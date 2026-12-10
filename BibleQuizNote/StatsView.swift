@@ -40,6 +40,10 @@ struct StonesReply: Decodable, Equatable {
     var pageSize: Int? = nil
 }
 
+enum StatsCopy {
+    static let backToQuiz = "← 퀴즈로"
+}
+
 enum StatsMath {
     /** 이 달 출석 수 — 웹 AttendanceCalendar 와 같이 "YYYY-MM" 접두로 센다 */
     static func monthCount(_ dates: [String], year: Int, month: Int) -> Int {
@@ -101,7 +105,17 @@ struct StatsView: View {
     private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("📊 내 기록").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                // 안드로이드 StatsScreen 머리 — 왼쪽 제목, 오른쪽 「← 퀴즈로」 상자(BqBackBox)
+                HStack(alignment: .center) {
+                    Text("📊 내 기록").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Button(StatsCopy.backToQuiz) { go("/") }
+                        .font(.body).foregroundStyle(Bq.accentStrong)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.line, lineWidth: 1))
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("stats.backToQuiz")
+                }
                 OnboardingHint("stats")
                 Text("틀려도 심은 말씀은 사라지지 않아요. 성장 단계가 뒤로 가지도 않고요. 다음 복습이 하루 당겨질 뿐이에요.")
                     .font(.body).foregroundStyle(Bq.accentStrong)
@@ -153,7 +167,7 @@ struct StatsView: View {
                     Text(d.attendedToday == true ? "오늘 출석 완료" : "오늘 출석 전").font(.callout).foregroundStyle(Bq.muted)
                 }
                 Text("출석 +50 · 퀴즈 1개당 +10").font(.callout).foregroundStyle(Bq.muted)
-                Text("달란트로 초장·다시 세운 돌·절기 정원을 꾸며요 (해설은 구독에 포함이라 달란트가 들지 않아요)").font(.callout).foregroundStyle(Bq.muted)
+                Text(TalentCopy.notice).font(.callout).foregroundStyle(Bq.muted)
             }
             .bqCard()
         }

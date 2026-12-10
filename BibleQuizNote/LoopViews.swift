@@ -75,7 +75,7 @@ struct LineComposerView: View {
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
                     .accessibilityIdentifier("line.input")
                 // 나눔 올리기는 구독 회원 기능 — 무료 회원에게 켤 수 있는 스위치를 보이면 저장 뒤에야 막힌다(2026-12-06 검수)
-                if auth.user?.plan != nil {
+                if JournalLine.canShare(plan: auth.user?.plan) {
                     Toggle(LoopCopy.lineShare, isOn: $model.share).font(.callout).tint(Bq.accent).disabled(model.busy)
                 }
                 HStack {
@@ -207,7 +207,17 @@ struct VerseCardBody<Extra: View>: View {
         case .commentary: DeeperCardView(verseId: target.verseId, showLine: false)
         case .line: LineComposerView(verseId: target.verseId)
         case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true)
-        case .give: VerseGiftCardView(verseId: target.verseId, open: true)
+        case .give:
+            // 안드로이드 LoopUi.kt GiveSection — 구절 카드 공유(/v/ 짧은 주소 + 내 초대 코드) 다음에 말씀 선물
+            VStack(alignment: .leading, spacing: 8) {
+                BqShareButton(request: .verseCard(verseId: target.verseId, reference: target.reference,
+                                                  origin: ApiClient.shared.origin.absoluteString, userCode: AuthModel.shared.user?.userCode)) {
+                    Text("↗ 카드로 건네기").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("versecard.give.card")
+                VerseGiftCardView(verseId: target.verseId, open: true)
+            }
         case .memorize: EmptyView()
         }
     }
