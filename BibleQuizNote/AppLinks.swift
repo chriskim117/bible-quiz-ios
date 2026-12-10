@@ -24,8 +24,13 @@ enum InviteRef {
 
     /// POST /api/invite/claim — 처음 온 방문자면 welcomed=true. 실패는 조용히(화면은 그대로)
     static func claim(_ code: String, api: ApiClient = .shared) async -> Bool {
-        guard case .ok(_, let d) = await api.postJSON("/api/invite/claim", ["code": code]) else { return false }
-        return ApiClient.decode(InviteClaimReply.self, d)?.welcomed == true
+        await claimReply(code, api: api)?.welcomed == true
+    }
+
+    /// claim 응답 전체 — 환영 안내에 초대 선물(reward)을 덧붙일 때
+    static func claimReply(_ code: String, api: ApiClient = .shared) async -> InviteClaimReply? {
+        guard case .ok(_, let d) = await api.postJSON("/api/invite/claim", ["code": code]) else { return nil }
+        return ApiClient.decode(InviteClaimReply.self, d)
     }
 
     static let welcomeTitle = "친구의 초대로 오셨네요 🐑"

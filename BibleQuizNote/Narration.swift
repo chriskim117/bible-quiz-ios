@@ -30,6 +30,8 @@ final class Narrator: ObservableObject {
 
     @Published private(set) var current: Int?
     @Published private(set) var playing = false
+    /// 저장본이 없어 음원을 받는 중인가 — 초대 받은 말씀의 「불러오기 취소」(안드로이드 Invites.kt loadingAudio)
+    @Published private(set) var loading = false
     /// 따라 말할 시간(절 사이 쉼) 중인가
     @Published private(set) var inGap = false
     @Published private(set) var round = 0
@@ -40,6 +42,10 @@ final class Narrator: ObservableObject {
     @Published private(set) var finishedAt: Int?
     /// 실패한 절
     @Published private(set) var failedVerse: Int?
+    /// 한 묶음이 어떻게 끝났는가 — 퀴즈 결과 낭독(QuizNarration)이 실패 때 기기 음성으로 넘어가려고 받는다(안드로이드 QuizNarrationController)
+    enum Ending: Equatable { case finished, failed, interrupted }
+    /// 지금 묶음을 건 쪽의 끝 알림 — 한 번만 부르고 비운다. 다른 묶음이 시작되거나 멈추면 interrupted
+    private var onEnd: ((Ending) -> Void)?
     @Published var error: String?
     /// 취침 타이머 — 이 시각이 지나면 멈춘다
     @Published private(set) var sleepAt: Date?
@@ -92,10 +98,11 @@ final class Narrator: ObservableObject {
 
     var busy: Bool { current != nil }
 
-    func play(verses: [(id: Int, path: String)], title: String, options: Options = Options()) {
-        guard !verses.isEmpty else { return }
-        if sleepDue() { sleepDone(); return }
+    func play(verses: [(id: Int, path: String)], title: String, options: Options = Options(), onEnd: ((Ending) -> Void)? = nil) {
+        guard !verses.isEmpty else { onEnd?(.failed); return }
+        if sleepDue() { sleepDone(); onEnd?(.interrupted); return }
         stopPlayback()
+        self.onEnd = onEnd
         self.options = Options(repeats: min(max(options.repeats, 1), 10), gapSeconds: min(max(options.gapSeconds, 0), 30), speed: options.speed)
         repeats = self.options.repeats
         queue = verses
@@ -112,7 +119,7 @@ final class Narrator: ObservableObject {
 
     func toggle() { playing ? pause() : resume() }
 
-    /// 읽는 도중 절 사이 쉼만 바꾼다 — 정원 듣기의 「따라 읽기 3초」가 다음 절부터 바로 듣게(안드로이드 PlaylistController 는 끝날 때마다 follow 를 읽는다)
+    /// 읽는 도중 절 사이 쉼만 바꾼다 — 정원 듣기의 「따라 읽기 10초」가 다음 절부터 바로 듣게(안드로이드 PlaylistController 는 끝날 때마다 follow 를 읽는다)
     func setGap(seconds: Int) {
         options.gapSeconds = min(max(seconds, 0), 30)
     }
@@ -134,12 +141,25 @@ final class Narrator: ObservableObject {
     }
 
     func stop() {
+        let wasNarrating = current != nil || loading
         stopPlayback()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // 낭독과 무관한 자리(다음 문제·장 이동 등)에서도 불린다 — 낭독이 쓰던 세션이고 배경 음악·영상이 쓰고 있지 않을 때만 끈다(R1-01)
+        if wasNarrating { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+        if AudioSessionRules.mayDeactivate(wasNarrating: wasNarrating, bgm: Bgm.shared.phase, videoActive: AudioUsers.videoActive) {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    /// 끝 알림을 꺼내 비운다 — 두 번 부르지 않게
+    private func takeOnEnd() -> ((Ending) -> Void)? {
+        let cb = onEnd
+        onEnd = nil
+        return cb
     }
 
     private func stopPlayback() {
+        // 묶음을 건 쪽에 「끊겼다」고 알린다(멈춤·다른 묶음 시작·취침 타이머). 끝남·실패는 부르는 쪽이 먼저 꺼내 간다
+        takeOnEnd()?(.interrupted)
         gapTask?.cancel()
         gapTask = nil
         loadToken += 1
@@ -150,6 +170,7 @@ final class Narrator: ObservableObject {
         queue = []
         current = nil
         playing = false
+        loading = false
         inGap = false
         round = 0
     }
@@ -194,15 +215,18 @@ final class Narrator: ObservableObject {
         let key = MediaDiskCache.narrationKey(url)
         prefetchNext()
         if let file = MediaDiskCache.narration.lookup(key) {
+            loading = false
             setItem(file, cachedKey: key)
             return
         }
+        loading = true
         // 저장본이 없다 — 앞 항목을 비우고(옛 절이 이어 들리지 않게) 받는다
         itemStatus = nil
         player.replaceCurrentItem(with: nil)
         Task { [weak self] in
             let file = await MediaFetcher.shared.fetch(url, key: key, into: .narration)
             guard let self, token == self.loadToken, self.current == head.id else { return }
+            self.loading = false
             self.setItem(file ?? url, cachedKey: file == nil ? nil : key)
         }
     }
@@ -265,8 +289,10 @@ final class Narrator: ObservableObject {
         let done = queue.removeFirst()
         round = 1
         if queue.isEmpty {
+            let cb = takeOnEnd()
             stop()
             finishedAt = done.id
+            cb?(.finished)
         } else {
             startHead()
         }
@@ -281,9 +307,12 @@ final class Narrator: ObservableObject {
 
     private func fail() {
         if let key = cachedKey { MediaDiskCache.narration.remove(key) }
-        failedVerse = current
-        error = "음성을 불러오지 못했어요. 연결을 확인하고 다시 들어 보세요."
+        let cb = takeOnEnd()
+        let verse = current
         stop()
+        failedVerse = verse
+        error = "음성을 불러오지 못했어요. 연결을 확인하고 다시 들어 보세요."
+        cb?(.failed)
     }
 
     private func updateNowPlaying() {
@@ -295,7 +324,17 @@ final class Narrator: ObservableObject {
     }
 }
 
-/// 한 구절 듣기 단추(퀴즈·암송 결과)
+/// 한 구절 듣기 단추의 글자 — 안드로이드 QuizScreen ListenButton(구절 카드·결과가 같이 쓴다) 글자 그대로
+enum ListenLabel {
+    static func text(loading: Bool, playing: Bool, failed: Bool) -> String {
+        if loading { return "불러오는 중… (누르면 멈춤)" }
+        if playing { return "⏹ 멈추기" }
+        if failed { return "음성을 불러오지 못했어요 · 다시 듣기" }
+        return "🔊 말씀 듣기"
+    }
+}
+
+/// 한 구절 듣기 단추(구절 카드) — 누를 때만 재생(소리는 기본 꺼짐). 읽는 중·받는 중에 누르면 멈춘다(일시정지가 아니다, 안드로이드 ListenButton)
 struct ListenButton: View {
     let verseId: Int
     let title: String
@@ -304,9 +343,10 @@ struct ListenButton: View {
     var body: some View {
         let mine = narrator.current == verseId
         Button {
-            if mine { narrator.toggle() } else { narrator.play(verses: [(verseId, TTSPath.quiz(verseId))], title: title) }
+            if mine { narrator.stop() } else { narrator.play(verses: [(verseId, TTSPath.quiz(verseId))], title: title) }
         } label: {
-            Label(mine && narrator.playing ? "멈추기" : "낭독 듣기", systemImage: mine && narrator.playing ? "pause.fill" : "speaker.wave.2.fill")
+            Text(ListenLabel.text(loading: mine && narrator.loading, playing: mine && !narrator.loading,
+                                  failed: !mine && narrator.failedVerse == verseId))
         }
         .buttonStyle(SecondaryButtonStyle())
         .accessibilityIdentifier("listen.verse")

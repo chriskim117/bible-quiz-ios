@@ -105,6 +105,11 @@ enum Garden {
         return "최근 30일, 일주일 넘게 지나 힌트 없이 떠올린 암송 \(m.correct ?? 0)/\(total)회 성공 (\(m.percent ?? 0)%)"
     }
 
+    /** 오늘 복습할 말씀 응답이 맞는 모양인가(안드로이드 GardenViewModel review 검사) — 아니면 칸을 숨긴다 */
+    static func validQueue(_ q: ReviewQueue) -> Bool {
+        (q.total ?? 0) >= q.items.count && q.items.allSatisfy { $0.verseId > 0 && !$0.reference.isEmpty }
+    }
+
     /** 서버가 준 정원이 맞는 모양인가(안드로이드 GardenViewModel 의 검사) */
     static func valid(_ s: GardenSummary) -> Bool {
         s.stageCounts.count == 5 && s.stageCounts.allSatisfy { $0 >= 0 } && s.stageCounts.reduce(0, +) == s.planted.count &&
@@ -121,6 +126,8 @@ final class GardenModel: ObservableObject {
     @Published var failed = false
     @Published var loading = false
     @Published var now: Double = 0
+    /// 정원 안 자리로 옮겨 달라는 요청(/garden#faith-tree — 안드로이드 목록 「믿음의 나무 보러 가기」). 옮긴 뒤 비운다
+    @Published var anchor: String?
     private let clock = GardenClock()
     private var epoch = 0
 
@@ -136,7 +143,7 @@ final class GardenModel: ObservableObject {
         var parsed: GardenSummary?
         if case .ok(_, let d) = sr, let v = ApiClient.decode(GardenSummary.self, d), Garden.valid(v) { parsed = v }
         var queue: ReviewQueue?
-        if case .ok(_, let d) = qr, let v = ApiClient.decode(ReviewQueue.self, d) { queue = v }
+        if case .ok(_, let d) = qr, let v = ApiClient.decode(ReviewQueue.self, d), Garden.validQueue(v) { queue = v }
         summary = parsed
         review = parsed == nil ? nil : queue
         failed = parsed == nil
@@ -214,10 +221,15 @@ struct GardenView: View {
         case .push(let p): sheet = nil; path.append(p)
         case .quiz(let v, let r, let f, let p): sheet = .quiz(verseId: v, recite: r, from: f, picked: p)
         case .newQuiz: sheet = nil; openQuiz()
-        case .gardenRoot: sheet = nil; path = []
+        case .gardenRoot:
+            sheet = nil
+            path = []
+            if let a = GardenRouter.fragment(raw) { model.anchor = a }
         case .login: sheet = nil; openLogin()
         case .bible: sheet = nil; openBible()
-        case .group, .unknown: break
+        // 모임(/group…)은 모임 탭이 연다 — 탭 구조의 경로 열기로 넘긴다(초장 「모임으로 돌아가기」와 같은 길)
+        case .group: sheet = nil; PushRouter.shared.open(url: raw)
+        case .unknown: break
         }
     }
 }
@@ -248,6 +260,7 @@ struct GardenHome: View {
     @State private var treePage = 0
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("말씀 정원")
@@ -270,12 +283,23 @@ struct GardenHome: View {
             }
             .padding(16)
         }
+        // 목록에서 「믿음의 나무 보러 가기」로 돌아오면 나무 자리로 옮긴다(안드로이드 /garden#faith-tree)
+        .onChange(of: model.anchor) { a in scrollToAnchor(a, proxy) }
+        .onChange(of: model.summary != nil) { _ in scrollToAnchor(model.anchor, proxy) }
+        }
         .background(Bq.page.ignoresSafeArea())
         .navigationTitle("정원")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .task { await model.tick() }
         .refreshable { await model.load() }
+    }
+
+    /// 정원이 아직 안 그려졌으면(요약 전) 기다렸다가 그린 뒤 옮긴다
+    private func scrollToAnchor(_ a: String?, _ proxy: ScrollViewProxy) {
+        guard let a, model.summary != nil else { return }
+        model.anchor = nil
+        DispatchQueue.main.async { withAnimation { proxy.scrollTo(a, anchor: .top) } }
     }
 
     @ViewBuilder private func content(_ s: GardenSummary) -> some View {
@@ -285,7 +309,7 @@ struct GardenHome: View {
         if s.planted.isEmpty {
             OnboardingHint("garden.first")
             emptyCard
-            GardenFaithTree(fruits: fruits, page: $treePage)
+            GardenFaithTree(fruits: fruits, page: $treePage).id(GardenFaithTree.anchorId)
             if let q = model.review { GardenReviewPanel(queue: q) }
         } else {
             explainCard(due: due)
@@ -296,7 +320,7 @@ struct GardenHome: View {
             if let d = s.dawn, (d.streak ?? 0) > 0 || d.everWatered == true { GardenDawnCard(dawn: d) }
             dueCard(s, due: due)
             plantsCard(s)
-            GardenFaithTree(fruits: fruits, page: $treePage)
+            GardenFaithTree(fruits: fruits, page: $treePage).id(GardenFaithTree.anchorId)
             stageCard(s)
             // 오늘 복습할 말씀 — 맨 아래(2026-12-01 사용자 지시)
             if let q = model.review { GardenReviewPanel(queue: q) }
@@ -321,6 +345,7 @@ struct GardenHome: View {
     }
 
     private var emptyCard: some View {
+        // 안드로이드 빈 정원 카드에는 「내 정원」 제목이 없다. iOS 는 남긴다 — UI 시험(FlowUITests.testGardenThenStats)이 새 설치(빈 정원)에서 이 글자로 화면을 확인한다
         VStack(spacing: 12) {
             Text("내 정원").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
             GardenStageIcon(stage: 0, size: 36)
@@ -400,6 +425,10 @@ struct GardenHome: View {
                 }
                 GardenPager(page: pg, pages: pages, label: "물 줄 말씀", total: due.count) { duePage = $0 }
             }
+            // 안드로이드: 물 줄 말씀 카드 맨 아래 PushToggleStandalone(웹 PushToggle mt-3) — 물 줄 시간 알림을 여기서 켠다
+            PushToggleStandalone()
+                .padding(.top, 12)
+                .accessibilityIdentifier("garden.pushToggle")
         }
         .bqCard()
     }
@@ -769,6 +798,8 @@ struct GardenFaithTree: View {
     /** 웹 FRUIT_POSITIONS — tree-green.png 4:3 화면의 잎 덩어리 자리(%) */
     static let positions: [(CGFloat, CGFloat)] = [(50, 13), (36, 18), (65, 25), (27, 34), (49, 41), (77, 35), (22, 53), (64, 46), (77, 56)]
     static let perPage = 9
+    /** 정원 안 자리 이름 — /garden#faith-tree(웹 id="faith-tree") */
+    static let anchorId = "faith-tree"
 
     var body: some View {
         let pages = max(1, (fruits.count + Self.perPage - 1) / Self.perPage)

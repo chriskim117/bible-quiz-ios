@@ -54,6 +54,14 @@ final class NicknamePromptTests: XCTestCase {
         XCTAssertNil(locked.user?.nicknameAutoLockAt)
     }
 
+    /// 탈퇴 직전 Apple 확인 창은 서버가 appleRevoke 를 true 로 줄 때만(심사 5.1.1(v), 2026-12-10). 옛 서버는 칸이 없다
+    func testMeDecodesAppleRevoke() throws {
+        let on = try JSONDecoder().decode(MeResponse.self, from: Data(#"{"user":{"nickname":"a","appleRevoke":true,"providers":{"apple":true}}}"#.utf8))
+        XCTAssertEqual(on.user?.appleRevoke, true)
+        let old = try JSONDecoder().decode(MeResponse.self, from: Data(#"{"user":{"nickname":"a"}}"#.utf8))
+        XCTAssertNil(old.user?.appleRevoke)
+    }
+
     // MARK: 처음 한 번
 
     func testShouldOfferOnlyOnceForUnlockedMember() {

@@ -26,6 +26,8 @@ enum StoreCopy {
     static let noSale = "이 앱에서는 구매를 제공하지 않습니다. 이용권이 있는 계정으로 로그인하면 같은 혜택을 이용할 수 있어요."
     static let pick = "구독 기간을 골라 주세요"
     static let pickNote = "언제든 App Store 에서 해지할 수 있어요. 해지해도 남은 기간은 그대로 써요."
+    /// 서버가 거래를 확인했지만 지금 쓸 수 있는 구독이 없다(만료·환불된 옛 거래) — 「결제할 수 없어요」로 보이지 않게(R3 P2-3)
+    static let inactive = "App Store 구매 기록은 확인했지만 지금 이용 중인 구독은 없어요."
     static let pending = "결제가 확인되면 구독이 열려요. 결제를 마친 뒤 앱을 다시 열어 주세요."
     static let verifyLater = "결제는 됐어요. 구독을 확인하는 중이에요 — 잠시 후 앱을 다시 열면 열려요."
     static let noProducts = "구독 상품을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
@@ -74,6 +76,23 @@ enum StoreCopy {
         f.locale = Locale(identifier: "ko_KR")
         let money = "₩" + (f.string(from: NSNumber(value: perMonth)) ?? String(perMonth))
         return "월 \(money) 꼴 · 월간보다 \(pct)% 저렴"
+    }
+
+    /// 받은 기간(선물권·초대권·오픈 이벤트 등)이 남아 구매를 막을 때 카드 자리의 글(2026-12-08) — 서버 PERIOD_REMAINING 과 같은 규칙.
+    /// 다른 결제 수단(웹)은 말하지 않는다(App Store 3.1.1). 「언제부터」만 말한다.
+    static func waitUntil(_ end: String?) -> String {
+        "받은 이용 기간이 \(date(end))까지 남아 있어요. 기간이 겹쳐 사라지지 않도록 앱 구독은 그날이 지난 뒤에 할 수 있어요."
+    }
+
+    /// 결제했지만 아직 시작 전인 기간 한 줄(서버 upcomingPaid)
+    static func upcoming(_ u: StoreSubscriptionStatus.Upcoming) -> String {
+        "\(date(u.startsAt))부터 \(u.label) 기간이 이어져요 (\(date(u.endsAt))까지)"
+    }
+
+    /// 구매 카드 대신 기다림 안내를 그릴 구독인가 — 자동결제·스토어 구독이 아니고 기간이 남았다
+    static func mustWait(_ p: StoreSubscriptionStatus.Plan) -> Bool {
+        p.currentPeriodEnd != nil && p.autoRenew != true && p.hasPaymentMethod != true
+            && p.source != "play" && p.source != "apple" && p.provider != "apple"
     }
 
     /// ISO 시각 → 「2026년 12월 27일」(한국 시간).
@@ -132,6 +151,16 @@ struct StoreSubscriptionStatus: Decodable, Equatable {
         var source: String?
         var plan: String?
         var provider: String?
+        /// 자동결제 수단이 붙어 있는가 — 없고 기간이 남았으면 구매를 막는다(서버 PERIOD_REMAINING)
+        var hasPaymentMethod: Bool?
+        /// 결제했지만 아직 시작 전인 기간(2026-12-08) — 무료·선물 기간 뒤에 이어진 결제 기간. 옛 서버에는 없다
+        var upcomingPaid: Upcoming?
+    }
+
+    struct Upcoming: Decodable, Equatable {
+        var startsAt: String
+        var endsAt: String
+        var label: String
     }
 
     struct Lapsed: Decodable, Equatable {
@@ -146,26 +175,38 @@ struct StoreSubscriptionStatus: Decodable, Equatable {
 }
 
 /// 서버 확인 결과 — 안드로이드 PlayCheckout.Verified 와 같은 갈래.
+/// finish 는 **서버가 그 거래를 보고 판정한 답**일 때만 한다(R3 P1-1, 2026-12-09). 로그인 풀림(401)·스위치 꺼짐(404)·
+/// 2xx 인데 해석 못 함(캡티브 포털 HTML)·code 없는 4xx·모르는 code 는 거래를 남겨 다음 실행(Transaction.unfinished)에 다시 보낸다.
 enum StoreVerified: Equatable {
     case opened
     /// 거래는 확인됐지만 지금 혜택이 없다(만료·환불된 옛 거래)
     case inactive
+    /// 서버가 거래 자체를 거절했다(서명·번들·환경·상품·가족 공유·다른 계정) — finish 한다
     case refused(String)
+    /// 지금은 판정을 받지 못했다 — 문장은 보이되 finish 하지 않는다(로그인 풀림·결제 스위치 꺼짐·모르는 거절)
+    case retained(String)
     /// 연결·Apple 일시 오류 — finish 하지 않고 다음에 다시 보낸다
     case later
+
+    /// 거래 자체에 대한 서버 판정 code — 서버 lib/payment/apple-billing-service.ts AppleVerifyCode 중 다시 보내도 답이 같은 것.
+    /// SUBSCRIPTION_MISMATCH(409, 「고객지원으로 문의」)·BAD_REQUEST 는 넣지 않는다 — 고쳐지면 다음 실행에 붙도록 남긴다.
+    static let finalCodes: Set<String> = [
+        "BAD_SIGNATURE", "BUNDLE_MISMATCH", "ENVIRONMENT_MISMATCH", "UNKNOWN_PRODUCT", "NOT_SUBSCRIPTION",
+        "FAMILY_SHARED", "ACCOUNT_MISMATCH", "TRANSACTION_OWNED_BY_OTHER",
+    ]
 
     var finishes: Bool {
         switch self {
         case .opened, .inactive, .refused: return true
-        case .later: return false
+        case .retained, .later: return false
         }
     }
 
     var message: String {
         switch self {
         case .opened: return StoreCopy.done
-        case .inactive: return StoreCopy.payClosed
-        case .refused(let m): return m
+        case .inactive: return StoreCopy.inactive
+        case .refused(let m), .retained(let m): return m
         case .later: return StoreCopy.verifyLater
         }
     }
@@ -174,12 +215,16 @@ enum StoreVerified: Equatable {
     static func from(_ r: ApiResult) -> StoreVerified {
         switch r {
         case .ok(_, let data):
-            guard let body = ApiClient.decode(StoreTransactionResult.self, data), body.ok == true else { return .refused(StoreCopy.payClosed) }
+            // 2xx 인데 우리 서버의 답으로 읽히지 않는다(프록시·캡티브 포털) — 판정이 아니다
+            guard let body = ApiClient.decode(StoreTransactionResult.self, data), body.ok == true else { return .later }
             return body.active == true ? .opened : .inactive
         case .http(let status, let error):
             if status == 429 || status >= 500 { return .later }
-            if status == 401 { return .refused(StoreCopy.payLogin) }
-            return .refused(error?.error?.isEmpty == false ? error!.error! : StoreCopy.payClosed)
+            if status == 401 { return .retained(StoreCopy.payLogin) }
+            if let code = error?.code, finalCodes.contains(code) {
+                return .refused(error?.error?.isEmpty == false ? error!.error! : StoreCopy.payClosed)
+            }
+            return .retained(error?.error?.isEmpty == false && status != 404 ? error!.error! : StoreCopy.payClosed)
         case .network:
             return .later
         }
@@ -252,15 +297,19 @@ enum StoreTransactions {
 
     /// 앱 시작 때 — 끝내지 못한 거래를 다시 보내고, 이후 들어오는 거래(갱신·다른 기기 구매·Ask to Buy 승인)를 지켜본다.
     private static var listener: Task<Void, Never>?
+    private static var unfinished: Task<Void, Never>?
 
     @MainActor
     static func startListening() {
         guard listener == nil else { return }
+        // 갱신·Ask to Buy 승인은 앱 시작 즉시 듣는다(Apple 권고) — 미완료 거래 처리(요청당 최대 20초)가 끝날 때까지 기다리지 않는다(R3 P2-2)
         listener = Task.detached(priority: .background) {
-            for await result in Transaction.unfinished {
+            for await result in Transaction.updates {
                 _ = await handle(result)
             }
-            for await result in Transaction.updates {
+        }
+        unfinished = Task.detached(priority: .background) {
+            for await result in Transaction.unfinished {
                 _ = await handle(result)
             }
         }
@@ -366,7 +415,9 @@ final class StoreCheckout: ObservableObject {
         }
         if outcomes.isEmpty { notice = StoreCopy.restoreNone; return }
         if outcomes.contains(.opened) { notice = StoreCopy.restored; await load(); return }
-        notice = outcomes.first?.message
+        // 만료된 옛 거래만 있다 — 「복원할 구독이 없어요」(R3 P2-3)
+        if outcomes.allSatisfy({ $0 == .inactive }) { notice = StoreCopy.restoreNone; return }
+        notice = outcomes.first { $0 != .inactive }?.message
     }
 
     /// App Store 의 구독 관리(시스템 화면).

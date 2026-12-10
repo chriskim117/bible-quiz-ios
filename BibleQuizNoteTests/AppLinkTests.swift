@@ -65,8 +65,17 @@ final class AppLinkTests: XCTestCase {
             XCTAssertEqual(AppRoute.of(path), .settings(path), path)
             XCTAssertEqual(CommonRoute(path: path), screen, path)
         }
-        for path in ["/settings", "/login", "/login?next=%2Flibrary", "/account"] {
-            XCTAssertEqual(AppRoute.of(path), .tab(.settings), path)
+        XCTAssertEqual(AppRoute.of("/settings"), .tab(.settings))
+        // 내 계정·로그인은 따로 된 화면(2026-12-09, 안드로이드 /account·/login) — 설정 탭 안에 그 화면까지 연다
+        let accountScreens: [(String, CommonRoute)] = [
+            ("/login", .login(deleted: false)),
+            ("/login?next=%2Flibrary", .login(deleted: false)),
+            ("/login?deleted=1", .login(deleted: true)),
+            ("/account", .account),
+        ]
+        for (path, screen) in accountScreens {
+            XCTAssertEqual(AppRoute.of(path), .settings(path), path)
+            XCTAssertEqual(CommonRoute(path: path), screen, path)
         }
     }
 
