@@ -97,7 +97,7 @@ struct DecorShareView: View {
                     GardenTextLink(title: "먼저 무료 말씀 퀴즈 둘러보기") { go("/") }
                     Text("공유 당시 장식만 담은 이미지예요. 개인 말씀 기록과 친구 정보는 공개되지 않아요.").font(.body).foregroundStyle(Bq.muted)
                 } else {
-                    Text("불러오는 중…").font(.body).foregroundStyle(Bq.muted)
+                    JesusLoadingView()
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 24)

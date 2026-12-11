@@ -110,7 +110,7 @@ final class QuizParityTests: XCTestCase {
         // 무료 회원 — 가진 것이 있으면 보유와 안내, 없으면 그리지 않는다
         let free = QuizResultCopy.talents(Talents(earned: 0, balance: 300, canEarn: false))
         XCTAssertEqual(free?.badge, "보유 달란트 300")
-        XCTAssertEqual(free?.notice, "달란트는 구독 회원부터 모여요")
+        XCTAssertEqual(free?.notice, "달란트는 구독 회원부터 모여요 · 친구 초대·오류 제보 보상은 누구나 받아요")
         XCTAssertNil(QuizResultCopy.talents(Talents(earned: 0, balance: 0, canEarn: false)))
         XCTAssertEqual(QuizResultCopy.talents(nil)?.badge, "보유 달란트 0", "응답에 없으면 안드로이드 기본값(0·모름)과 같다")
         XCTAssertEqual(QuizResultCopy.grouped(1234567), "1,234,567")

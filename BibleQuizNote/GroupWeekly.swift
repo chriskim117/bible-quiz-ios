@@ -158,13 +158,16 @@ final class GroupWeeklyModel: ObservableObject {
     @Published var meetingFailed = false
     @Published var meetingNote: String?
     @Published var savedNotice: String?
-    @Published var comments: [GroupComment]?
+    /// 구절 토론·기도 제목 칸의 지금 쪽 — 칸마다 서버가 거른다(?board=, 12-11). 예전엔 「이번 달 모든 종류 첫 20개」 하나를 나눠 걸러
+    /// 지난달 기도 제목이 목록에서 빠지고 칸 이름 옆 글 수와 어긋났다(사용자 신고).
+    @Published var discussions: GroupBoardList?
+    @Published var prayers: GroupBoardList?
     @Published var busy = false
 
     // 늦게 온 앞 응답이 최신 화면을 덮지 않는다
     private var planRequest = 0
     private var meetingRequest = 0
-    private var commentsRequest = 0
+    private var boardRequest: [String: Int] = [:]
 
     func loadAll() async {
         async let a: Void = loadPlan()
@@ -204,18 +207,43 @@ final class GroupWeeklyModel: ObservableObject {
             return
         }
         let v = GroupApi.decode(GroupMeetingState.self, r)
+        meetingFailed = v == nil
+        meetingLoaded = true
+        // 연결 끊김·5xx 는 일시 실패 — 지난 상태를 지우지 않는다. 지우면 따라가기 폴링 조건(session·member)이 거짓이 되어
+        // 폴링이 멈추고 다시 붙지 않았다(R2 P1-1). 간격 늘리기(GroupPollBackoff)는 meetingFailed 로 돈다
+        if v == nil, GroupMeetingSteps.keepOnFailure(r), meeting != nil { return }
         meetingEtag = v == nil ? nil : etag
         meeting = v
-        meetingLoaded = true
-        meetingFailed = v == nil
     }
 
+    /// 토론·기도 두 칸을 지금 쪽으로 다시 받고 칸 이름 옆 글 수도 갱신한다
     func loadComments() async {
-        commentsRequest += 1
-        let my = commentsRequest
-        let p = GroupApi.decode(GroupCommentsPage.self, await GroupApi.get("/api/group/comments?scope=month&page=0"))
-        guard my == commentsRequest else { return }
-        comments = p?.comments ?? comments ?? []
+        async let d: Void = loadBoard("discussion", page: discussions?.page ?? 0)
+        async let p: Void = loadBoard("prayer", page: prayers?.page ?? 0)
+        _ = await (d, p)
+        await GroupBoardBadges.shared.refresh(force: true)
+    }
+
+    /// 한 칸의 한 쪽(서버 5개) — 쪽 번호는 서버가 가둔 값을 따른다
+    func loadBoard(_ board: String, page: Int) async {
+        let my = (boardRequest[board] ?? 0) + 1
+        boardRequest[board] = my
+        let p = GroupApi.decode(GroupCommentsPage.self, await GroupApi.get("/api/group/comments?board=\(board)&page=\(max(0, page))"))
+        guard my == boardRequest[board] else { return }
+        let prev = board == "prayer" ? prayers : discussions
+        let next = p.map { GroupBoardList(comments: $0.comments ?? [], page: $0.page ?? page, pageCount: max(1, $0.pageCount ?? 1), total: $0.total ?? ($0.comments ?? []).count) }
+            ?? prev ?? GroupBoardList(comments: [], page: 0, pageCount: 1, total: 0)
+        if board == "prayer" { prayers = next } else { discussions = next }
+    }
+
+    /// 칸 하나만 지금 쪽으로 다시 받고 글 수 갱신(글 남기기·반응·고치기·내리기 뒤)
+    func reloadBoard(_ board: String) async {
+        await loadBoard(board, page: (board == "prayer" ? prayers : discussions)?.page ?? 0)
+        await GroupBoardBadges.shared.refresh(force: true)
+    }
+
+    func answers(_ commentId: String, page: Int) async -> GroupAnswersPage? {
+        GroupApi.decode(GroupAnswersPage.self, await GroupApi.get("/api/group/comments/answers?commentId=\(GroupApi.enc(commentId))&page=\(page)"))
     }
 
     /// 모임 시작 — 이미 열려 있으면(SESSION_OPEN) 그 모임으로 간다
@@ -337,6 +365,8 @@ struct GroupWeeklySection: View {
     let role: String
     let goal: GroupGoalProgress?
     let memberCount: Int
+    /// 「이번 주 모임」 바로 아래·「큐티 나눔」 위에 놓을 칸 — 공유 게시판(12-10 사용자)
+    var afterMeeting: AnyView? = nil
     @StateObject private var model = GroupWeeklyModel()
     @State private var qtOpen = false
     @State private var discussionOpen = false
@@ -347,13 +377,14 @@ struct GroupWeeklySection: View {
         VStack(alignment: .leading, spacing: 16) {
             GroupWeeklyPlanCard(model: model, openQt: { qtOpen = true })
             GroupMeetingCard(model: model, role: role)
-            GroupFold(title: "📖 큐티 나눔", hint: "이번 주 목표 장 본문에 응답을 남겨요", open: $qtOpen) {
+            if let afterMeeting { afterMeeting }
+            GroupFold(title: "📖 큐티 나눔", hint: "이번 주 목표 장 본문에 응답을 남겨요", open: $qtOpen, board: "qt") {
                 GroupQtSection(model: model, role: role) { Task { await model.loadComments() } }
             }
-            GroupFold(title: "💬 구절 토론", hint: "궁금한 구절을 묻고 답해요", open: $discussionOpen) {
+            GroupFold(title: "💬 구절 토론", hint: "궁금한 구절을 묻고 답해요", open: $discussionOpen, board: "discussion") {
                 GroupDiscussionSection(model: model, role: role)
             }
-            GroupFold(title: "🙏 기도 제목", hint: "우리 모임 사람만 볼 수 있어요", open: $prayerOpen) {
+            GroupFold(title: "🙏 기도 제목", hint: "우리 모임 사람만 볼 수 있어요", open: $prayerOpen, board: "prayer") {
                 GroupPrayerSection(model: model, memberCount: memberCount)
             }
         }
@@ -666,11 +697,14 @@ struct GroupQtSection: View {
         if answers.isEmpty {
             Text("아직 응답이 없어요. 첫 응답을 남겨 보세요.").font(.subheadline).foregroundStyle(Bq.muted)
         } else {
-            let per = 3
+            let per = 5 // 12-10 사용자: 모임 게시판은 모두 5개씩
             let pages = max(1, (answers.count + per - 1) / per)
             let pg = min(max(page, 0), pages - 1)
             ForEach(Array(answers.dropFirst(pg * per).prefix(per))) { a in
-                Text("\(a.author)\(a.mine == true ? " (나)" : "")  \(a.content)")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(a.author)\(a.mine == true ? " (나)" : "")  \(a.content)")
+                    GroupPostTime(iso: a.createdAt)
+                }
             }
             GroupPager(page: pg, pageCount: pages, label: "큐티 응답", total: answers.count) { page = $0 }
         }
@@ -680,13 +714,19 @@ struct GroupQtSection: View {
 
 private let groupQuestionChips = ["이 절에서 하나님은 어떤 분으로 보이나요", "이 말씀이 이번 주 내 삶의 어디를 건드리나요", "이 절에서 이해되지 않는 것은 무엇인가요"]
 
+/// 구절 토론 열기의 절 목록 — 어느 장 것인지
+enum GroupDiscussionRules {
+    static func chapterKey(bookId: Int, chapter: Int) -> String { "\(bookId):\(chapter)" }
+}
+
 struct GroupDiscussionSection: View {
     @ObservedObject var model: GroupWeeklyModel
     let role: String
-    @State private var page = 0
     @State private var opening = false
     @State private var verses: [Verse]?
     @State private var verseId: Int?
+    /// verses 를 받은 장(「책:장」) — 목표 장이 바뀌었는지 가른다
+    @State private var versesKey: String?
     @State private var question = ""
     @State private var busy = false
     @State private var note: String?
@@ -696,12 +736,14 @@ struct GroupDiscussionSection: View {
     @State private var goalBook = 1
     @State private var goalChapter = "1"
 
-    private var discussions: [GroupComment] { (model.comments ?? []).filter { $0.kind == "discussion" } }
+    /// 토론마다 넘겨 본 답 쪽 — 없으면 목록에 실려 온 첫 쪽(5개)
+    @State private var answerPages: [String: GroupAnswersPage] = [:]
+    private var list: GroupBoardList? { model.discussions }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("💬 구절 토론 · 전체 \(discussions.count)").font(Bq.display(18, relativeTo: .headline)).bold()
+                Text("💬 구절 토론 · 전체 \(list?.total ?? 0)").font(Bq.display(18, relativeTo: .headline)).bold()
                 Spacer()
                 if role == "leader" {
                     Button(opening ? "닫기" : "토론 열기") { opening.toggle(); note = nil }
@@ -710,15 +752,16 @@ struct GroupDiscussionSection: View {
             }
             if role == "leader" && opening { opener }
             if let note { GroupNote(text: note) }
-            if discussions.isEmpty {
+            if list != nil && list?.total == 0 {
                 Text(role == "leader" ? "아직 연 토론이 없어요. 위 ‘토론 열기’를 누르면 이번 주 목표 장의 절을 골라 바로 열 수 있어요. 성경 읽기 화면에서 절을 눌러 여는 방법도 있어요." : "리더가 토론을 열면 여기에 보여요.")
                     .font(.subheadline).foregroundStyle(Bq.muted)
             }
-            let per = 2
-            let pages = max(1, (discussions.count + per - 1) / per)
-            let pg = min(max(page, 0), pages - 1)
-            ForEach(Array(discussions.dropFirst(pg * per).prefix(per))) { d in item(d) }
-            GroupPager(page: pg, pageCount: pages, label: "구절 토론", total: discussions.count) { page = $0 }
+            // 서버 쪽(5개)이 곧 화면 쪽이다(12-10 사용자: 모임 게시판은 모두 5개씩)
+            ForEach(list?.comments ?? []) { d in item(d) }
+            GroupPager(page: list?.page ?? 0, pageCount: list?.pageCount ?? 1, label: "구절 토론", total: list?.total ?? 0) { p in
+                answerPages = [:]
+                Task { await model.loadBoard("discussion", page: p) }
+            }
         }
         .task(id: "\(opening):\(model.meeting?.goal?.bookId ?? 0):\(model.meeting?.goal?.chapter ?? 0)") { await prepareOpener() }
     }
@@ -726,9 +769,15 @@ struct GroupDiscussionSection: View {
     private func prepareOpener() async {
         guard opening else { return }
         if let goal = model.meeting?.goal {
-            if verses == nil {
+            // 목표 장이 바뀌면 예전 장의 절·고른 절을 버리고 다시 받는다(R2 P2-4)
+            let key = GroupDiscussionRules.chapterKey(bookId: goal.bookId, chapter: goal.chapter)
+            if verses == nil || versesKey != key {
+                verses = nil
+                verseId = nil
                 let list = await model.chapter(bookId: goal.bookId, chapter: goal.chapter) ?? []
+                guard model.meeting?.goal.map({ GroupDiscussionRules.chapterKey(bookId: $0.bookId, chapter: $0.chapter) }) == key else { return }
                 verses = list
+                versesKey = key
                 verseId = list.first?.id
             }
         } else if books.isEmpty {
@@ -785,7 +834,8 @@ struct GroupDiscussionSection: View {
                                 question = ""
                                 opening = false
                                 note = "토론을 열었어요. 조원이 답을 남길 수 있어요."
-                                await model.loadComments()
+                                answerPages = [:]
+                                await model.reloadBoard("discussion")
                             }
                             busy = false
                         }
@@ -801,13 +851,30 @@ struct GroupDiscussionSection: View {
 
     private func clip(_ s: String) -> String { s.count > 28 ? String(s.prefix(28)) + "…" : s }
 
+    private func loadAnswers(_ commentId: String, page: Int) async {
+        if let a = await model.answers(commentId, page: page) { answerPages[commentId] = a }
+        else { note = "답을 더 불러오지 못했어요. 잠시 후 다시 시도해 주세요." }
+    }
+
     private func item(_ d: GroupComment) -> some View {
         GroupPanel {
             Text("\(d.reference ?? "") · \(d.author ?? "")").font(.subheadline).foregroundStyle(Bq.muted)
+            GroupPostTime(iso: d.createdAt)
             Text(d.content).bold()
-            ForEach(d.answers ?? []) { a in Text("│ \(a.author)  \(a.content)") }
-            if (d.answersMeta?.total ?? 0) > (d.answers ?? []).count {
-                Text("답 \(d.answersMeta?.total ?? 0)개 · 나머지는 나눔 목록에서").font(.subheadline).foregroundStyle(Bq.muted)
+            let shown = answerPages[d.id] ?? GroupAnswersPage(answers: d.answers, page: d.answersMeta?.page, pageCount: d.answersMeta?.pageCount, total: d.answersMeta?.total)
+            ForEach(shown.answers ?? []) { a in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("│ \(a.author)  \(a.content)")
+                    GroupPostTime(iso: a.createdAt).padding(.leading, 10)
+                }
+            }
+            // 답이 5개를 넘으면 이 자리에서 넘긴다 — 예전엔 「나머지는 나눔 목록에서」였는데 나눔 칸은 이제 나눔·질문만 보인다(12-11)
+            if (shown.pageCount ?? 1) > 1 {
+                if answerPages[d.id] != nil {
+                    GroupPager(page: shown.page ?? 0, pageCount: shown.pageCount ?? 1, label: "답") { p in Task { await loadAnswers(d.id, page: p) } }
+                } else {
+                    GroupLink("답 \(shown.total ?? 0)개 중 나머지 보기") { Task { await loadAnswers(d.id, page: 1) } }
+                }
             }
             if answering == d.id {
                 HStack(spacing: 8) {
@@ -820,7 +887,8 @@ struct GroupDiscussionSection: View {
                             if let err = await model.post(["kind": "answer", "parentId": d.id, "content": answer], fallback: "답을 남기지 못했어요") { note = err } else {
                                 answer = ""
                                 answering = nil
-                                await model.loadComments()
+                                answerPages[d.id] = nil
+                                await model.reloadBoard("discussion")
                             }
                             busy = false
                         }
@@ -837,16 +905,15 @@ struct GroupDiscussionSection: View {
 struct GroupPrayerSection: View {
     @ObservedObject var model: GroupWeeklyModel
     let memberCount: Int
-    @State private var page = 0
     @State private var content = ""
     @State private var busy = false
     @State private var note: String?
 
-    private var prayers: [GroupComment] { (model.comments ?? []).filter { $0.kind == "prayer" } }
+    private var list: GroupBoardList? { model.prayers }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("🙏 기도 제목 · 이번 달 전체 \(prayers.count)").font(Bq.display(18, relativeTo: .headline)).bold()
+            Text("🙏 기도 제목 · 전체 \(list?.total ?? 0)").font(Bq.display(18, relativeTo: .headline)).bold()
             TextField("함께 기도할 제목을 한 줄로", text: $content).textFieldStyle(.roundedBorder).disabled(busy)
                 .groupLimit($content, GroupLimits.commentMax).accessibilityLabel("기도 제목")
             Text("🔒 \(memberCount > 0 ? "이 모임 \(memberCount)명만 봐요" : "이 모임 사람만 봐요") · 밖에서는 보이지 않아요. 남긴 뒤에도 내리기로 가릴 수 있어요.")
@@ -862,7 +929,7 @@ struct GroupPrayerSection: View {
                                                       limitText: "오늘은 더 쓸 수 없어요. 기도 제목은 하루 \(GroupLimits.prayerDailyLimit)건까지예요") { note = err } else {
                             content = ""
                             note = "기도 제목을 남겼어요 🙏"
-                            await model.loadComments()
+                            await model.reloadBoard("prayer")
                         }
                         busy = false
                     }
@@ -871,14 +938,14 @@ struct GroupPrayerSection: View {
                 .disabled(busy || content.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let note { GroupNote(text: note) }
-            if prayers.isEmpty {
+            if list != nil && list?.total == 0 {
                 Text("아직 기도 제목이 없어요. 첫 제목을 남겨 보세요.").font(.subheadline).foregroundStyle(Bq.muted)
             } else {
-                let per = 4
-                let pages = max(1, (prayers.count + per - 1) / per)
-                let pg = min(max(page, 0), pages - 1)
-                ForEach(Array(prayers.dropFirst(pg * per).prefix(per))) { p in row(p) }
-                GroupPager(page: pg, pageCount: pages, label: "기도 제목", total: prayers.count) { page = $0 }
+                // 서버 쪽(5개)이 곧 화면 쪽 — 지난달 제목도 쪽을 넘겨 닿는다(12-11)
+                ForEach(list?.comments ?? []) { p in row(p) }
+                GroupPager(page: list?.page ?? 0, pageCount: list?.pageCount ?? 1, label: "기도 제목", total: list?.total ?? 0) { p in
+                    Task { await model.loadBoard("prayer", page: p) }
+                }
             }
         }
     }
@@ -890,16 +957,17 @@ struct GroupPrayerSection: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text((p.author ?? "") + (p.mine == true ? " (나)" : "")).font(.subheadline).foregroundStyle(Bq.muted)
+                    GroupPostTime(iso: p.createdAt)
                     Text(p.content + (p.editedAt != nil ? " (수정함)" : ""))
                     if p.mine == true {
-                        GroupMineActions(id: p.id, content: p.content) { Task { await model.loadComments() } }
+                        GroupMineActions(id: p.id, content: p.content) { Task { await model.reloadBoard("prayer") } }
                     }
                 }
                 Spacer()
                 Button("🤲 \(count)") {
                     busy = true
                     Task {
-                        if await model.react(p.id, kind: "pray") { await model.loadComments() } else { note = "반응을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }
+                        if await model.react(p.id, kind: "pray") { await model.reloadBoard("prayer") } else { note = "반응을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }
                         busy = false
                     }
                 }
