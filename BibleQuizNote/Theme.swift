@@ -36,15 +36,24 @@ enum Bq {
     }
 }
 
-/// 성경 본문 글자 크기(설정 탭). 읽는 본문 기준 16pt — 안드로이드 글자 크기 역할표와 같다.
+/// 성경 본문 글자 크기(설정 탭) — 안드로이드 SettingsScreen 과 같은 세 칸(보통·크게·아주 크게). 읽는 본문 기준 16pt 역할표와 같다.
+/// 「작게」는 2026-12-09 에 뺐다 — 이미 「작게」로 저장한 사람은 「보통」으로 읽는다(resolve·migrate).
 enum TextScale: String, CaseIterable, Identifiable {
-    case small, normal, large, xlarge
+    case normal, large, xlarge
+    static let storageKey = "textScale"
     var id: String { rawValue }
     var label: String {
-        switch self { case .small: "작게"; case .normal: "보통"; case .large: "크게"; case .xlarge: "아주 크게" }
+        switch self { case .normal: "보통"; case .large: "크게"; case .xlarge: "아주 크게" }
     }
     var bodySize: CGFloat {
-        switch self { case .small: 15; case .normal: 17; case .large: 19; case .xlarge: 22 }
+        switch self { case .normal: 17; case .large: 19; case .xlarge: 22 }
+    }
+    /// 저장값 → 글자 크기. 모르는 값(옛 「small」 포함)은 보통
+    static func resolve(_ raw: String?) -> TextScale { raw.flatMap(TextScale.init(rawValue:)) ?? .normal }
+    /// 옛 저장값(small 등 지금 없는 값)을 「보통」으로 고쳐 쓴다 — 설정의 세 칸 중 하나가 늘 골라져 있게. 앱을 켤 때 한 번
+    static func migrate(_ defaults: UserDefaults = .standard) {
+        guard let raw = defaults.string(forKey: storageKey), TextScale(rawValue: raw) == nil else { return }
+        defaults.set(TextScale.normal.rawValue, forKey: storageKey)
     }
 }
 
@@ -129,5 +138,29 @@ struct CopyrightFooter: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 8)
             .accessibilityLabel(Copyright.notice)
+    }
+}
+
+/// 글자 크기 세 칸 — 안드로이드 SettingsScreen Segments(같은 너비·같은 높이, 고른 칸은 채운 녹색)
+struct TextScaleSegments: View {
+    @Binding var selection: String
+
+    var body: some View {
+        let current = TextScale.resolve(selection)
+        HStack(spacing: 8) {
+            ForEach(TextScale.allCases) { s in
+                Button { selection = s.rawValue } label: {
+                    Text(s.label).font(.body.weight(.semibold))
+                        .foregroundStyle(s == current ? Bq.onAccent : Bq.accentStrong)
+                        .lineLimit(2).multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(s == current ? Bq.accent : Bq.softPanel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: s == current ? 0 : 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(s == current ? .isSelected : [])
+                .accessibilityIdentifier("settings.textScale.\(s.rawValue)")
+            }
+        }
     }
 }

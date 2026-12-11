@@ -24,7 +24,21 @@ struct InviteGiftCard: Decodable, Equatable {
     let reference: String
 }
 
-struct InviteClaimReply: Decodable { var welcomed: Bool? }
+/// reward — 초대받은 사람이 이번 claim 으로 받은 달란트. 숫자나 {amount} 어느 모양이든 읽고, 없거나 모르는 모양이면 nil
+/// (모르는 모양이어도 welcomed 는 살린다 — 보상 필드 때문에 초대 안내가 사라지면 안 된다. 안드로이드 InviteClaim.rewardAmount)
+struct InviteClaimReply: Decodable {
+    var welcomed: Bool?
+    var reward: Int? = nil
+    private enum Keys: String, CodingKey { case welcomed, reward }
+    private struct Amount: Decodable { var amount: Int? }
+    init(welcomed: Bool?, reward: Int? = nil) { self.welcomed = welcomed; self.reward = reward }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        welcomed = try? c.decodeIfPresent(Bool.self, forKey: .welcomed)
+        let n = (try? c.decodeIfPresent(Int.self, forKey: .reward)) ?? (try? c.decodeIfPresent(Amount.self, forKey: .reward))?.amount
+        reward = (n ?? 0) > 0 ? n : nil
+    }
+}
 
 enum InviteText {
     static func badge(_ p: InvitePreview) -> String { p.full == true ? "자리가 찼어요" : "\(p.left ?? 0)자리 남음" }
@@ -37,6 +51,14 @@ enum InviteText {
     /// 서버와 같은 모양 검사 — 아니면 부르지 않고 없는 링크로 본다
     static func validJoin(_ code: String) -> Bool { lowerAlnum(code, 4...16) }
     static func validGift(_ code: String) -> Bool { lowerAlnum(code, 6...16) }
+
+    /// 받은 말씀 낭독 단추 — 안드로이드 Invites.kt: 재생 중 「⏸ 낭독 멈추기」, 받는 중 「불러오기 취소」, 아니면 「▶ 말씀 낭독 듣기」.
+    /// iOS Narrator 는 받는 동안에도 playing 이 참이라 받는 중을 먼저 본다
+    static func listenLabel(loading: Bool, playing: Bool) -> String {
+        if loading { return "불러오기 취소" }
+        return playing ? "⏸ 낭독 멈추기" : "▶ 말씀 낭독 듣기"
+    }
+    static let audioFailed = "음원을 불러오지 못했어요. 연결을 확인하고 다시 들어 주세요."
 }
 
 /// 앱으로 열린 주소 중 모임 탭이 받는 것
@@ -139,7 +161,7 @@ struct InviteJoinView: View {
                         Button(InviteText.action(p)) { onJoin(code) }.buttonStyle(PrimaryButtonStyle())
                     }
                 } else {
-                    Text("불러오는 중…")
+                    JesusLoadingView()
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 32)
@@ -170,6 +192,7 @@ final class InviteGiftModel: ObservableObject {
     @Published var missing = false
     @Published var failed = false
     @Published var welcomed = false
+    @Published var inviteReward: Int?
     private var inviteTried = false
     private var epoch = 0
 
@@ -191,7 +214,9 @@ final class InviteGiftModel: ObservableObject {
             inviteTried = true
             let reply = await ApiClient.shared.postJSON("/api/invite/claim", ["code": invite])
             guard stamp == epoch else { return }
-            welcomed = GroupApi.decode(InviteClaimReply.self, reply)?.welcomed == true
+            let claim = GroupApi.decode(InviteClaimReply.self, reply)
+            welcomed = claim?.welcomed == true
+            inviteReward = welcomed ? claim?.reward : nil
         }
     }
 }
@@ -235,7 +260,7 @@ struct InviteGiftView: View {
         ScrollView {
             VStack(spacing: 24) {
                 if model.welcomed {
-                    Text("친구의 초대로 오셨네요 🐑\n로그인하면 그 친구의 초장에 양 한 마리가 자라요.")
+                    Text(TalentCopy.withInviteGift("친구의 초대로 오셨네요 🐑\n로그인하면 그 친구의 초장에 양 한 마리가 자라요.", reward: model.inviteReward))
                         .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(Bq.rgb(0x47603F))
                         .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity)
                         .background(Bq.rgb(0xE6EEE0), in: RoundedRectangle(cornerRadius: 16))
@@ -284,13 +309,16 @@ struct InviteGiftView: View {
             Button {
                 if mine { narrator.stop() } else { narrator.play(verses: [(g.verseId, TTSPath.quiz(g.verseId))], title: g.reference) }
             } label: {
-                Text(mine && narrator.playing ? "⏸ 낭독 멈추기" : "▶ 말씀 낭독 듣기").font(.subheadline.weight(.medium)).foregroundStyle(paper)
+                Text(InviteText.listenLabel(loading: mine && narrator.loading, playing: mine && narrator.playing)).font(.subheadline.weight(.medium)).foregroundStyle(paper)
                     .padding(.horizontal, 20).frame(minHeight: 44)
                     .background(Bq.rgb(0x1F2A1B).opacity(0.25), in: Capsule())
                     .overlay(Capsule().stroke(Bq.rgb(0xF4EFDD).opacity(0.4), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            if let e = narrator.error { Text(e).font(.subheadline).foregroundStyle(cream).multilineTextAlignment(.center) }
+            // 안드로이드 Invites.kt — 이 구절 음원이 실패했을 때만, 같은 문장
+            if narrator.error != nil, narrator.failedVerse == g.verseId {
+                Text(InviteText.audioFailed).font(.subheadline).foregroundStyle(cream).multilineTextAlignment(.center)
+            }
             // 받은 바로 그 구절이 첫 문제로 나온다
             Button {
                 if mine { narrator.stop() }

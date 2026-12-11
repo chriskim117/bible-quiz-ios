@@ -82,6 +82,8 @@ struct GroupInfo: Decodable, Equatable {
     let name: String
     var inviteCode: String?
     var maxMembers: Int?
+    /// 이 모임 인원(리더 포함) — 조원도 받는다(12-11). 옛 서버면 없다 → 명단+1
+    var memberCount: Int?
     var members: [GroupMemberRow]?
     var leaderNickname: String?
     var forest: [GroupForestTree]?
@@ -322,6 +324,14 @@ struct GroupCommentsPage: Decodable, Equatable {
     var pageCount: Int?
 }
 
+/// 게시판 한 칸의 지금 쪽(구절 토론·기도 제목, 서버 5개씩) — GET /api/group/comments?board=
+struct GroupBoardList: Equatable {
+    var comments: [GroupComment]
+    var page: Int
+    var pageCount: Int
+    var total: Int
+}
+
 struct GroupScheduleSaved: Decodable { var scheduleNotice: String? }
 struct GroupEndReply: Decodable { var summary: GroupMeetingSummary? }
 struct GroupNotifyReply: Decodable, Equatable { var sent: Int?; var noPush: Int? }
@@ -330,7 +340,7 @@ struct GroupNotifyReply: Decodable, Equatable { var sent: Int?; var noPush: Int?
 
 enum GroupText {
     static let minMembers = 3
-    static let maxMembers = 10
+    static let maxMembers = 20 // 12-11 사용자: 상한 10→20, 만든 뒤에도 리더가 바꾼다
     static let defaultMembers = 8
     static let forestPageSize = 6
 

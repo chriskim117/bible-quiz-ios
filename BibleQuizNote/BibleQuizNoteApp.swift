@@ -9,11 +9,14 @@ struct BibleQuizNoteApp: App {
     init() {
         // 첫 요청 전에 세션 쿠키를 Keychain 에서 되살린다(SessionCookieVault, SEC-20261128 ④). ApiClient.shared 가 시작을 맡는다.
         _ = ApiClient.shared
+        // 글자 크기 「작게」를 뺐다(2026-12-09) — 옛 저장값은 「보통」으로 고쳐 둔다(설정의 세 칸 중 하나가 골라져 있게)
+        TextScale.migrate()
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            // 새 버전이 공개되면 실행·복귀 때 닫을 수 없는 업데이트 덮개(12-10, AppStoreUpdate.swift)
+            AppStoreUpdateGate { RootView() }
         }
     }
 }
@@ -29,10 +32,18 @@ struct ShortsLaunch: Identifiable, Equatable {
     var start: Int?
 }
 
-/// 홈에서 띄우는 퀴즈 한 판. entry 가 없으면 오늘의 문제.
+/// 홈 안 퀴즈 한 판. entry 가 없으면 오늘의 문제. 퀴즈 진입 링크가 오면 새 판으로 바꿔 같은 자리(홈)에 연다.
+/// focus: 첫 카드로 스크롤할지 — nil 이면 진입이 구절을 집었을 때만(QuizFocus.firstCard)
 struct QuizLaunch: Identifiable, Equatable {
     let id = UUID()
-    var entry: QuizEntry?
+    var entry: QuizEntry? = nil
+    var focus: Bool? = nil
+
+    /// /recite… 진입은 암송으로 연다(안드로이드 HomeEntryRouting.initialMode: screen == "recite")
+    static func opensRecite(_ path: String) -> Bool {
+        let p = URLComponents(string: path)?.path ?? path
+        return p.hasPrefix("/recite")
+    }
 }
 
 /// 앱 안 경로(푸시·링크·다른 탭의 단추)를 탭과 화면으로 — 안드로이드 NativeRoutes 의 갈래를 줄였다.
@@ -82,7 +93,7 @@ enum AppRoute: Equatable {
 
 struct RootView: View {
     /// 시뮬레이터 화면 캡처(CI)가 탭을 고를 수 있게 — `-startTab quiz` 같은 실행 인자. 평소에는 홈.
-    /// 옛 값 quiz 는 홈 위에 퀴즈를 띄우고, stats 는 정원으로 간다.
+    /// 옛 값 quiz 는 홈(안의 퀴즈 첫 카드)으로, stats 는 정원으로 간다.
     private static let startArg = UserDefaults.standard.string(forKey: "startTab")
     @State private var tab: AppTab = {
         switch startArg {
@@ -91,28 +102,31 @@ struct RootView: View {
         case let raw?: return AppTab(rawValue: raw) ?? .home
         }
     }()
-    @State private var quiz: QuizLaunch? = startArg == "quiz" ? QuizLaunch(entry: nil) : nil
+    /// 홈 안 퀴즈 — CI 캡처(-startTab quiz)는 첫 카드부터 보이게
+    @State private var homeQuiz = QuizLaunch(focus: startArg == "quiz" ? true : nil)
     @State private var bibleIncoming: String?
     @State private var shorts: ShortsLaunch? = startArg == "shorts" ? ShortsLaunch() : nil
     @State private var recover: RecoveryLaunch?
     @State private var inviteWelcome = false
+    @State private var inviteReward: Int?
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @ObservedObject private var push = PushRouter.shared
     @ObservedObject private var onboardingState = Onboarding.shared
 
     var body: some View {
         TabView(selection: $tab) {
-            GardenView(openQuiz: { quiz = QuizLaunch() }, openLogin: { tab = .settings }, openBible: { tab = .bible })
+            // 「새 말씀 심기」 — 안드로이드처럼 홈의 퀴즈로(첫 카드까지 내려 준다)
+            GardenView(openQuiz: { homeQuiz = QuizLaunch(focus: true); tab = .home }, openLogin: { open("/login") }, openBible: { tab = .bible })
                 .tabItem { Label("정원", systemImage: "leaf") }
                 .tag(AppTab.garden)
             GroupHomeView(go: { open($0) })
                 .tabItem { Label("모임", systemImage: "person.2") }
                 .tag(AppTab.group)
-            HomeView(openQuiz: { quiz = QuizLaunch() },
-                     openBible: { tab = .bible },
-                     openDue: { tab = .garden },
-                     openAccount: { tab = .settings },
-                     openChapter: { b, c in open("/bible/\(b)/\(c)") },
+            HomeView(launch: homeQuiz,
+                     openDue: { open("/list?kind=due") },
+                     openJourney: { open("/journey") },
+                     // 안드로이드 HomeTopSection — 로그인했으면 내 계정, 아니면 로그인 화면
+                     openAccount: { open(AuthModel.shared.user != nil ? "/account" : "/login") },
                      openShorts: { shorts = ShortsLaunch() })
                 .tabItem { Label("홈", systemImage: "house") }
                 .tag(AppTab.home)
@@ -124,8 +138,8 @@ struct RootView: View {
                 .tag(AppTab.settings)
         }
         .tint(Bq.accent)
-        .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
-        .bqGlobalBanners(openLogin: { tab = .settings }, go: { open($0) })
+        .environment(\.textScale, TextScale.resolve(textScaleRaw))
+        .bqGlobalBanners(openLogin: { open("/login") }, go: { open($0) })
         .bqAppearance()
         .overlay(alignment: .bottomTrailing) {
             // 홈 환영 창이 떠 있는 동안은 숨긴다 — 창의 시작 단추 끝을 덮었다(안드로이드는 시트가 열리면 숨긴다, 12-01 CI 캡처)
@@ -135,15 +149,8 @@ struct RootView: View {
         }
         // 말씀 쇼츠 — 전체 화면 전용(하단 메뉴·음악 단추 없음). ✕·왼쪽 끝 밀기로 들어오기 전 화면으로
         .fullScreenCover(item: $shorts) { launch in
-            ShortsView(start: launch.start, close: { shorts = nil }, openLogin: { shorts = nil; tab = .settings })
-                .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
-        }
-        .fullScreenCover(item: $quiz) { launch in
-            NavigationStack {
-                QuizView(entry: launch.entry, embedded: true)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { quiz = nil } } }
-            }
-            .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
+            ShortsView(start: launch.start, close: { shorts = nil }, openLogin: { shorts = nil; open("/login") })
+                .environment(\.textScale, TextScale.resolve(textScaleRaw))
         }
         // 계정 복구 — 어느 탭 위에서든 시트로. 복구되면 설정 탭(계정 칸)으로
         .sheet(item: $recover) { launch in
@@ -151,12 +158,14 @@ struct RootView: View {
                                done: { recover = nil; open("/settings") },
                                openSupport: { recover = nil; open("/support") },
                                close: { recover = nil })
-                .environment(\.textScale, TextScale(rawValue: textScaleRaw) ?? .normal)
+                .environment(\.textScale, TextScale.resolve(textScaleRaw))
         }
         .alert(InviteRef.welcomeTitle, isPresented: $inviteWelcome) {
             Button("확인", role: .cancel) {}
-        } message: { Text(InviteRef.welcomeBody) }
+        } message: { Text(TalentCopy.withInviteGift(InviteRef.welcomeBody, reward: inviteReward)) }
         .onOpenURL { raw in
+            // 카카오톡 로그인에서 돌아온 주소(kakao{키}://oauth?…) — SDK 가 토큰으로 바꾼다(KakaoTalkLoginBridge). 화면은 열지 않는다
+            if KakaoTalkLoginBridge.handleOpenUrl(raw) { return }
             // 카카오톡 「앱에서 열기」(kakao{키}://kakaolink?path=…) — 허용된 공유 화면이면 앱 호스트 주소로 바꿔 아래 길을 그대로 탄다.
             // 키가 비었거나 허용 밖 경로면 아무것도 하지 않는다(그냥 앱이 열린 것)
             let url: URL
@@ -168,7 +177,7 @@ struct RootView: View {
                 url = raw
             }
             // 계정 복구는 토큰이 해시(#token=…)에 있어 경로로 바꾸기 전에 본다(BibleDeepLink.path 는 해시를 버린다)
-            if let r = RecoveryLink.parse(url) { quiz = nil; shorts = nil; recover = r; return }
+            if let r = RecoveryLink.parse(url) { shorts = nil; recover = r; return }
             if handleInviteURL(url) { tab = .group; return }
             if let p = BibleDeepLink.path(from: url) { open(p) }
         }
@@ -189,36 +198,43 @@ struct RootView: View {
         let path = ShortLink.appPath(raw) ?? raw
         // 초대 링크(/?ref=CODE) — 홈이든 퀴즈든 한 번 알린다(웹 InviteCatcher·안드로이드 HomeViewModel.claimInvite)
         if let code = InviteRef.code(from: path) {
-            Task { if await InviteRef.claim(code) { inviteWelcome = true } }
+            Task {
+                if let reply = await InviteRef.claimReply(code), reply.welcomed == true {
+                    inviteReward = reply.reward
+                    inviteWelcome = true
+                }
+            }
         }
         switch AppRoute.of(path) {
         case .tab(let t):
-            if path == "/" && tab == .group { quiz = QuizLaunch(); return }
-            // 퀴즈·쇼츠 위에서 다른 탭으로 가면(결과의 정원 소식 줄 등) 덮개를 닫는다 — 안 닫으면 탭이 바뀌어도 퀴즈가 덮고 있다
-            quiz = nil; shorts = nil
+            // 쇼츠 위에서 다른 탭으로 가면 덮개를 닫는다. 「/」(퀴즈로 돌아가기)는 홈 탭 — 퀴즈가 홈 안에 있다
+            shorts = nil
             tab = t
         case .quiz(let entry):
-            quiz = QuizLaunch(entry: entry)
+            // 퀴즈 진입(/quiz·/recite·구절 집은 진입) — 홈 탭의 퀴즈를 새 판으로(안드로이드 HomeEntryRouting). /recite 는 암송으로 연다
+            if QuizLaunch.opensRecite(path) { UserDefaults.standard.set("recite", forKey: "quizMode") }
+            shorts = nil
+            homeQuiz = QuizLaunch(entry: entry)
+            tab = .home
         case .bible(let p):
             tab = .bible
             bibleIncoming = p
         case .shorts(let start):
-            quiz = nil
             shorts = ShortsLaunch(start: start)
         case .garden(let p):
-            quiz = nil; shorts = nil
+            shorts = nil
             tab = .garden
             AppLinkInbox.shared.garden = p
         case .settings(let p):
-            quiz = nil; shorts = nil
+            shorts = nil
             tab = .settings
             AppLinkInbox.shared.settings = p
         case .group(let p):
-            quiz = nil; shorts = nil
+            shorts = nil
             tab = .group
             if let url = URL(string: "https://biblequiznote.com" + p) { _ = handleInviteURL(url) }
         case .recover:
-            quiz = nil; shorts = nil
+            shorts = nil
             recover = RecoveryLaunch(token: nil)
         }
     }

@@ -1,21 +1,26 @@
 import AuthenticationServices
 import SwiftUI
 
-/// 설정 탭의 계정 칸 — 손님이면 로그인 단추(Apple 이 켜졌을 때만 셋 다), 로그인했으면 회원 정보·로그아웃·탈퇴.
+/// 「내 계정」 화면(AccountScreen)의 칸들 — 안드로이드 Account.kt AccountScreen 과 같은 순서(2026-12-09 G3):
+/// 회원 정보 → 출석·달란트 → 구독(「구독 관리」) → 내 구독 → 이번 주 암송 브리핑 → 결제와 문의 → 나의 묵상·기도 기록 → 내 활동 → 로그아웃·탈퇴.
+/// 손님의 로그인 단추는 따로 된 로그인 화면(LoginView, 안드로이드 Login.kt)이 맡는다(2026-12-09 분리).
+/// 안드로이드에 있는 「🎟️ 선물권·초대권 코드」 입구·결제 내역·환불 화면은 iOS 에 두지 않는다(App Store 3.1.1 — G3-parity.md). 내가 산 선물권은 조회·전달만 둔다.
 struct AccountSection: View {
     @ObservedObject var auth: AuthModel
-    /// 앱 경로로 옮겨 가기(설정 탭이 RootView.open 으로 넘긴다) — 묵상 기록·내 기록·초장 바로가기. nil 이면 바로가기를 그리지 않는다(모임 탭의 로그인 시트)
+    /// 앱 경로로 옮겨 가기(RootView.open) — 묵상 기록·내 기록·초장 바로가기·로그아웃 뒤 첫 화면. nil 이면 바로가기를 그리지 않는다
     var go: ((String) -> Void)? = nil
-    /// 결제 심사용 로그인 문이 열려 있는가(GET /api/auth/review) — 손님일 때만 묻는다(안드로이드 LoginAccess)
-    @State private var reviewOpen = false
+    /// 탈퇴 신청이 끝났을 때 — 내 계정 화면이 로그인 화면의 30일 복구 안내로 바꾼다(안드로이드 go("/login?deleted=1"))
+    var onWithdrawn: () -> Void = {}
     @State private var showWithdraw = false
-    @Environment(\.colorScheme) private var scheme
-    /// 닉네임·출석·브리핑·수단 연결·공개 설정·문의 답변 수(AccountExtras.swift — 안드로이드 Account.kt 와 같은 API·문장)
+    /// 닉네임·출석·구독·브리핑·수단 연결·공개 설정·문의 답변 수(AccountExtras.swift — 안드로이드 Account.kt 와 같은 API·문장)
     @StateObject private var extras = AccountExtrasModel()
+    @ObservedObject private var subscribe = SubscribeAvailability.shared
     @State private var nicknameAsk: String?
     /// 「이 이름 그대로 쓰기」 확인 창 — 지금 이름
     @State private var keepAsk: String?
     @State private var linkAsk: String?
+    /// 「자동 결제 끄기」 확인 창 — 문장
+    @State private var stopAsk: String?
 
     var body: some View {
         // Group 에 붙인 수식어는 안의 칸마다 붙는다 — 불러오기·확인 창은 계정 칸 하나에만 붙인다
@@ -30,27 +35,27 @@ struct AccountSection: View {
         // 사람이 바뀌면(로그인·로그아웃) 다시 읽는다
         .task(id: auth.user?.userCode ?? "guest") {
             await extras.load(loggedIn: auth.user != nil)
-            reviewOpen = auth.user == nil ? await ReviewLogin.doorOpen() : false
         }
-        .confirmationDialog("닉네임을 '\(nicknameAsk ?? "")' 로 정할까요?", isPresented: Binding(get: { nicknameAsk != nil }, set: { if !$0 { nicknameAsk = nil } }),
+        .confirmationDialog(NicknamePromptCopy.confirmSetTitle(nicknameAsk ?? ""), isPresented: Binding(get: { nicknameAsk != nil }, set: { if !$0 { nicknameAsk = nil } }),
                             titleVisibility: .visible) {
-            Button("이 닉네임으로 정하기") {
+            Button(NicknamePromptCopy.confirmSetButton) {
                 if let name = nicknameAsk { Task { await extras.setNickname(name, auth: auth) } }
                 nicknameAsk = nil
             }
-            Button("다시 고를게요", role: .cancel) { nicknameAsk = nil }
+            Button(NicknamePromptCopy.retry, role: .cancel) { nicknameAsk = nil }
         } message: {
-            Text("한 번 정하면 다시는 바꿀 수 없어요.")
+            Text(NicknamePromptCopy.confirmNote)
         }
-        .confirmationDialog("닉네임을 '\(keepAsk ?? "")' 로 정할까요?", isPresented: Binding(get: { keepAsk != nil }, set: { if !$0 { keepAsk = nil } }),
+        .confirmationDialog(NicknamePromptCopy.confirmKeepTitle(keepAsk ?? ""), isPresented: Binding(get: { keepAsk != nil }, set: { if !$0 { keepAsk = nil } }),
                             titleVisibility: .visible) {
-            Button("이 닉네임으로 정하기") {
+            // 안드로이드 Account.kt — 확정 단추는 「이 이름 그대로 쓰기」(NicknameLockText.KEEP)
+            Button(NicknamePromptCopy.keep) {
                 if keepAsk != nil { Task { await extras.keepNickname(auth: auth) } }
                 keepAsk = nil
             }
-            Button("다시 고를게요", role: .cancel) { keepAsk = nil }
+            Button(NicknamePromptCopy.retry, role: .cancel) { keepAsk = nil }
         } message: {
-            Text("한 번 정하면 다시는 바꿀 수 없어요.")
+            Text(NicknamePromptCopy.confirmNote)
         }
         .confirmationDialog(AccountLink.confirmTitle, isPresented: Binding(get: { linkAsk != nil }, set: { if !$0 { linkAsk = nil } }),
                             titleVisibility: .visible) {
@@ -60,11 +65,19 @@ struct AccountSection: View {
             }
             Button("취소", role: .cancel) { linkAsk = nil }
         } message: {
-            Text(AccountLink.confirmMessage)
+            Text(AccountLink.confirmText(for: auth.me))
+        }
+        .confirmationDialog(stopAsk ?? "", isPresented: Binding(get: { stopAsk != nil }, set: { if !$0 { stopAsk = nil } }),
+                            titleVisibility: .visible) {
+            Button(AccountSubscriptionCopy.stopLabel, role: .destructive) {
+                if stopAsk != nil { Task { await extras.autoRenewOff() } }
+                stopAsk = nil
+            }
+            Button(AccountSubscriptionCopy.stopDismiss, role: .cancel) { stopAsk = nil }
         }
     }
 
-    /// 로그인한 사람의 칸 — 출석·달란트, 내 활동(브리핑·로그인 수단 연결·조원에게 보일 것)
+    /// 로그인한 사람의 칸 — 안드로이드 AccountScreen 의 2)~8)
     @ViewBuilder
     private func memberSections(_ me: MeResponse) -> some View {
         Section("출석 · 달란트") {
@@ -81,27 +94,100 @@ struct AccountSection: View {
                     .accessibilityIdentifier("account.reload")
             }
         }
-        // 구독 줄 — 안드로이드 Account.kt 「구독」 카드. 구독이 없으면 앱 안 구독(StoreKit)이 켜졌을 때만 「구독하기」
+        // 3) 구독 줄 — 안드로이드 Account.kt 「구독」 카드: 플랜 문구 + 「구독 관리」, 구독이 없으면 앱 안 구독(StoreKit)이 켜졌을 때만 「구독하기」
         Section("구독") {
-            Text(me.user?.plan != nil ? "구독 이용 중 🌿" : "무료로 이용 중이에요").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-            if me.user?.plan == nil {
-                SubscribeCta(strong: true, wide: true) { Task { await auth.refresh() } }
+            let plan = AccountSubscriptionCopy.planLabel(userPlan: me.user?.plan, reply: extras.sub)
+            Text(AccountSubscriptionCopy.planLine(plan)).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                .accessibilityIdentifier("account.planLine")
+            if plan != nil {
+                // 안드로이드 「구독 관리」(/settings/billing) — iOS 는 내 이용권(App Store 구독) 화면으로
+                NavigationLink(value: CommonRoute.subscription) {
+                    Text("구독 관리").font(.body.weight(.semibold)).foregroundStyle(Bq.accentStrong)
+                }
+                .accessibilityIdentifier("account.manageSubscription")
+            } else if AccountSubscriptionCopy.offerSubscribe(extras.sub) {
+                SubscribeCta(strong: true, wide: true) {
+                    Task { await auth.refresh(); await extras.load(loggedIn: auth.user != nil) }
+                }
+            }
+            // 선물권·초대권 등 받은 기간이 남아 구독 단추가 없는 이유와 「언제부터」(안드로이드 SubscribeCopy.waitUntil)
+            if subscribe.available, let s = extras.sub?.subscription, AccountSubscriptionCopy.mustWait(s) {
+                Text(StoreCopy.waitUntil(s.currentPeriodEnd)).font(.body).foregroundStyle(Bq.muted)
+                    .accessibilityIdentifier("account.subscription.waitUntil")
             }
         }
+        // 4) 내 구독 — 결제 정보가 브리핑보다 먼저
+        AccountSubscriptionCard(model: extras) { stopAsk = $0 }
+        // 5) 이번 주 암송 브리핑 — 접힌 한 줄, 펼치면 그때 불러온다
+        Section { BriefingDisclosure(model: extras) }
+        // 5-1) 내 선물권 — 웹에서 산 선물권 코드의 조회·전달만(안드로이드 MyGiftPassesCard, 사기·가격은 없다)
+        MyGiftPassesSection()
+        // 6) 결제와 문의 — 문의 답변은 문의 내역으로 온다, 로그인 없이 되는 길은 고객지원.
+        // 새 답변 수는 안드로이드 계정 화면 종(ReportsBell)의 빨간 점·「새 답변 N건」과 같은 값(GET /api/report/unread)
+        Section {
+            NavigationLink(value: CommonRoute.reports) {
+                HStack {
+                    Text("내 문의 내역 보기").foregroundStyle(Bq.body)
+                    Spacer()
+                    if extras.unread > 0 {
+                        Text("새 답변 \(extras.unread)건").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .background(Color(red: 0.94, green: 0.27, blue: 0.27), in: Capsule())
+                    }
+                }
+            }
+            .accessibilityLabel(extras.unread > 0 ? "내 문의 내역 보기 — 새 답변 \(extras.unread)건" : "내 문의 내역 보기")
+            .accessibilityIdentifier("account.reports")
+            .onAppear { Task { await extras.refreshUnread() } }
+            NavigationLink(value: CommonRoute.support) { Text(AccountScreenCopy.support).foregroundStyle(Bq.body) }
+                .accessibilityIdentifier("account.support")
+        } header: {
+            Text(AccountScreenCopy.billingTitle)
+        } footer: {
+            Text(AccountScreenCopy.billingHint)
+        }
         if let go {
-            // 안드로이드 Account.kt — 「나의 묵상·기도 기록」(JournalEntryLink)과 「내 활동」의 내 기록·초장
+            // 안드로이드 Account.kt — 「나의 묵상·기도 기록」(JournalEntryLink)은 따로 한 줄
             Section {
                 AccountShortcutRow(title: AccountShortcuts.journal.title, id: "account.journal") { go(AccountShortcuts.journal.path) }
+            }
+        }
+        // 7) 내 활동 — 내 기록·초장·다른 로그인 수단 연결·조원에게 보일 것
+        Section {
+            if let go {
                 AccountShortcutRow(title: AccountShortcuts.stats.title, id: "account.stats") { go(AccountShortcuts.stats.path) }
                 AccountShortcutRow(title: AccountShortcuts.meadow.title, id: "account.meadow") { go(AccountShortcuts.meadow.path) }
             }
-        }
-        Section("내 활동") {
-            BriefingDisclosure(model: extras)
             ProviderLinkRows(me: me, busy: extras.busy == "link") { provider in
                 if extras.busy == nil { linkAsk = provider }
             }
             LastActiveToggle(model: extras)
+        } header: {
+            Text(AccountScreenCopy.activityTitle)
+        } footer: {
+            Text(AccountScreenCopy.activityHint)
+        }
+        // 8) 로그아웃·탈퇴 — 맨 아래(안드로이드 LeaveSection)
+        Section {
+            Button {
+                Task { if await auth.logout() { go?("/") } }
+            } label: {
+                Text(auth.busy == "logout" ? "로그아웃 중…" : "로그아웃").foregroundStyle(Bq.body).frame(maxWidth: .infinity)
+            }
+            .disabled(auth.busy != nil)
+            .accessibilityIdentifier("account.logout")
+            ForEach(WithdrawCopy.lines(me.deletion), id: \.self) { line in
+                Text(line).font(.body).foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            }
+            Button { showWithdraw = true } label: {
+                Text(WithdrawCopy.entry).font(.body).foregroundStyle(Bq.muted).underline().frame(maxWidth: .infinity)
+            }
+            .disabled(auth.busy != nil)
+            .accessibilityIdentifier("account.withdraw")
+        } header: {
+            Text(AccountScreenCopy.leaveTitle)
+        } footer: {
+            Text(AccountScreenCopy.leaveHint)
         }
     }
 
@@ -112,12 +198,19 @@ struct AccountSection: View {
                     Text("최근 로그인이 반복됐습니다. 본인이 아니라면 연결된 카카오·구글 계정의 보안을 확인하고 고객지원에 문의해 주세요.")
                         .font(.footnote).foregroundStyle(Bq.amberFg)
                 }
+                if let m = auth.message {
+                    Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.message")
+                }
+                if let m = extras.notice {
+                    Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.extras.message")
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(user.nickname ?? "닉네임을 정해주세요").font(.headline).foregroundStyle(Bq.title)
-                    if let code = user.userCode {
-                        Text("회원코드 \(code)").font(.footnote).foregroundStyle(Bq.muted).textSelection(.enabled)
-                    }
-                    Text("로그인 수단: \(providerNames(user.providers))").font(.footnote).foregroundStyle(Bq.muted)
+                    // 안드로이드 — 「내 코드 ABC  ·  베이직 월간 구독 중 🌿」 / 「…  ·  무료 이용 중」
+                    Text(AccountSubscriptionCopy.memberLine(userCode: user.userCode,
+                                                            planLabel: AccountSubscriptionCopy.planLabel(userPlan: user.plan, reply: extras.sub)))
+                        .font(.footnote).foregroundStyle(Bq.muted).textSelection(.enabled)
+                        .accessibilityIdentifier("account.memberLine")
                 }
                 .accessibilityElement(children: .combine)
                 if user.nicknameLocked == false {
@@ -135,146 +228,154 @@ struct AccountSection: View {
                 // 로그인한 사람에게도 — 안드로이드 Account.kt ONE_DEVICE_NOTICE 자리(닉네임 칸 아래)
                 Text(AuthModel.oneDeviceNotice).font(.footnote).foregroundStyle(Bq.muted)
                     .accessibilityIdentifier("account.oneDevice")
-                Button {
-                    Task { await auth.logout() }
-                } label: {
-                    Text(auth.busy == "logout" ? "로그아웃 중…" : "로그아웃").foregroundStyle(Bq.body)
-                }
-                .disabled(auth.busy != nil)
-                Button(role: .destructive) { showWithdraw = true } label: { Text("회원탈퇴") }
-                    .disabled(auth.busy != nil)
-                    .accessibilityIdentifier("account.withdraw")
-            } else if auth.loginAvailable {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("로그인하면 푼 기록이 계정에 보관돼요.").font(.callout).foregroundStyle(Bq.body)
-                    SignInWithAppleButton(.continue, onRequest: auth.prepareApple) { result in
-                        Task { await auth.finishApple(result) }
-                    }
-                    .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
-                    .frame(height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .disabled(auth.busy != nil)
-                    .task { await auth.fetchAppleNonce() } // 서버 nonce 를 미리 받는다(onRequest 는 동기)
-                    providerButton("카카오로 계속하기", provider: "kakao", bg: Bq.rgb(0xFEE500), fg: Bq.rgb(0x191919))
-                    providerButton("구글로 계속하기", provider: "google", bg: Bq.card, fg: Bq.body, border: true)
-                    Text("계속하면 이용약관과 개인정보처리방침에 동의하는 것으로 봐요. 이름·이메일은 받지 않아요.")
-                        .font(.footnote).foregroundStyle(Bq.muted)
-                    Text(AuthModel.oneDeviceNotice).font(.footnote).foregroundStyle(Bq.muted)
-                }
-                .padding(.vertical, 4)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("손님으로 이용 중").foregroundStyle(Bq.body)
-                    Text(auth.loaded ? "기록은 이 기기에 묶여 있어요. 아이폰 로그인은 준비 중이에요." : "로그인 상태를 확인하고 있어요.")
-                        .font(.footnote).foregroundStyle(Bq.muted)
+                // 손님 — 이 칸은 내 계정 화면에서만 쓰이고, 손님에게는 그 화면이 로그인 화면(LoginView)을 그린다. 불러오는 동안의 자리
+                Text("로그인 상태를 확인하고 있어요.").font(.footnote).foregroundStyle(Bq.muted)
+                if let m = auth.message {
+                    Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.message")
                 }
             }
-            if auth.user == nil && reviewOpen {
-                NavigationLink(value: CommonRoute.reviewLogin) {
-                    Text(ReviewLoginCopy.link).font(.footnote).foregroundStyle(Bq.muted)
-                }
-                .accessibilityIdentifier("account.reviewLogin")
-            }
-            if let m = auth.message {
-                Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.message")
-            }
-            if let m = extras.notice {
-                Text(m).font(.footnote).foregroundStyle(Bq.accentStrong).accessibilityIdentifier("account.extras.message")
-            }
-            // 제보 답변은 문의 내역으로 온다(안드로이드 계정 화면의 「내 문의 내역 보기」), 로그인 없이 되는 길은 고객지원.
-            // 새 답변 수는 안드로이드 계정 화면 종(ReportsBell)의 빨간 점·「새 답변 N건」과 같은 값(GET /api/report/unread)
-            NavigationLink(value: CommonRoute.reports) {
-                HStack {
-                    Text("내 문의 내역 보기").foregroundStyle(Bq.body)
-                    Spacer()
-                    if extras.unread > 0 {
-                        Text("새 답변 \(extras.unread)건").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(Color(red: 0.94, green: 0.27, blue: 0.27), in: Capsule())
-                    }
-                }
-            }
-            .accessibilityLabel(extras.unread > 0 ? "내 문의 내역 보기 — 새 답변 \(extras.unread)건" : "내 문의 내역 보기")
-            .accessibilityIdentifier("account.reports")
-            .onAppear { Task { await extras.refreshUnread() } }
-            NavigationLink(value: CommonRoute.support) { Text("고객지원").foregroundStyle(Bq.body) }
         }
-        .sheet(isPresented: $showWithdraw) { WithdrawView(auth: auth) }
-    }
-
-    private func providerNames(_ p: MeResponse.Providers?) -> String {
-        var names: [String] = []
-        if p?.apple == true { names.append("Apple") }
-        if p?.kakao == true { names.append("카카오") }
-        if p?.google == true { names.append("구글") }
-        return names.isEmpty ? "-" : names.joined(separator: " · ")
-    }
-
-    private func providerButton(_ title: String, provider: String, bg: Color, fg: Color, border: Bool = false) -> some View {
-        Button { auth.start(provider: provider) } label: {
-            Text(auth.busy == provider ? "확인하고 있어요…" : title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(fg)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(bg, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(border ? Bq.line : .clear, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .disabled(auth.busy != nil)
+        .sheet(isPresented: $showWithdraw) { WithdrawView(auth: auth, onDone: onWithdrawn) }
     }
 }
 
-/// 회원탈퇴 — 이유(선택)·한 줄 의견 → 한 번 더 확인 → POST /api/auth/delete. 서버가 만든 안내 문장(deletion)을 그대로 보인다.
+/// 내 계정 화면의 칸 이름·안내 — 안드로이드 Account.kt Fold 의 제목·힌트 글자 그대로
+enum AccountScreenCopy {
+    static let billingTitle = "결제와 문의"
+    /// 안드로이드 힌트는 「결제 내역·영수증·문의 내역·고객지원」 — iOS 는 결제 내역 화면이 없어(App Store 3.1.1) 있는 것만 적는다
+    static let billingHint = "문의 내역·고객지원"
+    static let support = "고객지원 · 복구 · 삭제 요청"
+    static let activityTitle = "내 활동"
+    static let activityHint = "내 기록·초장·로그인 수단 연결·조원에게 보일 것"
+    static let leaveTitle = "로그아웃·탈퇴"
+    static let leaveHint = "탈퇴하면 어떻게 되는지 함께 적어 뒀어요"
+}
+
+/// 탈퇴 문구·확인 낱말 — 안드로이드 Account.kt LeaveSection·BqConfirmDialog(requireText) 와 같은 글자
+enum WithdrawCopy {
+    static let defaultLines = ["탈퇴하면 모든 기기에서 로그아웃되고, 30일이 지나면 계정이 삭제돼요."]
+    /// 「로그아웃·탈퇴」 칸의 탈퇴 입구(안드로이드 LeaveSection BqTextLink)
+    static let entry = "계정 탈퇴"
+    static let reasonsTitle = "떠나시는 이유를 알려 주세요 (여러 개 가능)"
+    static let detailLabel = "더 하고 싶은 말이 있다면 (선택)"
+    static let detailPlaceholder = "불편했던 점이나 바라는 점을 적어 주시면 다음 분들을 위해 쓰겠습니다."
+    static let detailLimit = 500
+    static let confirmTitle = "계정을 탈퇴할까요?"
+    static let confirmTail = "30일이 지나면 주기적으로 실행되는 삭제 작업이 계정·구독·나눔을 지워요. 그 뒤로는 되살릴 수 없어요."
+    /// 웹 WITHDRAW_CONFIRM_WORD — 이 낱말을 직접 입력해야 확정 단추가 열린다
+    static let confirmWord = "탈퇴"
+    static func lines(_ deletion: [String]?) -> [String] { deletion ?? defaultLines }
+    static func confirmMessage(_ deletion: [String]?) -> String { lines(deletion).joined(separator: "\n") + "\n\n" + confirmTail }
+    static func ready(typed: String) -> Bool { typed.trimmingCharacters(in: .whitespacesAndNewlines) == confirmWord }
+    static func counter(_ detail: String) -> String { "\(detail.count)/\(detailLimit)" }
+}
+
+/// 회원탈퇴 — 안드로이드 LeaveSection: 서버 안내 문장(deletion) → 이유(여러 개)·더 하고 싶은 말(0/500) → 「그만두기」/「탈퇴하기」
+/// → 확인 단계(「탈퇴」를 직접 입력해야 「탈퇴하기」가 열린다) → POST /api/auth/delete.
 struct WithdrawView: View {
     @ObservedObject var auth: AuthModel
+    /// 탈퇴 신청이 받아들여진 뒤(시트를 닫은 다음) — 로그인 화면의 30일 복구 안내로
+    var onDone: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var picked: Set<String> = []
     @State private var detail = ""
     @State private var confirm = false
+    @State private var typed = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text("탈퇴를 신청하면 30일 뒤 계정과 기록이 지워져요. 그 전에 다시 로그인하면 되살릴 수 있어요.")
-                        .foregroundStyle(Bq.body)
-                    ForEach(auth.me?.deletion ?? [], id: \.self) { line in
-                        Text(line).font(.callout).foregroundStyle(Bq.amberFg)
+                    ForEach(WithdrawCopy.lines(auth.me?.deletion), id: \.self) { line in
+                        Text(line).font(.body).foregroundStyle(Bq.muted)
                     }
                 }
-                Section("떠나시는 이유(선택)") {
-                    ForEach(AuthModel.withdrawReasons, id: \.0) { key, label in
-                        Button {
-                            if picked.contains(key) { picked.remove(key) } else { picked.insert(key) }
-                        } label: {
-                            HStack {
-                                Text(label).foregroundStyle(Bq.body)
-                                Spacer()
-                                if picked.contains(key) { Image(systemName: "checkmark").foregroundStyle(Bq.accent) }
-                            }
-                        }
-                    }
-                    TextField("더 하고 싶은 말(선택, 500자)", text: $detail, axis: .vertical)
-                        .lineLimit(2...5)
-                }
-                Section {
-                    Button(role: .destructive) { confirm = true } label: {
-                        Text(auth.busy == "delete" ? "신청하고 있어요…" : "탈퇴 신청").frame(maxWidth: .infinity)
-                    }
-                    .disabled(auth.busy != nil)
-                }
+                if confirm { confirmSection } else { formSections }
             }
             .navigationTitle("회원탈퇴")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
-            .confirmationDialog("정말 탈퇴를 신청할까요?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("탈퇴 신청", role: .destructive) {
-                    Task {
-                        let keys = AuthModel.withdrawReasons.map(\.0).filter { picked.contains($0) }
-                        if await auth.withdraw(reasons: keys, detail: detail) { dismiss() }
+        }
+    }
+
+    @ViewBuilder private var formSections: some View {
+        Section(WithdrawCopy.reasonsTitle) {
+            ForEach(AuthModel.withdrawReasons, id: \.0) { key, label in
+                Button {
+                    if picked.contains(key) { picked.remove(key) } else { picked.insert(key) }
+                } label: {
+                    HStack {
+                        Image(systemName: picked.contains(key) ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(picked.contains(key) ? Bq.accent : Bq.muted)
+                            .accessibilityHidden(true)
+                        Text(label).foregroundStyle(Bq.body)
+                        Spacer()
                     }
                 }
-                Button("취소", role: .cancel) {}
+                .accessibilityAddTraits(picked.contains(key) ? .isSelected : [])
+            }
+        }
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(WithdrawCopy.detailLabel).font(.body).foregroundStyle(Bq.muted)
+                TextField(WithdrawCopy.detailPlaceholder, text: Binding(get: { detail }, set: { detail = String($0.prefix(WithdrawCopy.detailLimit)) }), axis: .vertical)
+                    .lineLimit(3...6)
+                    .accessibilityLabel(WithdrawCopy.detailLabel)
+                Text(WithdrawCopy.counter(detail)).font(.caption).foregroundStyle(Bq.muted)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        Section {
+            HStack(spacing: 8) {
+                Button { dismiss() } label: { Text("그만두기").frame(maxWidth: .infinity) }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(auth.busy != nil)
+                Button { typed = ""; confirm = true } label: {
+                    Text(auth.busy == "delete" ? "처리 중…" : "탈퇴하기").foregroundStyle(Bq.bad).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(auth.busy != nil)
+                .accessibilityIdentifier("withdraw.start")
+            }
+        }
+    }
+
+    @ViewBuilder private var confirmSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(WithdrawCopy.confirmTitle).font(.title3.weight(.bold)).foregroundStyle(Bq.title)
+                    .accessibilityAddTraits(.isHeader)
+                Text(WithdrawCopy.confirmMessage(auth.me?.deletion)).font(.body).foregroundStyle(Bq.body)
+                (Text("확인하려면 ") + Text(WithdrawCopy.confirmWord).bold() + Text("를 입력해 주세요"))
+                    .font(.body).foregroundColor(Bq.muted).padding(.top, 8)
+                TextField("", text: $typed)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.line, lineWidth: 1))
+                    .accessibilityLabel("확인 낱말 입력")
+                    .accessibilityIdentifier("withdraw.confirmWord")
+            }
+        }
+        Section {
+            HStack(spacing: 8) {
+                // 안드로이드 BqConfirmDialog(danger) 순서 — 확정은 왼쪽 보조(amber), 「그만둘게요」는 오른쪽 기본
+                Button {
+                    Task {
+                        let keys = AuthModel.withdrawReasons.map(\.0).filter { picked.contains($0) }
+                        if await auth.withdraw(reasons: keys, detail: detail) { dismiss(); onDone() }
+                    }
+                } label: {
+                    Text(auth.busy == "delete" ? "처리 중…" : "탈퇴하기").foregroundStyle(Bq.amberFg).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(auth.busy != nil || !WithdrawCopy.ready(typed: typed))
+                .opacity(WithdrawCopy.ready(typed: typed) ? 1 : 0.5)
+                .accessibilityIdentifier("withdraw.confirm")
+                Button { confirm = false; typed = "" } label: { Text("그만둘게요").frame(maxWidth: .infinity) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(auth.busy != nil)
             }
         }
     }

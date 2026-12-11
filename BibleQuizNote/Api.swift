@@ -52,7 +52,12 @@ final class ApiClient {
     static let clientHeader = "x-bq-client"
     static func clientTag(version: String) -> String { "ios/\(version)" }
     private let warmPath: String?
+    /// 지금 고른 모임 — 모든 요청에 x-bq-group 으로 싣는다(안드로이드 ApiClient.kt request() 의 GroupSelection.id, 2026-12-09 G2→G3).
+    /// 퀴즈 암송(POST /api/recitation)·출석 같은 모임 밖 화면의 요청도 서버가 고른 모임으로 셈한다. 시험은 바꿔 끼운다
+    var selectedGroup: () -> String? = { GroupSelection.id }
+    /// 진행 중인 세션 굽기 하나를 모두가 나눠 기다린다(R3 P1-2) — 자물쇠는 Task 참조만 지키고 await 를 감싸지 않는다
     private let warmLock = NSLock()
+    private var warming: Task<Void, Never>?
 
     static let shared: ApiClient = {
         let raw = Bundle.main.object(forInfoDictionaryKey: "BQApiOrigin") as? String ?? "https://play.biblequiznote.com"
@@ -98,13 +103,36 @@ final class ApiClient {
     }
 
     /// 쿠키가 없으면 문서 하나를 받아 세션을 굽는다. 실패는 조용히 — 본 요청이 제 오류를 낸다.
+    /// 첫 실행에는 여러 요청이 한꺼번에 오는데, 서버(proxy.ts)는 쿠키 없는 문서 요청마다 새 bq_session 을 굽는다 — 굽기를 하나만
+    /// 띄우고 나머지는 그것을 기다린다(안드로이드 ApiClient.kt warmLock 과 같은 뜻). 끝난 뒤 쿠키가 생겼는지는 본 요청이 다시 본다.
     func ensureSession() async {
         guard let path = warmPath, !hasSession else { return }
+        await warmTask(path).value
+    }
+
+    /// 지금 굽고 있으면 그 Task, 아니면 새로 띄운 Task — 동시에 불러도 하나다
+    private func warmTask(_ path: String) -> Task<Void, Never> {
+        warmLock.lock()
+        defer { warmLock.unlock() }
+        if let running = warming { return running }
         var req = URLRequest(url: origin.appendingPathComponent(String(path.dropFirst())))
         req.setValue("text/html", forHTTPHeaderField: "Accept")
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue(clientTag, forHTTPHeaderField: ApiClient.clientHeader)
-        _ = try? await session.data(for: req)
+        let session = self.session
+        let warm = req
+        let task = Task<Void, Never> { [weak self] in
+            _ = try? await session.data(for: warm)
+            self?.warmFinished()
+        }
+        warming = task
+        return task
+    }
+
+    private func warmFinished() {
+        warmLock.lock()
+        warming = nil
+        warmLock.unlock()
     }
 
     func get(_ path: String) async -> ApiResult {
@@ -169,6 +197,7 @@ final class ApiClient {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue(clientTag, forHTTPHeaderField: ApiClient.clientHeader)
+        if let group = selectedGroup(), GroupSelection.valid(group) { req.setValue(group, forHTTPHeaderField: GroupSelection.header) }
         return req
     }
 

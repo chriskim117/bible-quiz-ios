@@ -143,14 +143,18 @@ struct HelpLegalView: View {
                         Text(notice).font(.callout).foregroundStyle(Bq.amberFg).padding(.bottom, 12)
                     }
                     if failed {
-                        Text("안내 문서를 열지 못했어요").font(.body)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("안내 문서를 열지 못했어요").font(.body)
+                            // 안드로이드 NativeLegal.kt — 실패 화면의 「홈으로」
+                            Button("홈으로") { go("/") }.buttonStyle(PrimaryButtonStyle())
+                        }
                     } else if let items {
                         ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                             row(item, proxy: proxy).id(i)
                         }
                         CopyrightFooter().padding(.top, 24)
                     } else {
-                        Text("불러오는 중…").font(.body).foregroundStyle(Bq.muted)
+                        JesusLoadingView()
                     }
                 }
                 .padding(.horizontal, 20)

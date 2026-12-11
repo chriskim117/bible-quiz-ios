@@ -368,7 +368,7 @@ struct ChaptersView: View {
                 }
                 .padding(24)
             } else {
-                ProgressView().padding(40)
+                JesusLoadingView()
             }
         }
         .background(Bq.page.ignoresSafeArea())
@@ -541,10 +541,14 @@ struct ChapterView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+                // 「번역본 나란히 읽기」 칸은 LazyVStack 밖 — 안에 두면 스크롤해 화면 밖으로 나갔다 올 때마다 onDisappear→hide·.task 로 목록을 다시 받았다(R1-08)
+                VStack(alignment: .leading, spacing: 6) {
                     Color.clear.frame(height: 1).id("top")
                     if let c = model.chapter {
                         BibleEditionChoices(bookId: c.book.id, chapter: c.chapter, enabled: features.features.parallelOn)
+                    }
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if let c = model.chapter {
                         if features.features.listeningOn { listeningCard(c) }
                         ForEach(c.verses) { v in
                             BibleVerseRow(verse: v, chapter: c, model: model, narrator: narrator, narrationOn: narrationOn,
@@ -560,8 +564,9 @@ struct ChapterView: View {
                         Text(error).foregroundStyle(Bq.amberFg)
                         Button("다시 시도") { Task { await model.load(marksOn: marksOn) } }.buttonStyle(SecondaryButtonStyle())
                     } else {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                        JesusLoadingView()
                     }
+                }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 24)
