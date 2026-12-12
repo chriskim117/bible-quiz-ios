@@ -1,7 +1,7 @@
 import XCTest
 @testable import BibleQuizNote
 
-/// 홈 배너(팝업·카드) — 안드로이드 HomeBannersTest 와 같은 규칙: 응답 해석·닫기 저장·팝업 처음 한 번·이벤트 배너 숨김
+/// 홈 배너(팝업·카드) — 안드로이드 HomeBannersTest 와 같은 규칙: 응답 해석·닫기 저장·팝업 처음 한 번·이벤트 배너(§11 부터 iOS 도 그린다)
 final class HomeBannerTests: XCTestCase {
     private func defaults() -> UserDefaults {
         let name = "home-banner-tests-\(UUID().uuidString)"
@@ -76,16 +76,41 @@ final class HomeBannerTests: XCTestCase {
 
     // MARK: 고르기
 
-    func testEventBannersAreNeverRenderedOnIos() {
-        // 이벤트 퀴즈·받기는 Play Integrity(안드로이드)만 — 서버가 iOS 에 보내도 누를 수 없으니 숨긴다
-        let ev = banner("ev", placement: BannerRules.popup, template: "event_quiz", kind: "event", event: true)
-        let evText = banner("ev2", template: "text", kind: "event")
-        let evField = banner("ev3", event: true)
-        XCTAssertFalse(BannerRules.renderable(ev, placement: BannerRules.popup))
-        XCTAssertFalse(BannerRules.renderable(evText, placement: BannerRules.card))
-        XCTAssertFalse(BannerRules.renderable(evField, placement: BannerRules.card))
-        let info = banner("i")
-        XCTAssertEqual(BannerRules.pick([evText, evField, info], placement: BannerRules.card, forever: [], session: []), info)
+    func testEventBannersRenderOnIosOnlyWhenQuizIsWhole() {
+        // 2026-12-12(§11) — iOS 도 받는다. 이벤트 칸이 망가졌거나 보기가 넷이 아니면 그리지 않는다
+        let quiz = PromoQuiz(reference: "창 1:1", text: "태초에 하나님이 [ ? ] 를 창조하시니라", choices: ["천지", "사람", "빛", "바다"])
+        let ok = HomeBanner(id: "ev", kind: "event", template: "event_quiz", title: "오픈 이벤트", placement: BannerRules.popup,
+                            event: HomeBannerEvent(code: "OPEN", claimable: true, claimPlatforms: ["android", "ios"], quiz: quiz))
+        XCTAssertTrue(BannerRules.renderable(ok, placement: BannerRules.popup))
+        XCTAssertTrue(ok.hasEvent)
+        let broken = banner("ev0", placement: BannerRules.popup, template: "event_quiz", kind: "event", event: true)
+        XCTAssertFalse(BannerRules.renderable(broken, placement: BannerRules.popup), "이벤트 칸을 읽지 못했다")
+        var three = ok; three.event?.quiz?.choices = ["a", "b", "c"]
+        XCTAssertFalse(BannerRules.renderable(three, placement: BannerRules.popup))
+        var blank = ok; blank.event?.quiz?.choices = ["a", " ", "c", "d"]
+        XCTAssertFalse(BannerRules.renderable(blank, placement: BannerRules.popup))
+        var badCode = ok; badCode.event?.code = "a/b"
+        XCTAssertFalse(BannerRules.renderable(badCode, placement: BannerRules.popup))
+        var androidOnly = ok; androidOnly.event?.claimPlatforms = ["android"]
+        XCTAssertFalse(BannerRules.renderable(androidOnly, placement: BannerRules.popup), "이 기기에서 받을 수 없는 이벤트는 숨긴다")
+        var anyPlatform = ok; anyPlatform.event?.claimPlatforms = []
+        XCTAssertTrue(BannerRules.renderable(anyPlatform, placement: BannerRules.popup))
+        var claimed = androidOnly; claimed.event?.quiz = nil; claimed.event?.claimed = PromoClaimed(label: "오픈 이벤트 월간", endsAt: nil)
+        XCTAssertTrue(BannerRules.renderable(claimed, placement: BannerRules.popup), "받은 기록은 퀴즈 없이도 그린다")
+        // 이벤트 종류여도 틀이 text 면 글 배너로 그린다(안드로이드와 같다)
+        XCTAssertTrue(BannerRules.renderable(banner("t", template: "text", kind: "event"), placement: BannerRules.card))
+    }
+
+    func testPopupPickSkipsClaimedEvents() {
+        let quiz = PromoQuiz(text: "q", choices: ["a", "b", "c", "d"])
+        let ev = HomeBanner(id: "ev", template: "event_quiz", title: "이벤트", placement: BannerRules.popup,
+                            event: HomeBannerEvent(code: "OPEN", claimable: true, quiz: quiz))
+        XCTAssertEqual(BannerRules.pick([ev], placement: BannerRules.popup, forever: [], session: []), ev)
+        XCTAssertNil(BannerRules.pick([ev], placement: BannerRules.popup, forever: [], session: [], claimed: ["OPEN"]), "이 기기에서 받은 이벤트")
+        var serverClaimed = ev; serverClaimed.event?.claimed = PromoClaimed(label: "x")
+        XCTAssertNil(BannerRules.pick([serverClaimed], placement: BannerRules.popup, forever: [], session: []))
+        var card = serverClaimed; card.placement = BannerRules.card
+        XCTAssertEqual(BannerRules.pick([card], placement: BannerRules.card, forever: [], session: [], claimed: ["OPEN"]), card, "카드는 받은 기록으로 남는다")
     }
 
     func testPickSkipsUnknownTemplateBlankTitleAndOtherPlacement() {

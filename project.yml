@@ -6,7 +6,7 @@ options:
   developmentLanguage: ko
 settings:
   base:
-    MARKETING_VERSION: "1.1.32"
+    MARKETING_VERSION: "1.1.33"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""

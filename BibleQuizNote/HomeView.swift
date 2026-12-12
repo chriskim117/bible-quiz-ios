@@ -166,6 +166,11 @@ struct HomeView: View {
                 if p == .active, appeared { Task { await refreshOnReturn() } }
             }
             .refreshable { await model.load(); await auth.refresh(); await banners.load() }
+            // 로그인 뒤(§11-2 ③) — 손님이 이벤트 화면에서 「가입하고 한 달 무료 받기」를 눌렀으면 배너를 다시 읽어 같은 이벤트를 바로 퀴즈로 다시 연다
+            .onChange(of: auth.user?.userCode) { code in
+                guard code != nil else { return }
+                Task { await resumeEventAfterLogin() }
+            }
         }
         .environment(\.bqGo, BqGoAction { p in
             if let r = CommonRoute(path: p) { path.append(r) } else { path = NavigationPath() }
@@ -174,7 +179,7 @@ struct HomeView: View {
             if !onboarding.introSeen {
                 OnboardingIntroView(free: free) { withAnimation { onboarding.dismissIntro() } }
                     .transition(.opacity)
-            } else if auth.loaded, banners.popupOpen, let b = banners.popup {
+            } else if auth.loaded, banners.popupOpen, !banners.eventOpen, let b = banners.popup {
                 // 백오피스 팝업(home_popup) — 환영 안내를 닫은 뒤, 로그인 상태를 읽은 뒤, 실행당 한 번·이 기기에서 처음 한 번
                 HomeBannerPopup(banner: b, go: { p in withAnimation { banners.dismiss(b, placement: BannerRules.popup, forever: false) }; go(p) }) { forever in
                     withAnimation { banners.dismiss(b, placement: BannerRules.popup, forever: forever) }
@@ -182,17 +187,35 @@ struct HomeView: View {
                 .transition(.opacity)
             }
         }
-        // 닉네임 확정 창 — 로그인 회원이 아직 안 정했으면 이 기기·이 계정에 처음 한 번(환영 안내를 닫은 뒤, 홈 팝업이 떠 있지 않을 때).
-        // 팝업보다 먼저 연다(팝업은 600ms 쉬고 다시 확인하므로 이 창이 떠 있으면 닫힌 뒤로 미뤄진다)
+        // 오픈 이벤트 전체 화면(§11-2 ①) — 아래 판이 아니라 화면 전체를 덮는다. 첫 방문 환영 안내보다 먼저(안내는 그 밑에서 기다렸다가 닫으면 이어진다)
+        .fullScreenCover(isPresented: Binding(get: { banners.eventOpen }, set: { if !$0 { banners.closeEvent() } })) {
+            if let b = banners.shownEvent {
+                PromoEventFullScreen(model: banners, banner: b, loggedIn: auth.user != nil,
+                                     go: { p in banners.closeEvent(); go(p) },
+                                     signup: { code in signupForEvent(code) },
+                                     close: { banners.closeEvent() })
+                    .bqAppearance()
+            }
+        }
+        // 이벤트 전체 화면은 환영 안내를 기다리지 않는다 — 로그인 상태(손님·회원)를 읽은 뒤, 닉네임 창이 떠 있지 않을 때
+        .task(id: eventTrigger) {
+            guard auth.loaded, banners.eventPopup != nil, !banners.eventOpen, !banners.resuming, !nicknamePrompt.isPresented else { return }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, !nicknamePrompt.isPresented, !banners.resuming else { return }
+            banners.openEvent(loggedIn: auth.user != nil)
+        }
+        // 닉네임 확정 창 — 로그인 회원이 아직 안 정했으면 이 기기·이 계정에 처음 한 번(환영 안내를 닫은 뒤, 홈 팝업·이벤트 화면이 떠 있지 않을 때).
+        // 팝업보다 먼저 연다(팝업은 600ms 쉬고 다시 확인하므로 이 창이 떠 있으면 닫힌 뒤로 미뤄진다). 이벤트 화면은 닉네임 창보다 먼저(§11-2 ⑦)
         .task(id: nicknameTrigger) {
-            guard onboarding.introSeen, auth.loaded, !banners.popupOpen else { return }
+            guard onboarding.introSeen, auth.loaded, !banners.popupOpen, !banners.eventOpen, !banners.resuming,
+                  !banners.eventWaiting(loggedIn: auth.user != nil) else { return }
             nicknamePrompt.offerFirstIfNeeded()
         }
         // 팝업은 조건이 갖춰진 뒤 잠깐 쉬고 연다 — 같은 순간에 열리는 다른 판(환영 안내·닉네임 창)이 먼저 자리를 잡게(안드로이드와 같은 600ms)
         .task(id: popupTrigger) {
-            guard onboarding.introSeen, auth.loaded, banners.popup != nil, !banners.popupOpen, !nicknamePrompt.isPresented else { return }
+            guard onboarding.introSeen, auth.loaded, banners.popup != nil, !banners.popupOpen, !banners.eventOpen, !nicknamePrompt.isPresented else { return }
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard !Task.isCancelled, onboarding.introSeen, !nicknamePrompt.isPresented else { return }
+            guard !Task.isCancelled, onboarding.introSeen, !nicknamePrompt.isPresented, !banners.eventOpen else { return }
             withAnimation { banners.openPopup() }
         }
         .bqAppearance()
@@ -210,11 +233,30 @@ struct HomeView: View {
     }
 
     private var popupTrigger: String {
-        "\(onboarding.introSeen)|\(auth.loaded)|\(banners.popup.map(BannerRules.key) ?? "-")|\(nicknamePrompt.isPresented)"
+        "\(onboarding.introSeen)|\(auth.loaded)|\(banners.popup.map(BannerRules.key) ?? "-")|\(nicknamePrompt.isPresented)|\(banners.eventOpen)"
     }
 
     private var nicknameTrigger: String {
-        "\(onboarding.introSeen)|\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(auth.user?.nicknameLocked.map(String.init) ?? "-")|\(banners.popupOpen)"
+        "\(onboarding.introSeen)|\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(auth.user?.nicknameLocked.map(String.init) ?? "-")|\(banners.popupOpen)|\(banners.eventOpen)|\(banners.resuming)|\(banners.eventPopup.map(BannerRules.key) ?? "-")"
+    }
+
+    private var eventTrigger: String {
+        "\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(banners.eventPopup.map(BannerRules.key) ?? "-")|\(banners.eventOpen)|\(banners.resuming)|\(nicknamePrompt.isPresented)"
+    }
+
+    /// 손님의 「가입하고 한 달 무료 받기」 — 이어서 받기 표(30분)를 남기고 로그인 화면으로
+    private func signupForEvent(_ code: String) {
+        banners.startSignup(code: code)
+        go("/login")
+    }
+
+    /// 로그인 뒤 이어서 받기 — 같은 이벤트가 오면 로그인 화면을 걷고 전체 화면을 다시 연다(로그인 화면은 홈 스택 위에 쌓여 있다)
+    private func resumeEventAfterLogin() async {
+        guard await banners.prepareResume() else { return }
+        path = NavigationPath()
+        // 스택을 걷는 움직임과 전체 화면 올림이 겹치지 않게 잠깐 쉰다
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        banners.openResumed()
     }
 
     /// 앱 안 경로로 — 공통 화면(도움말·약관 등)은 이 탭 안에 쌓고, 나머지는 탭 구조의 경로 열기로
@@ -234,7 +276,10 @@ struct HomeView: View {
         case .journey: journeyRow
         case .seasons: seasonsCard
         case .deeper: if auth.loaded { deeperCard }
-        case .banner: if auth.loaded && onboarding.introSeen { HomeBannerCard(model: banners, go: go) }
+        case .banner:
+            if auth.loaded && onboarding.introSeen {
+                HomeBannerCard(model: banners, go: go, loggedIn: auth.user != nil, signup: { signupForEvent($0) })
+            }
         }
     }
 

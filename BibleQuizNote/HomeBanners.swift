@@ -5,13 +5,71 @@ import SwiftUI
 // 닫기: [닫기] 는 이번 실행만(메모리), 「다음부터 띄우지 않기」는 서버(POST /api/banners/{id}/dismiss forever) + 이 기기의 닫은 id·버전 집합.
 // 팝업은 처음 한 번만(2026-11-28 리드 결정 ②) — 한 번 뜬 팝업의 id·버전을 이 기기에 남기고 다시 띄우지 않는다. 그 뒤엔 카드만.
 //
-// 오픈 이벤트(kind event · template event_quiz)는 iOS 에서 그리지 않는다 — 퀴즈·받기(/api/promo-events/*)가 Play Integrity 를 쓰고,
-// 무결성 필수 이벤트는 서버가 안드로이드 밖 수령을 APP_ONLY 로 거절한다(lib/promo/integrity.ts integrityGate). 그런데 서버는 iOS 에도
-// 이벤트 배너를 보낼 수 있다(배너 플랫폼에 ios 가 있으면 손님 LOGIN_REQUIRED·회원 APP_ONLY·받은 사람 카드). 누를 수 없는 배너라 숨긴다.
+// 오픈 이벤트(template event_quiz)는 2026-12-12 부터 iOS 도 그린다(§11) — 받는 곳에 ios 가 생겼고 기기 잠금은 DeviceCheck 다.
+// 팝업 자리의 이벤트는 아래 판이 아니라 전체 화면(PromoEventFullScreen, PromoEvent.swift)으로, 첫 방문 환영 안내보다 먼저 뜬다.
+// 퀴즈·자동 적용·힌트·이어서 받기 규칙은 PromoEvent.swift(PromoRules)에 있다.
 
-/// 서버 배너의 이벤트 칸 — iOS 는 그리지 않으므로 「이벤트인가」만 본다
+/// 이벤트 퀴즈 — 정답 번호는 서버가 싣지 않는다
+struct PromoQuiz: Decodable, Equatable {
+    var reference: String = ""
+    var text: String = ""
+    var choices: [String] = []
+
+    enum CodingKeys: String, CodingKey { case reference, text, choices }
+
+    init(reference: String = "", text: String = "", choices: [String] = []) {
+        self.reference = reference; self.text = text; self.choices = choices
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reference = (try? c.decodeIfPresent(String.self, forKey: .reference)) ?? ""
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+        choices = (try? c.decodeIfPresent([String].self, forKey: .choices)) ?? []
+    }
+}
+
+/// 이미 받은 이벤트 — 서버가 알려 준 이름·끝나는 시각(ISO)
+struct PromoClaimed: Decodable, Equatable {
+    var label: String = ""
+    var endsAt: String?
+
+    enum CodingKeys: String, CodingKey { case label, endsAt }
+
+    init(label: String = "", endsAt: String? = nil) { self.label = label; self.endsAt = endsAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+        endsAt = try? c.decodeIfPresent(String.self, forKey: .endsAt)
+    }
+}
+
+/// 서버 배너의 이벤트 칸(§10-2) — code 가 없으면 읽지 않는다(그 배너는 그리지 않는다)
 struct HomeBannerEvent: Decodable, Equatable {
-    var code: String?
+    var code: String
+    var claimable: Bool = false
+    var reason: String?
+    var claimPlatforms: [String] = []
+    var quiz: PromoQuiz?
+    var claimed: PromoClaimed?
+
+    enum CodingKeys: String, CodingKey { case code, claimable, reason, claimPlatforms, quiz, claimed }
+
+    init(code: String, claimable: Bool = false, reason: String? = nil, claimPlatforms: [String] = [], quiz: PromoQuiz? = nil, claimed: PromoClaimed? = nil) {
+        self.code = code; self.claimable = claimable; self.reason = reason; self.claimPlatforms = claimPlatforms
+        self.quiz = quiz; self.claimed = claimed
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = try c.decode(String.self, forKey: .code)
+        claimable = (try? c.decodeIfPresent(Bool.self, forKey: .claimable)) ?? false
+        reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+        claimPlatforms = (try? c.decodeIfPresent([String].self, forKey: .claimPlatforms)) ?? []
+        quiz = try? c.decodeIfPresent(PromoQuiz.self, forKey: .quiz)
+        claimed = try? c.decodeIfPresent(PromoClaimed.self, forKey: .claimed)
+    }
 }
 
 struct HomeBanner: Decodable, Equatable {
@@ -29,6 +87,8 @@ struct HomeBanner: Decodable, Equatable {
     var priority: Int = 0
     /// 응답에 event 칸이 있었는가(모양이 망가져 읽지 못했어도 이벤트로 본다)
     var hasEvent = false
+    /// 읽은 이벤트 칸 — 망가졌으면 nil(event_quiz 면 그리지 않는다)
+    var event: HomeBannerEvent?
 
     enum CodingKeys: String, CodingKey {
         case id, version, kind, template, title, body, imageUrl, ctaLabel, ctaPath, placement, dismissPolicy, priority, event
@@ -36,10 +96,10 @@ struct HomeBanner: Decodable, Equatable {
 
     init(id: String, version: Int = 1, kind: String = "info", template: String = "text", title: String, body: String? = nil,
          imageUrl: String? = nil, ctaLabel: String? = nil, ctaPath: String? = nil, placement: String,
-         dismissPolicy: String = "session", priority: Int = 0, hasEvent: Bool = false) {
+         dismissPolicy: String = "session", priority: Int = 0, hasEvent: Bool = false, event: HomeBannerEvent? = nil) {
         self.id = id; self.version = version; self.kind = kind; self.template = template; self.title = title; self.body = body
         self.imageUrl = imageUrl; self.ctaLabel = ctaLabel; self.ctaPath = ctaPath; self.placement = placement
-        self.dismissPolicy = dismissPolicy; self.priority = priority; self.hasEvent = hasEvent
+        self.dismissPolicy = dismissPolicy; self.priority = priority; self.hasEvent = hasEvent || event != nil; self.event = event
     }
 
     /// id 는 서버가 문자열 또는 숫자로 줄 수 있다 — 어느 쪽이든 문자열로 읽는다(안드로이드 LenientIdSerializer)
@@ -64,6 +124,7 @@ struct HomeBanner: Decodable, Equatable {
         dismissPolicy = (try? c.decodeIfPresent(String.self, forKey: .dismissPolicy)) ?? "session"
         priority = (try? c.decodeIfPresent(Int.self, forKey: .priority)) ?? 0
         hasEvent = c.contains(.event) && (try? c.decodeNil(forKey: .event)) == false
+        event = hasEvent ? (try? c.decode(HomeBannerEvent.self, forKey: .event)) : nil
     }
 
     /// 오픈 이벤트 배너인가 — 종류·틀·event 칸 중 하나라도 이벤트면 이벤트다
@@ -93,8 +154,9 @@ enum BannerRules {
     static let popup = "home_popup"
     static let card = "home_card"
     static let platform = "ios"
-    /// iOS 가 그리는 틀 — event_quiz 는 그리지 않는다(위 머리말)
-    static let templates: Set<String> = ["text", "image_cta"]
+    /// iOS 가 그리는 틀 — event_quiz 는 2026-12-12 부터(§11)
+    static let templates: Set<String> = ["text", "image_cta", "event_quiz"]
+    static let eventTemplate = "event_quiz"
     static let foreverCap = 200
     static let popupSeenCap = 200
 
@@ -130,19 +192,30 @@ enum BannerRules {
         return t.isEmpty ? nil : t
     }
 
-    /// 그릴 수 있는 배너인가 — 다른 자리, 모르는 틀, 제목 없음, 오픈 이벤트는 그리지 않는다
+    /// 그릴 수 있는 배너인가 — 다른 자리, 모르는 틀, 제목 없음은 그리지 않는다.
+    /// 이벤트(event_quiz)는 안드로이드 BannerRules.renderable 과 같고, 하나 더 — 받는 곳(claimPlatforms)이 적혀 있는데 ios 가 없으면
+    /// 그리지 않는다(이 기기에서 받을 수 없는 이벤트에 「한 달 무료」를 보이지 않게). 이미 받은 것은 퀴즈가 없어도 그린다(받은 기록 카드).
     static func renderable(_ b: HomeBanner, placement: String) -> Bool {
-        b.placement == placement && !b.isEvent && templates.contains(b.template)
-            && !b.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard b.placement == placement, templates.contains(b.template),
+              !b.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard b.template == eventTemplate else { return true }
+        guard let e = b.event, PromoRules.validCode(e.code) else { return false }
+        if e.claimed != nil { return true }
+        if !e.claimPlatforms.isEmpty && !e.claimPlatforms.contains(platform) { return false }
+        guard let q = e.quiz, q.choices.count == 4,
+              !q.choices.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return false }
+        return true
     }
 
     /// 그 자리의 첫 배너 하나 — 서버가 우선순위·시작 시각으로 줄 세운 순서를 그대로 쓴다.
-    /// 「다음부터 띄우지 않기」(id·버전)·이번 실행에 닫은 것은 건너뛴다. 팝업만 — 이 기기에서 한 번 뜬 것(id·버전)도 건너뛴다.
+    /// 「다음부터 띄우지 않기」(id·버전)·이번 실행에 닫은 것은 건너뛴다. 팝업만 — 이 기기에서 한 번 뜬 것(id·버전),
+    /// 이미 받은 이벤트(서버 claimed·이 기기에서 받은 code)도 건너뛴다.
     static func pick(_ list: [HomeBanner], placement: String, forever: Set<String>, session: Set<String>,
-                     popupSeen: Set<String> = []) -> HomeBanner? {
+                     popupSeen: Set<String> = [], claimed: Set<String> = []) -> HomeBanner? {
         list.first { b in
             renderable(b, placement: placement) && !forever.contains(key(b)) && !session.contains(sessionKey(placement, b))
-                && !(placement == popup && popupSeen.contains(key(b)))
+                && !(placement == popup && (popupSeen.contains(key(b)) || b.event?.claimed != nil
+                                            || b.event.map { claimed.contains($0.code) } == true))
         }
     }
 
@@ -168,17 +241,31 @@ enum BannerA11y {
     static func close(_ title: String) -> String { "「\(title)」 닫기" }
 }
 
-/// 이 기기 저장 — 「다음부터 띄우지 않기」와 한 번 뜬 팝업(id@version)
+/// 이 기기 저장 — 「다음부터 띄우지 않기」와 한 번 뜬 팝업(id@version), 오픈 이벤트(받은 code·정답 표·이어서 받기 표)
 protocol BannerStore: AnyObject {
     func forever() -> Set<String>
     func addForever(_ key: String)
     func popupSeen() -> Set<String>
     func addPopupSeen(_ key: String)
+    /// 이 기기에서 받은 이벤트 code
+    func claimedCodes() -> Set<String>
+    func addClaimed(_ code: String)
+    /// 정답 표(ticket) — 서버 10분 유효, 재실행 때 이어 쓴다(안드로이드 BannerStore.ticket)
+    func ticket(_ code: String, now: Date) -> String?
+    func saveTicket(_ code: String, _ ticket: String, now: Date)
+    func clearTicket(_ code: String)
+    /// 「이어서 받기」 표 — 손님이 「가입하고 한 달 무료 받기」를 누른 이벤트 code(30분)
+    func resumeCode(now: Date) -> String?
+    func saveResume(_ code: String, now: Date)
+    func clearResume()
 }
 
 final class DefaultsBannerStore: BannerStore {
     static let foreverKey = "banners.forever"
     static let popupSeenKey = "banners.popupSeen"
+    static let claimedKey = "banners.promoClaimed"
+    static let resumeKey = "banners.promoResume"
+    static func ticketKey(_ code: String) -> String { "banners.promoTicket.\(code)" }
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -191,9 +278,25 @@ final class DefaultsBannerStore: BannerStore {
     func addPopupSeen(_ key: String) {
         defaults.set(BannerRules.addCapped(defaults.string(forKey: Self.popupSeenKey), key, cap: BannerRules.popupSeenCap), forKey: Self.popupSeenKey)
     }
+    func claimedCodes() -> Set<String> { BannerRules.readList(defaults.string(forKey: Self.claimedKey)) }
+    func addClaimed(_ code: String) {
+        defaults.set(BannerRules.addCapped(defaults.string(forKey: Self.claimedKey), code, cap: PromoRules.claimedCap), forKey: Self.claimedKey)
+    }
+    func ticket(_ code: String, now: Date) -> String? {
+        PromoRules.readStamped(defaults.string(forKey: Self.ticketKey(code)), now: now, ttl: PromoRules.ticketTTL)
+    }
+    func saveTicket(_ code: String, _ ticket: String, now: Date) {
+        defaults.set(PromoRules.stamped(ticket, at: now), forKey: Self.ticketKey(code))
+    }
+    func clearTicket(_ code: String) { defaults.removeObject(forKey: Self.ticketKey(code)) }
+    func resumeCode(now: Date) -> String? {
+        PromoRules.readStamped(defaults.string(forKey: Self.resumeKey), now: now, ttl: PromoRules.resumeTTL).flatMap { PromoRules.validCode($0) ? $0 : nil }
+    }
+    func saveResume(_ code: String, now: Date) { defaults.set(PromoRules.stamped(code, at: now), forKey: Self.resumeKey) }
+    func clearResume() { defaults.removeObject(forKey: Self.resumeKey) }
 }
 
-/// 이 실행(프로세스) 동안만 — [닫기] 와 팝업 「실행당 1번」
+/// 이 실행(프로세스) 동안만 — [닫기] 와 팝업 「실행당 1번」(이벤트 전체 화면도 이 한 번에 든다)
 @MainActor
 enum BannerSession {
     static var hidden: Set<String> = []
@@ -203,22 +306,46 @@ enum BannerSession {
 
 @MainActor
 final class HomeBannersModel: ObservableObject {
+    /// 아래 판으로 뜨는 팝업(text·image_cta)
     @Published private(set) var popup: HomeBanner?
     @Published private(set) var card: HomeBanner?
     @Published private(set) var popupOpen = false
+    /// 전체 화면으로 뜰 이벤트 팝업(home_popup 의 event_quiz) — 후보
+    @Published private(set) var eventPopup: HomeBanner?
+    /// 전체 화면이 떠 있는가
+    @Published private(set) var eventOpen = false
+    /// 전체 화면에 그리는 이벤트 — 닫은 뒤에도 남겨 둔다(내려가는 동안 빈 화면이 보이지 않게)
+    @Published private(set) var shownEvent: HomeBanner?
+    /// 로그인 뒤 「이어서 받기」를 확인하는 중 — 그동안 닉네임 창이 먼저 뜨지 않게
+    @Published private(set) var resuming = false
+    /// 이벤트 code 마다 퀴즈·받기 화면 상태(전체 화면과 카드가 같은 상태를 본다)
+    @Published private(set) var events: [String: PromoEventUi] = [:]
 
     private var popups: [HomeBanner] = []
     private var cards: [HomeBanner] = []
+    /// 저장된 정답 표로 자동 적용을 한 번 해 본 code — 실패하면 「다시 시도」로만
+    private var autoTried: Set<String> = []
+    /// 로그인 뒤 다시 열 이벤트 — 여는 사이에 배너를 다시 읽어도(홈 복귀 OnReturn) 후보가 지워지지 않게 붙잡아 둔다
+    private var resumeBanner: HomeBanner?
     private let store: BannerStore
     private let get: (String) async -> ApiResult
     private let post: (String, [String: Any]) async -> ApiResult
+    private let device: PromoDevice
+    private let refreshAccount: @MainActor () async -> Void
+    private let now: () -> Date
 
     init(store: BannerStore = DefaultsBannerStore(),
          get: @escaping (String) async -> ApiResult = { await ApiClient.shared.get($0) },
-         post: @escaping (String, [String: Any]) async -> ApiResult = { await ApiClient.shared.postJSON($0, $1) }) {
+         post: @escaping (String, [String: Any]) async -> ApiResult = { await ApiClient.shared.postJSON($0, $1) },
+         device: PromoDevice = SystemPromoDevice(),
+         refreshAccount: @escaping @MainActor () async -> Void = { await AuthModel.shared.refresh() },
+         now: @escaping () -> Date = { Date() }) {
         self.store = store
         self.get = get
         self.post = post
+        self.device = device
+        self.refreshAccount = refreshAccount
+        self.now = now
     }
 
     /// 두 자리를 함께 읽는다. 실패한 자리는 지난 목록을 둔다 — 배너가 홈을 망가뜨리지 않는다(계약: 실패는 아무것도 그리지 않는다)
@@ -240,20 +367,98 @@ final class HomeBannersModel: ObservableObject {
     private func recompute() {
         let forever = store.forever()
         let session = BannerSession.hidden
+        let claimed = store.claimedCodes()
+        let seen = store.popupSeen()
         if !popupOpen {
-            popup = BannerRules.pick(popups, placement: BannerRules.popup, forever: forever, session: session, popupSeen: store.popupSeen())
+            popup = BannerRules.pick(popups.filter { $0.template != BannerRules.eventTemplate }, placement: BannerRules.popup,
+                                     forever: forever, session: session, popupSeen: seen)
+        }
+        if !eventOpen {
+            eventPopup = resumeBanner ?? BannerRules.pick(popups.filter { $0.template == BannerRules.eventTemplate }, placement: BannerRules.popup,
+                                          forever: forever, session: session, popupSeen: seen, claimed: claimed)
         }
         card = BannerRules.pick(cards, placement: BannerRules.card, forever: forever, session: session)
+        for e in [eventPopup?.event, card?.event].compactMap({ $0 }) { seedEvent(e) }
+    }
+
+    /// 이벤트 화면 상태를 처음 만든다 — 서버가 받았다고 하면 받은 화면, 이 기기에 정답 표가 남아 있으면 정답 화면(곧 자동 적용)
+    private func seedEvent(_ e: HomeBannerEvent) {
+        let cur = events[e.code]
+        if let c = e.claimed, cur?.phase != .claimed {
+            events[e.code] = PromoEventUi(phase: .claimed, label: c.label.isEmpty ? PromoRules.defaultLabel : c.label, endsAt: c.endsAt)
+        } else if cur == nil {
+            if let t = store.ticket(e.code, now: now()) { events[e.code] = PromoEventUi(phase: .correct, ticket: t) }
+            else { events[e.code] = PromoEventUi() }
+        }
     }
 
     /// 팝업을 연다 — 이 기기에서 그 배너(id·버전)는 처음 한 번만, 실행당 한 번. 화면이 조건(환영 안내가 닫힘)을 본 뒤 부른다.
     /// 연 순간 「보였음」을 남긴다 — 닫기 전에 앱이 꺼져도 다시 뜨지 않는다. 같은 배너는 카드로 남는다.
     func openPopup() {
-        guard let p = popup, !popupOpen, !BannerSession.popupShown else { return }
+        guard let p = popup, !popupOpen, !eventOpen, !BannerSession.popupShown else { return }
         if store.popupSeen().contains(BannerRules.key(p)) { recompute(); return }
         BannerSession.popupShown = true
         store.addPopupSeen(BannerRules.key(p))
         popupOpen = true
+    }
+
+    /// 전체 화면 이벤트를 열 차례인가 — 화면이 닉네임 창을 미룰지 정할 때 본다
+    func eventWaiting(loggedIn: Bool) -> Bool {
+        guard let b = eventPopup, !eventOpen, !BannerSession.popupShown else { return false }
+        return PromoRules.fullScreenTarget(b, loggedIn: loggedIn, claimed: store.claimedCodes())
+    }
+
+    /// 전체 화면 이벤트를 연다(§11-2 ①) — 환영 안내보다 먼저. 처음 한 번·실행당 한 번은 다른 팝업과 같다.
+    /// 받은 이벤트·로그인했는데 받을 수 없는 이벤트는 열지 않는다(카드에 이유가 남는다).
+    func openEvent(loggedIn: Bool) {
+        guard let b = eventPopup, !eventOpen, !popupOpen, !BannerSession.popupShown else { return }
+        guard PromoRules.fullScreenTarget(b, loggedIn: loggedIn, claimed: store.claimedCodes()),
+              !store.popupSeen().contains(BannerRules.key(b)) else { return }
+        BannerSession.popupShown = true
+        store.addPopupSeen(BannerRules.key(b))
+        shownEvent = b
+        eventOpen = true
+    }
+
+    /// 「나중에」·「시작하기」·바깥으로 닫기 — 이번 실행만 숨긴다. 홈 카드는 그대로 남는다
+    func closeEvent() {
+        guard let b = eventPopup else { eventOpen = false; return }
+        BannerSession.hidden.insert(BannerRules.sessionKey(BannerRules.popup, b))
+        eventOpen = false
+        eventPopup = nil
+        recompute()
+    }
+
+    /// 손님의 「가입하고 한 달 무료 받기」 — 이어서 받기 표(30분)를 남긴다. 로그인 화면으로 가는 것은 화면이 한다
+    func startSignup(code: String) {
+        guard PromoRules.validCode(code) else { return }
+        store.saveResume(code, now: now())
+        if eventOpen { closeEvent() }
+    }
+
+    /// 로그인 뒤(§11-2 ③) — 이어서 받기 표가 있으면 배너를 다시 읽고, 같은 code 의 팝업 이벤트가 오면 다시 열 준비를 한다.
+    /// 한 번 보인 팝업·이번 실행에 닫은 것이어도 연다. 안 오면 표만 지운다. 열 것이 있으면 true(화면이 openResumed 를 부른다)
+    func prepareResume() async -> Bool {
+        guard let code = store.resumeCode(now: now()) else { store.clearResume(); return false }
+        resuming = true
+        await load()
+        store.clearResume()
+        guard !eventOpen, !popupOpen,
+              let b = PromoRules.resumeTarget(popups, code: code, claimed: store.claimedCodes()) else { resuming = false; return false }
+        resumeBanner = b
+        eventPopup = b
+        if let e = b.event { seedEvent(e) }
+        return true
+    }
+
+    /// prepareResume 가 고른 이벤트를 연다 — 로그인했으면 바로 퀴즈(정답 표가 남아 있으면 곧바로 적용)
+    func openResumed() {
+        defer { resuming = false; resumeBanner = nil }
+        guard eventPopup != nil, !eventOpen, !popupOpen else { return }
+        BannerSession.popupShown = true
+        if let b = eventPopup { store.addPopupSeen(BannerRules.key(b)) }
+        shownEvent = eventPopup
+        eventOpen = true
     }
 
     func dismiss(_ b: HomeBanner, placement: String, forever: Bool) {
@@ -271,11 +476,75 @@ final class HomeBannersModel: ObservableObject {
         recompute()
     }
 
-    /// 카드 자리에 그릴 배너 — 같은 배너가 팝업으로 떠 있는 동안은 비운다(같은 내용이 두 번 보이지 않게)
+    /// 카드 자리에 그릴 배너 — 같은 배너가 팝업으로 떠 있는 동안은 비운다(같은 내용이 두 번 보이지 않게).
+    /// 이벤트 전체 화면이 떠 있으면 같은 이벤트 카드도 비운다
     var visibleCard: HomeBanner? {
         guard let c = card else { return nil }
         if popupOpen, let p = popup, BannerRules.key(p) == BannerRules.key(c) { return nil }
+        if eventOpen, let code = c.event?.code, eventPopup?.event?.code == code { return nil }
         return c
+    }
+
+    // MARK: 이벤트 퀴즈·자동 적용(§11-1·§11-2 ④⑤)
+
+    func eventUi(_ code: String) -> PromoEventUi { events[code] ?? PromoEventUi() }
+
+    /// 보기를 고른다 — 정답이면 정답 표를 남기고, 로그인했으면 곧바로 적용(단추 없음). 오답이면 힌트(eliminate)를 받아 둔다
+    func answer(_ code: String, choice: Int, loggedIn: Bool) async {
+        guard PromoRules.validCode(code), (0..<4).contains(choice) else { return }
+        var cur = eventUi(code)
+        guard cur.phase == .quiz || cur.phase == .wrong, !cur.removed.contains(choice) else { return }
+        cur.phase = .checking; cur.selected = choice; cur.message = nil; cur.code = nil; cur.retryable = false
+        events[code] = cur
+        let r = await post(PromoRules.answerPath(code), ["choiceIndex": choice])
+        let next = PromoRules.afterAnswer(eventUi(code), choice: choice, r)
+        events[code] = next
+        if next.phase == .correct, let t = next.ticket {
+            store.saveTicket(code, t, now: now())
+            // 손님은 여기서 멈춘다(「가입하고 한 달 무료 받기」) — 로그인 뒤 autoClaimIfReady 가 이 표로 한 번 적용한다
+            if loggedIn { autoTried.insert(code); await claim(code) }
+        }
+    }
+
+    /// 「힌트 보기」 — 서버가 준 두 보기를 흐리게·누를 수 없게(이 화면 동안 유지)
+    func showHint(_ code: String) {
+        var cur = eventUi(code)
+        guard PromoRules.hintAvailable(cur) else { return }
+        cur.removed = PromoRules.mergeRemoved(cur.removed, cur.eliminate)
+        events[code] = cur
+    }
+
+    /// 저장된 정답 표(재실행·로그인 뒤)로 한 번 자동 적용한다 — 실패하면 「다시 시도」로만
+    func autoClaimIfReady(_ code: String, loggedIn: Bool) async {
+        let cur = eventUi(code)
+        guard loggedIn, cur.phase == .correct, cur.ticket != nil, !cur.retryable, !autoTried.contains(code) else { return }
+        autoTried.insert(code)
+        await claim(code)
+    }
+
+    /// 받기 — DeviceCheck 토큰 둘(조회용·기록용, 매번 새로)과 기기 키를 싣는다. 「다시 시도」도 이 함수(새 토큰으로)
+    func claim(_ code: String) async {
+        var cur = eventUi(code)
+        guard PromoRules.validCode(code), cur.phase == .correct, let ticket = cur.ticket else { return }
+        cur.phase = .claiming; cur.message = nil; cur.code = nil; cur.retryable = false
+        events[code] = cur
+        let key = device.deviceKey()
+        let tokens = await device.deviceCheckTokens()
+        let r = await post(PromoRules.claimPath(code), PromoRules.claimBody(ticket: ticket, deviceKey: key, tokens: tokens))
+        let next = PromoRules.afterClaim(eventUi(code), r)
+        events[code] = next
+        switch next.phase {
+        case .claimed:
+            store.addClaimed(code)
+            store.clearTicket(code)
+            // 구독 상태(auth.user.plan)를 새로 읽는다 — 홈·설정이 같은 AuthModel 을 본다
+            await refreshAccount()
+        case .quiz, .blocked:
+            store.clearTicket(code)
+        default:
+            // 로그인이 풀려 있었다 — 다시 로그인하면 이 표로 한 번 더 자동 적용한다
+            if next.code == "LOGIN_REQUIRED" { autoTried.remove(code) }
+        }
     }
 }
 
@@ -309,7 +578,8 @@ struct HomeBannerBody: View {
             if let text = BannerRules.trimmedBody(banner) {
                 Text(text).font(.body).foregroundStyle(Bq.body).fixedSize(horizontal: false, vertical: true)
             }
-            if let path = BannerRules.safePath(banner.ctaPath) {
+            // 이벤트의 단추는 퀴즈(PromoEventQuizView)다 — 이동 단추를 함께 두지 않는다(안드로이드 BannerBody)
+            if banner.template != BannerRules.eventTemplate, let path = BannerRules.safePath(banner.ctaPath) {
                 Button(BannerRules.ctaLabel(banner)) { go(path) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("home.banner.cta")
@@ -371,11 +641,21 @@ struct HomeBannerCloseRow: View {
 struct HomeBannerCard: View {
     @ObservedObject var model: HomeBannersModel
     let go: (String) -> Void
+    /// 로그인했는가 — 이벤트 카드가 정답 뒤 곧바로 적용할지, 「가입하고 한 달 무료 받기」를 보일지 정한다
+    var loggedIn = false
+    /// 손님의 「가입하고 한 달 무료 받기」 — 이어서 받기 표를 남기고 로그인 화면으로(HomeView 가 준다)
+    var signup: (String) -> Void = { _ in }
 
     var body: some View {
         if let b = model.visibleCard {
             VStack(alignment: .leading, spacing: 6) {
                 HomeBannerBody(banner: b, go: go)
+                if b.template == BannerRules.eventTemplate, let e = b.event {
+                    // 카드도 전체 화면과 같은 규칙 — 정답이면 곧바로 적용, 오답이면 힌트(§11-2 ⑥)
+                    PromoEventQuizView(model: model, event: e, loggedIn: loggedIn, inCard: true, go: go,
+                                       signup: { signup(e.code) }, start: nil)
+                        .padding(.top, 4)
+                }
                 HomeBannerCloseRow(banner: b, placement: BannerRules.card) { model.dismiss(b, placement: BannerRules.card, forever: $0) }
             }
             .padding(16)
