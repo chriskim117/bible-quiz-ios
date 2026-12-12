@@ -117,6 +117,27 @@ final class NicknamePromptTests: XCTestCase {
         XCTAssertFalse(m.isPresented)
     }
 
+    /// §11-3(2026-12-12) — 첫 닉네임 창에서 확정하면 그 자리에서 공용 계정(AuthModel.shared)을 다시 읽는다.
+    /// 홈 계정 단추(HomeView accountRow)·설정 탭(SettingsView)·계정 화면이 모두 같은 AuthModel.shared.user 를 보므로 곧바로 바뀐다
+    func testFirstPromptConfirmRefreshesSharedAccount() async {
+        var refreshed = 0
+        let m = NicknamePromptModel(post: { _, _ in self.okLocked("기쁜 다윗") },
+                                    user: { self.user() }, refresh: { refreshed += 1 }, defaults: freshDefaults())
+        m.present = { model in Task { await model.keep() } }
+        m.dismiss = {}
+        let ok = await m.ask(.first)
+        XCTAssertTrue(ok)
+        XCTAssertEqual(refreshed, 1, "확정 직후 계정을 다시 읽는다 — 다른 화면에 다녀오지 않아도 닉네임이 바뀐다")
+
+        var refreshedSet = 0
+        let s = NicknamePromptModel(post: { _, _ in self.okLocked("새벽 이슬") },
+                                    user: { self.user() }, refresh: { refreshedSet += 1 }, defaults: freshDefaults())
+        s.present = { model in Task { await model.set("새벽 이슬") } }
+        s.dismiss = {}
+        _ = await s.ask(.first)
+        XCTAssertEqual(refreshedSet, 1)
+    }
+
     func testConfirmedNeedsLockAndEcho() {
         XCTAssertTrue(NicknamePromptRules.confirmed(Data(#"{"nickname":"기쁜 다윗","nicknameLocked":true}"#.utf8), sent: nil))
         XCTAssertTrue(NicknamePromptRules.confirmed(Data(#"{"nickname":"새벽 이슬","nicknameLocked":true}"#.utf8), sent: "새벽 이슬"))
