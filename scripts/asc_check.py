@@ -42,10 +42,11 @@ if groups:
             s["한국 가격"] = [{"고객가": pts.get(p["relationships"]["subscriptionPricePoint"]["data"]["id"], {}).get("customerPrice"),
                             "수익": pts.get(p["relationships"]["subscriptionPricePoint"]["data"]["id"], {}).get("proceeds"),
                             "시작": p["attributes"].get("startDate")} for p in pr.get("data", [])]
-        av = get(f"/v1/subscriptions/{inc['id']}/subscriptionAvailability?include=availableTerritories&limit[availableTerritories]=200")
+        av = get(f"/v1/subscriptions/{inc['id']}/subscriptionAvailability?include=availableTerritories&limit[availableTerritories]=50")
         if av:
             terr = [i["id"] for i in av.get("included", []) if i["type"] == "territories"]
-            s["판매 국가"] = {"수": len(terr), "한국 포함": "KOR" in terr, "목록(앞 10)": terr[:10],
+            total = av["data"].get("relationships", {}).get("availableTerritories", {}).get("meta", {}).get("paging", {}).get("total")
+            s["판매 국가"] = {"수": total if total is not None else len(terr), "한국 포함": "KOR" in terr, "목록(앞 10)": terr[:10],
                           "새 국가 자동": av["data"]["attributes"].get("availableInNewTerritories")}
         subs.append(s)
 out["구독"] = subs
