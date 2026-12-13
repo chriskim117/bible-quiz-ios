@@ -24,13 +24,15 @@ struct ShortsView: View {
     @State private var commentary: CommentaryShortsLaunch?
     /// 영상 쇼츠(계약 SHORTS-VIDEO-20261213 §3) — 목록이 1편 이상일 때만 맨 위 가운데 「말씀 | 영상」
     @StateObject private var videos: ShortsVideoModel
-    @State private var mode: ShortsMode = .word
+    @State private var mode: ShortsMode
     /// 「영상」 피드를 열 때의 첫 편 — 마지막으로 본 편, 또는 「▶ 영상 해설」을 누른 절의 편
     @State private var videoStart = 0
 
     init(start: Int?, close: @escaping () -> Void, openLogin: @escaping () -> Void) {
         self.close = close
         self.openLogin = openLogin
+        // 12-14 사용자 결정: 쇼츠는 「영상」으로 연다 — 특정 구절로 들어오면(성경 탭 「쇼츠로 보기」 등) 「말씀」
+        _mode = State(initialValue: start == nil ? .video : .word)
         _model = StateObject(wrappedValue: ShortsModel(start: start, loggedIn: {
             AuthModel.shared.loaded ? AuthModel.shared.user != nil : nil
         }))
@@ -50,7 +52,8 @@ struct ShortsView: View {
             Bq.page.ignoresSafeArea()
             if showVideo {
                 ShortsVideoFeedView(videos: videos, items: videos.items, words: model, mode: $mode, start: videoStart,
-                                    close: close, openLogin: openLogin, onIndex: { videoStart = $0 })
+                                    close: close, openLogin: openLogin, onIndex: { videoStart = $0 },
+                                    openSheet: presentSheet(_:), covered: sheet != nil || quiz != nil, openQuiz: openQuiz(_:))
             } else {
                 content
                     .fullScreenCover(item: $commentary) { launch in
@@ -83,11 +86,16 @@ struct ShortsView: View {
         .onDisappear { model.stopAudio() }
         .sheet(item: $sheet, onDismiss: {
             // 나눔을 남기거나 지웠을 수 있다 — 그 절의 나눔 수를 다시 읽는다(계약 §4)
-            if let s = openedSheet, s.kind == .notes { Task { await model.refreshNoteCount(s.verseId) } }
+            if let s = openedSheet, s.kind == .notes {
+                Task { await model.refreshNoteCount(s.verseId) }
+                Task { await videos.refreshNoteCount(s.verseId) }
+            }
             openedSheet = nil
         }) { target in
             let item = model.items.first { $0.verseId == target.verseId }
-            ShortsSheetView(target: target, ref: item?.ref ?? "", text: item?.text ?? "", memorize: { v in
+            // 영상 피드에서 연 시트 — 말씀 피드에 없는 절이면 영상의 구절 위치를 쓴다(본문은 비운다)
+            let ref = item?.ref ?? videos.items.first { $0.verseId == target.verseId }?.ref ?? ""
+            ShortsSheetView(target: target, ref: ref, text: item?.text ?? "", memorize: { v in
                 sheet = nil
                 VerseCardSheet.afterDismiss { openQuiz(v) }
             }) { sheet = nil }

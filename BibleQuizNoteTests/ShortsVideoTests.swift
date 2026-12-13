@@ -171,4 +171,118 @@ final class ShortsVideoTests: XCTestCase {
         words.applyLike(99, liked: true, count: 1)
         XCTAssertEqual(words.items.count, 1, "피드에 없는 절은 그대로")
     }
+
+    // MARK: 첫 상태(12-14 사용자 신고 — 「좋아요」만 보이다 누르면 2·3·4 로 튀었다)
+
+    func testServerInitialStateShowsRealCountAndLikeAddsOne() async {
+        let withState = entry("a", verseId: "7").dropLast() + #","likeCount":3,"liked":false,"noteCount":2}"#
+        let notes = ok(#"{"notes":[],"total":5}"#)
+        let feed = list([String(withState), entry("b", verseId: "8")])
+        let net = ShortsNet(get: { path in path.hasPrefix("/api/notes") ? notes : feed }, like: { _, _ in
+            await MainActor.run { () -> ApiResult in .ok(status: 200, data: Data(#"{"liked":true,"likeCount":4}"#.utf8)) }
+        })
+        let m = ShortsVideoModel(net: net, loggedIn: { true })
+        await m.open()
+        XCTAssertEqual(m.likeState(7, known: nil), ShortsVideoModel.LikeState(liked: false, count: 3))
+        XCTAssertEqual(m.noteCount(7, known: nil), 2)
+        XCTAssertEqual(m.likeState(8, known: nil), ShortsVideoModel.LikeState(liked: false, count: nil), "옛 서버 모양은 그대로 「모름」")
+        XCTAssertNil(m.noteCount(8, known: nil))
+        let r = await m.toggleLike(7, known: nil)
+        XCTAssertEqual(r, ShortsVideoModel.LikeState(liked: true, count: 4))
+        await m.refreshNoteCount(7)
+        XCTAssertEqual(m.noteCount(7, known: nil), 5)
+        XCTAssertEqual(ShortsVideoCopy.notesLabel(nil), "나눔")
+        XCTAssertEqual(ShortsVideoCopy.notesLabel(2), "2")
+    }
+
+    // MARK: 무료 하루 3편(12-14)
+
+    private func withAccess(_ entries: [String], watched: [String], unlimited: Bool = false) -> ApiResult {
+        let w = watched.map { "\"\($0)\"" }.joined(separator: ",")
+        return ok(#"{"dateKst":"2026-12-14","items":[\#(entries.joined(separator: ","))],"access":{"unlimited":\#(unlimited),"freePerDay":3,"watched":[\#(w)],"remaining":1,"limitText":"오늘 무료 영상 3편을 다 봤어요. 구독하면 언제든 볼 수 있어요."}}"#)
+    }
+
+    func testFreeUserThreeVideosThenLocked() async {
+        let list = withAccess([entry("a"), entry("b"), entry("c"), entry("d")], watched: ["a", "b"])
+        let posts = Box<[String]>([])
+        var net = ShortsNet(get: { _ in list }, like: { _, _ in .network(message: "x") })
+        net.post = { _, body in
+            await MainActor.run { () -> ApiResult in
+                posts.value.append(body["id"] ?? "")
+                return .ok(status: 200, data: Data(#"{"unlimited":false,"watched":["a","b","c"],"remaining":0}"#.utf8))
+            }
+        }
+        let m = ShortsVideoModel(net: net, loggedIn: { nil })
+        await m.open()
+        XCTAssertEqual(m.freeLeft, 1)
+        XCTAssertFalse(m.locked("d"))
+        await m.claim("a")
+        XCTAssertEqual(posts.value, [], "이미 본 영상은 세지 않는다")
+        await m.claim("c")
+        XCTAssertEqual(posts.value, ["c"])
+        XCTAssertEqual(m.freeLeft, 0)
+        XCTAssertTrue(m.locked("d"))
+        XCTAssertFalse(m.locked("a"))
+        await m.claim("d")
+        XCTAssertEqual(posts.value, ["c"], "잠긴 영상은 부르지 않는다")
+    }
+
+    func testRefused402LocksWithServerText() async {
+        let list = withAccess([entry("a"), entry("x")], watched: ["a"])
+        var net = ShortsNet(get: { _ in list }, like: { _, _ in .network(message: "x") })
+        net.post = { _, _ in .http(status: 402, error: ApiError(error: "서버 문장", code: "SHORTS_VIDEO_LIMIT")) }
+        let m = ShortsVideoModel(net: net, loggedIn: { nil })
+        await m.open()
+        await m.claim("x")
+        XCTAssertTrue(m.locked("x"))
+        XCTAssertEqual(m.access?.limitText, "서버 문장")
+    }
+
+    func testSubscriberAndOldServerNeverLock() async {
+        let sub = ShortsVideoModel(net: ShortsNet(get: { [self] _ in withAccess([entry("d")], watched: ["a", "b", "c"], unlimited: true) }, like: { _, _ in .network(message: "x") }), loggedIn: { true })
+        await sub.open()
+        XCTAssertFalse(sub.locked("d"))
+        XCTAssertNil(sub.freeLeft)
+        let old = ShortsVideoModel(net: ShortsNet(get: { [self] _ in list([entry("d")]) }, like: { _, _ in .network(message: "x") }), loggedIn: { true })
+        await old.open()
+        XCTAssertNil(old.access)
+        XCTAssertFalse(old.locked("d"))
+    }
+
+    // MARK: 회전 순서(12-14) — 새 영상 먼저, 나머지 섞기, 한 회전 안 중복 없음
+
+    private func vid(_ id: String, _ added: String, _ fresh: Bool) -> ShortsVideoItem {
+        ShortsVideoItem(id: id, verseId: nil, ref: id, videoUrl: "\(host)\(id).mp4", addedAt: added, fresh: fresh)
+    }
+
+    func testEveryLapShowsAllOnceFreshFirst() {
+        let items = [vid("o1", "2026-12-01", false), vid("n1", "2026-12-10", true), vid("o2", "2026-12-01", false),
+                     vid("n2", "2026-12-12", true), vid("o3", "2026-12-01", false), vid("o4", "2026-12-01", false)]
+        let order = ShortsVideoOrder(items: items, seed: 42)
+        var rests = Set<[Int]>()
+        for lap in 0..<30 {
+            let ids = (0..<items.count).map { items[order.item(page: $0, lap: lap)].id }
+            XCTAssertEqual(Set(ids).count, items.count, "한 회전 안 중복 없음")
+            XCTAssertEqual(Array(ids.prefix(2)), ["n2", "n1"], "새 영상이 최신순으로 먼저")
+            rests.insert(Array(order.order(lap).dropFirst(2)))
+        }
+        XCTAssertGreaterThan(rests.count, 1, "나머지는 회전마다 섞인다")
+    }
+
+    func testNoFreshShuffleNoRepeatAtLapBoundaryAndWrapPage() {
+        let items = (1...5).map { vid("x\($0)", "2026-12-13", false) }
+        for seed in UInt64(0)..<200 {
+            let order = ShortsVideoOrder(items: items, seed: seed)
+            for lap in 0..<20 {
+                XCTAssertEqual(Set(order.order(lap)).count, 5)
+                XCTAssertNotEqual(order.order(lap)[4], order.order(lap + 1)[0], "회전 경계에 같은 영상이 붙지 않는다")
+                XCTAssertEqual(order.item(page: 5, lap: lap), order.item(page: 0, lap: lap + 1), "끝의 「첫 편」 장은 다음 회전의 첫 편")
+                XCTAssertEqual(order.next(page: 4, lap: lap), order.order(lap + 1)[0])
+            }
+        }
+        let a = ShortsVideoOrder(items: items, seed: 1), b = ShortsVideoOrder(items: items, seed: 2)
+        XCTAssertTrue((0..<10).contains { a.order($0) != b.order($0) }, "씨앗이 다르면 순서가 다르다")
+        for i in items.indices { XCTAssertEqual(a.item(page: a.page(of: i), lap: 0), i) }
+    }
 }
+

@@ -164,7 +164,10 @@ struct VerseCardBody<Extra: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(target.text).font(Bq.display(18, relativeTo: .body)).foregroundStyle(Bq.body).lineSpacing(6).textSelection(.enabled)
+            // 영상 쇼츠에서 연 카드는 본문이 없다(12-14) — 빈 줄을 두지 않는다
+            if !target.text.isEmpty {
+                Text(target.text).font(Bq.display(18, relativeTo: .body)).foregroundStyle(Bq.body).lineSpacing(6).textSelection(.enabled)
+            }
             ListenButton(verseId: target.verseId, title: target.reference)
             if Extra.self == EmptyView.self {
                 if model.gardenKnown {
