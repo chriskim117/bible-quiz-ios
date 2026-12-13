@@ -71,14 +71,24 @@ final class FlowUITests: XCTestCase {
         shot("recite-result")
     }
 
-    /// 말씀 쇼츠 — 실제 피드(GET /api/shorts/feed)로 한 장이 뜨고, 위로 밀어 넘기고, ✕ 로 홈에 돌아온다
+    /// 말씀 쇼츠 — 12-14 부터 「영상」으로 열린다(영상이 있으면). 영상 쪽 단추를 보고 「말씀」으로 바꿔
+    /// 실제 피드(GET /api/shorts/feed)로 한 장이 뜨고, 위로 밀어 넘기고, ✕ 로 홈에 돌아온다
     func testShortsSwipeAndClose() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "shorts"]
         app.launch()
-        let quizButton = app.buttons["shorts.memorize"].firstMatch
-        XCTAssertTrue(quizButton.waitForExistence(timeout: 30), "쇼츠 첫 장이 뜨지 않았다")
         let coach = app.descendants(matching: .any)["shorts.coach"]
+        let wordTab = app.buttons["shorts.mode.word"].firstMatch
+        let quizButton = app.buttons["shorts.memorize"].firstMatch
+        if wordTab.waitForExistence(timeout: 30) {
+            if coach.exists { coach.tap() }
+            if app.buttons["shorts.video.like"].firstMatch.waitForExistence(timeout: 10) {
+                XCTAssertTrue(app.buttons["shorts.video.quiz"].firstMatch.exists, "영상 쪽 퀴즈 단추가 없다")
+                shot("shorts-video")
+            }
+            wordTab.tap()
+        }
+        XCTAssertTrue(quizButton.waitForExistence(timeout: 30), "쇼츠 첫 장이 뜨지 않았다")
         if coach.exists { coach.tap() }
         XCTAssertTrue(quizButton.label.contains("퀴즈로 풀어보기"))
         XCTAssertTrue(app.buttons["shorts.like"].firstMatch.exists, "좋아요 단추가 없다")

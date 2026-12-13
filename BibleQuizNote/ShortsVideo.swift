@@ -19,14 +19,25 @@ struct ShortsVideoItem: Decodable, Equatable, Identifiable {
     var height: Int = 1920
     var videoUrl: String
     var posterUrl: String = ""
+    /// 12-14 서버가 더함 — 말씀 피드와 같은 첫 상태. 옛 서버·절 없음이면 nil(그때는 「좋아요」·「나눔」 글자)
+    var likeCount: Int?
+    var liked: Bool?
+    var noteCount: Int?
+    /// 올린 날(KST, 12-14) — 새 영상끼리 최신순
+    var addedAt: String = ""
+    /// 새 영상 — 회전마다 맨 앞(최신순). 옛 서버는 없다(false = 전부 섞는다)
+    var fresh: Bool = false
 
     init(id: String, verseId: Int?, ref: String, hook: String = "", seconds: Double = 0, width: Int = 1080, height: Int = 1920,
-         videoUrl: String, posterUrl: String = "") {
+         videoUrl: String, posterUrl: String = "", likeCount: Int? = nil, liked: Bool? = nil, noteCount: Int? = nil,
+         addedAt: String = "", fresh: Bool = false) {
         self.id = id; self.verseId = verseId; self.ref = ref; self.hook = hook; self.seconds = seconds
         self.width = width; self.height = height; self.videoUrl = videoUrl; self.posterUrl = posterUrl
+        self.likeCount = likeCount; self.liked = liked; self.noteCount = noteCount
+        self.addedAt = addedAt; self.fresh = fresh
     }
 
-    private enum K: String, CodingKey { case id, verseId, ref, hook, seconds, width, height, videoUrl, posterUrl }
+    private enum K: String, CodingKey { case id, verseId, ref, hook, seconds, width, height, videoUrl, posterUrl, likeCount, liked, noteCount, addedAt, fresh }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
@@ -39,19 +50,48 @@ struct ShortsVideoItem: Decodable, Equatable, Identifiable {
         height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 1920
         videoUrl = try c.decode(String.self, forKey: .videoUrl)
         posterUrl = try c.decodeIfPresent(String.self, forKey: .posterUrl) ?? ""
+        // 첫 상태는 모양이 달라도 영상은 살린다(try?) — 음수는 버린다
+        likeCount = (try? c.decodeIfPresent(Int.self, forKey: .likeCount)).flatMap { $0 }.flatMap { $0 >= 0 ? $0 : nil }
+        liked = (try? c.decodeIfPresent(Bool.self, forKey: .liked)).flatMap { $0 }
+        noteCount = (try? c.decodeIfPresent(Int.self, forKey: .noteCount)).flatMap { $0 }.flatMap { $0 >= 0 ? $0 : nil }
+        addedAt = (try? c.decodeIfPresent(String.self, forKey: .addedAt)).flatMap { $0 } ?? ""
+        fresh = (try? c.decodeIfPresent(Bool.self, forKey: .fresh)).flatMap { $0 } ?? false
+    }
+}
+
+/// 무료 하루 3편(12-14) — 오늘 본 영상(watched)과 하루 편수. unlimited 면 구독자. 옛 서버는 이 칸이 없다(nil = 제한 없음)
+struct ShortsVideoAccess: Decodable, Equatable {
+    var unlimited: Bool = true
+    var freePerDay: Int = 3
+    var watched: [String] = []
+    var limitText: String = ""
+
+    init(unlimited: Bool = true, freePerDay: Int = 3, watched: [String] = [], limitText: String = "") {
+        self.unlimited = unlimited; self.freePerDay = freePerDay; self.watched = watched; self.limitText = limitText
+    }
+
+    private enum K: String, CodingKey { case unlimited, freePerDay, watched, limitText }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        unlimited = (try? c.decodeIfPresent(Bool.self, forKey: .unlimited)).flatMap { $0 } ?? true
+        freePerDay = (try? c.decodeIfPresent(Int.self, forKey: .freePerDay)).flatMap { $0 } ?? 3
+        watched = (try? c.decodeIfPresent([String].self, forKey: .watched)).flatMap { $0 } ?? []
+        limitText = (try? c.decodeIfPresent(String.self, forKey: .limitText)).flatMap { $0 } ?? ""
     }
 }
 
 struct ShortsVideoList: Decodable, Equatable {
     var dateKst: String = ""
     var items: [ShortsVideoItem] = []
+    var access: ShortsVideoAccess?
 
-    init(dateKst: String = "", items: [ShortsVideoItem] = []) { self.dateKst = dateKst; self.items = items }
+    init(dateKst: String = "", items: [ShortsVideoItem] = [], access: ShortsVideoAccess? = nil) { self.dateKst = dateKst; self.items = items; self.access = access }
 
-    private enum K: String, CodingKey { case dateKst, items }
+    private enum K: String, CodingKey { case dateKst, items, access }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         dateKst = try c.decodeIfPresent(String.self, forKey: .dateKst) ?? ""
+        access = (try? c.decodeIfPresent(ShortsVideoAccess.self, forKey: .access)).flatMap { $0 }
         // 한 편이 깨져도 나머지는 보이게 — 한 편씩 풀고 못 푼 것은 버린다
         var out: [ShortsVideoItem] = []
         if var list = try? c.nestedUnkeyedContainer(forKey: .items) {
@@ -70,7 +110,68 @@ struct ShortsVideoList: Decodable, Equatable {
 /// 못 푼 한 편을 건너뛰는 자리 — 무엇이든 받는다
 private struct ShortsVideoSkip: Decodable { init(from decoder: Decoder) throws {} }
 
-/// 쇼츠 화면의 두 갈래 — 기본은 말씀
+/// 회전마다 보일 순서(12-14 사용자 결정) — 안드로이드 ShortsVideoOrder 와 같은 규칙.
+/// 새 영상(fresh)은 최신순으로 맨 앞, 나머지는 씨앗·회전 번호로 섞는다. 한 회전 안 중복 없음, 회전 경계에 같은 영상이 붙지 않는다.
+final class ShortsVideoOrder {
+    private let items: [ShortsVideoItem]
+    private let seed: UInt64
+    private var raws: [Int: [Int]] = [:]
+    private var orders: [Int: [Int]] = [:]
+
+    init(items: [ShortsVideoItem], seed: UInt64) { self.items = items; self.seed = seed }
+
+    var count: Int { items.count }
+
+    private func raw(_ lap: Int) -> [Int] {
+        if let r = raws[lap] { return r }
+        var x = seed ^ (UInt64(bitPattern: Int64(lap)) &* 0x9E3779B97F4A7C15)
+        func next() -> UInt64 {
+            x = x &+ 0x9E3779B97F4A7C15
+            var z = x
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+        let fresh = items.indices.filter { items[$0].fresh }.map { ($0, next()) }
+            .sorted { a, b in items[a.0].addedAt != items[b.0].addedAt ? items[a.0].addedAt > items[b.0].addedAt : a.1 < b.1 }.map(\.0)
+        var rest = items.indices.filter { !items[$0].fresh }
+        if rest.count > 1 {
+            for i in stride(from: rest.count - 1, through: 1, by: -1) { rest.swapAt(i, Int(next() % UInt64(i + 1))) }
+        }
+        let r = fresh + rest
+        raws[lap] = r
+        return r
+    }
+
+    /// 그 회전의 순서(영상 위치 목록)
+    func order(_ lap: Int) -> [Int] {
+        if let o = orders[lap] { return o }
+        var o = raw(lap)
+        // 앞 회전의 끝과 같은 영상으로 시작하면 둘째와 바꾼다(새 영상이 있으면 일어나지 않는다)
+        if o.count > 1, o[0] == raw(lap - 1)[o.count - 1] { o.swapAt(0, 1) }
+        orders[lap] = o
+        return o
+    }
+
+    /// 회전 [lap] 의 장 [page] → 영상 위치. page == count 는 다음 회전의 첫 편(넘김 끝의 「첫 편」 장)
+    func item(page: Int, lap: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return page < count ? order(lap)[max(page, 0)] : order(lap + 1)[0]
+    }
+
+    /// 미리 준비할 다음 편
+    func next(page: Int, lap: Int) -> Int {
+        guard count > 1 else { return item(page: page, lap: lap) }
+        if page + 1 < count { return order(lap)[page + 1] }
+        if page + 1 == count { return order(lap + 1)[0] }
+        return order(lap + 1)[1]
+    }
+
+    /// 그 영상이 회전 0 의 몇 번째 장인가
+    func page(of index: Int) -> Int { order(0).firstIndex(of: index) ?? 0 }
+}
+
+/// 쇼츠 화면의 두 갈래 — 12-14 부터 기본은 영상(특정 구절로 들어오면 말씀)
 enum ShortsMode: String { case word, video }
 
 /// 안드로이드와 같은 글자(계약 §3)
@@ -86,6 +187,12 @@ enum ShortsVideoCopy {
     static let play = "재생"
     static let pause = "일시정지"
     static let share = "공유하기"
+    static let quiz = "퀴즈"
+    static let quizDescription = "이 말씀 퀴즈로 풀어보기"
+    static let subscribeFrom = "shorts_video"
+    static let viewPath = "/api/shorts/videos/view"
+    static func limitText(_ perDay: Int) -> String { "오늘 무료 영상 \(perDay)편을 다 봤어요. 구독하면 언제든 볼 수 있어요." }
+    static func freeLeft(_ n: Int) -> String { "오늘 무료 영상 \(n)편 남았어요" }
     static let nextVideo = "다음 영상"
 
     /// 쪽 설명 「영상 쇼츠, {ref}. {hook}」
@@ -95,6 +202,8 @@ enum ShortsVideoCopy {
         if let count { return ShortsCopy.likeDescription(count, liked: liked) }
         return "좋아요" + (liked ? ", 누름" : "")
     }
+    static func notesLabel(_ count: Int?) -> String { count.map { "\($0)" } ?? "나눔" }
+    static func notesDescription(_ count: Int?) -> String { count.map { ShortsCopy.notesDescription($0) } ?? "나눔" }
 
     /// 공유 주소 — 말씀 공유와 같은 /v/{절-내 코드}. 절이 없으면 앱 첫 화면
     static func shareURL(_ item: ShortsVideoItem, origin: String, userCode: String?) -> String {
@@ -113,6 +222,12 @@ enum ShortsVideoRules {
     static let path = "/api/shorts/videos"
 
     /// 받은 결과 → 보여 줄 목록. 실패·꺼짐·빈 목록은 [] (= 전환을 숨긴다). 같은 id 는 첫 것만, https 주소가 아닌 편은 뺀다
+    /// 무료 접근 정보 — 없으면(옛 서버·실패) nil
+    static func access(_ r: ApiResult) -> ShortsVideoAccess? {
+        guard case .ok(_, let data) = r, let list = ApiClient.decode(ShortsVideoList.self, data) else { return nil }
+        return list.access
+    }
+
     static func items(_ r: ApiResult) -> [ShortsVideoItem] {
         guard case .ok(_, let data) = r, let list = ApiClient.decode(ShortsVideoList.self, data) else { return [] }
         var known = Set<String>()
@@ -147,6 +262,15 @@ final class ShortsVideoModel: ObservableObject {
     @Published private(set) var loaded = false
     /// 영상 쪽에서 누른 좋아요 — 말씀 피드에 없는 절도 여기 남는다
     @Published private(set) var likes: [Int: LikeState] = [:]
+    /// 영상 쪽에서 나눔 시트를 닫은 뒤 다시 읽은 나눔 수 — 말씀 피드에 없는 절
+    @Published private(set) var noteCounts: [Int: Int] = [:]
+    /// 무료 하루 3편(12-14) — nil 이면 옛 서버(제한 없음)
+    @Published private(set) var access: ShortsVideoAccess?
+    /// 서버가 402 로 거절한 영상
+    @Published private(set) var refused: Set<String> = []
+    private var claiming: Set<String> = []
+    /// 영상 순서를 섞는 씨앗 — 화면을 열 때마다 새로(12-14)
+    let seed = UInt64.random(in: .min ... .max)
     @Published private(set) var liking: Set<Int> = []
     @Published private(set) var notice: String?
     @Published private(set) var loginPrompt = false
@@ -168,18 +292,74 @@ final class ShortsVideoModel: ObservableObject {
         loading = true
         let r = await net.get(ShortsVideoRules.path)
         items = ShortsVideoRules.items(r)
+        access = ShortsVideoRules.access(r)
         loaded = true
         loading = false
     }
 
     func index(of verseId: Int) -> Int? { ShortsVideoRules.index(of: verseId, in: items) }
+
+    /// 이 영상이 잠겼나 — 구독자·옛 서버·오늘 이미 본 영상·남은 편수가 있으면 아니다
+    func locked(_ id: String) -> Bool {
+        guard let a = access, !a.unlimited, !a.watched.contains(id) else { return false }
+        return refused.contains(id) || a.watched.count >= a.freePerDay
+    }
+
+    /// 무료면 오늘 남은 편수(잠기지 않은 쪽의 안내), 구독자·옛 서버는 nil
+    var freeLeft: Int? {
+        guard let a = access, !a.unlimited else { return nil }
+        return max(0, a.freePerDay - a.watched.count)
+    }
+
+    /// 새 영상이 자리 잡으면 오늘 몫으로 센다 — 402 면 잠근다. 이미 본 영상·구독자·옛 서버·잠긴 영상은 부르지 않는다
+    func claim(_ id: String) async {
+        guard let a = access, !a.unlimited, !a.watched.contains(id), !locked(id), !claiming.contains(id) else { return }
+        claiming.insert(id)
+        let r = await net.post(ShortsVideoCopy.viewPath, ["id": id])
+        claiming.remove(id)
+        struct Reply: Decodable { var unlimited: Bool?; var watched: [String]? }
+        switch r {
+        case .ok(_, let data):
+            let reply = ApiClient.decode(Reply.self, data)
+            if reply?.unlimited == true { access?.unlimited = true }
+            else { access?.watched = reply?.watched ?? Array(Set(a.watched + [id])) }
+        case .http(402, let e):
+            refused.insert(id)
+            if let m = e?.error, !m.isEmpty { access?.limitText = m }
+        default: break
+        }
+    }
+
+    /// 구독 화면을 닫은 뒤 — 잠금을 다시 읽는다(목록은 그대로)
+    func reloadAccess() async {
+        let r = await net.get(ShortsVideoRules.path)
+        guard let a = ShortsVideoRules.access(r) else { return }
+        access = a
+        if a.unlimited { refused = [] }
+    }
     func has(_ verseId: Int) -> Bool { index(of: verseId) != nil }
 
-    /// 좋아요 상태 — 영상 쪽에서 누른 것 → 말씀 피드가 아는 것 → 모름(안 누름·수 없음)
+    /// 좋아요 상태 — 영상 쪽에서 누른 것 → 말씀 피드가 아는 것 → 영상 목록이 준 첫 상태(12-14) → 모름(옛 서버).
+    /// 첫 상태가 없을 때는 누른 뒤 전체 합계가 나타나 수가 2·3·4 로 튀어 보였다(12-14 사용자 신고)
     func likeState(_ verseId: Int, known: ShortsItem?) -> LikeState {
         if let s = likes[verseId] { return s }
         if let k = known { return LikeState(liked: k.liked, count: k.likeCount) }
+        if let v = items.first(where: { $0.verseId == verseId }) { return LikeState(liked: v.liked ?? false, count: v.likeCount) }
         return LikeState(liked: false, count: nil)
+    }
+
+    /// 나눔 수 — 말씀 피드 → 영상 쪽에서 다시 읽은 값 → 영상 목록의 첫 값. 모르면 nil
+    func noteCount(_ verseId: Int, known: ShortsItem?) -> Int? {
+        if let k = known { return k.noteCount }
+        if let n = noteCounts[verseId] { return n }
+        return items.first(where: { $0.verseId == verseId })?.noteCount
+    }
+
+    /// 나눔 시트를 닫은 뒤 — 말씀 피드에 없는 절의 수를 다시 읽는다
+    func refreshNoteCount(_ verseId: Int) async {
+        guard has(verseId), case .ok(_, let data) = await net.get("/api/notes?verseId=\(verseId)&page=0"),
+              let page = ApiClient.decode(NotesPage.self, data), let total = page.total, total >= 0 else { return }
+        noteCounts[verseId] = total
     }
 
     /// 말씀 피드가 아는 절의 기록은 지운다 — 말씀 쪽에서 바꾼 상태가 이기도록(「영상」으로 바꿀 때 부른다)
@@ -252,6 +432,10 @@ final class ShortsVideoPlayback: ObservableObject {
     private var entries: [Int: Entry] = [:]
     /// 앱이 뒤로 갔다
     private var suspended = false
+    /// 잠긴 편(무료 3편을 다 봄) — 받지도 틀지도 않는다
+    private var blocked: Set<Int> = []
+    /// 마지막으로 미리 준비한 다음 편(회전 순서의)
+    private var lastNext: Int?
     private var holding = false
 
     init(items: [ShortsVideoItem], onStart: @escaping @MainActor () -> Void) {
@@ -262,9 +446,10 @@ final class ShortsVideoPlayback: ObservableObject {
     func state(_ k: Int) -> PageState { states[k] ?? PageState() }
 
     /// 그 편이 자리 잡았다 — 앞 편은 멈추고 처음으로, 이 편은 소리 켜고 재생, 다음 편은 미리 준비
-    func focus(_ k: Int) {
+    func focus(_ k: Int, next: Int? = nil) {
         guard items.indices.contains(k) else { return }
-        let nxt = ShortsVideoRules.next(k, count: items.count)
+        let nxt = next.flatMap { items.indices.contains($0) ? $0 : nil } ?? ShortsVideoRules.next(k, count: items.count)
+        lastNext = nxt
         for i in Array(entries.keys) where i != k && i != nxt { release(i) }
         if current != k {
             if let c = current, let e = entries[c] {
@@ -275,9 +460,17 @@ final class ShortsVideoPlayback: ObservableObject {
             paused = false
             progress.value = 0
         }
-        if entries[k] == nil { makeEntry(k) }
-        if nxt != k, entries[nxt] == nil { makeEntry(nxt) }
+        if entries[k] == nil, !blocked.contains(k) { makeEntry(k) }
+        if nxt != k, entries[nxt] == nil, !blocked.contains(nxt) { makeEntry(nxt) }
         play()
+    }
+
+    /// 잠금이 바뀌었다 — 잠긴 편은 놓고, 지금 편이 풀렸으면 다시 잡는다
+    func setBlocked(_ b: Set<Int>) {
+        guard b != blocked else { return }
+        blocked = b
+        for i in Array(entries.keys) where b.contains(i) { release(i) }
+        if let c = current { current = nil; focus(c, next: lastNext) }
     }
 
     /// 화면 누름 — 일시정지/재생
@@ -315,7 +508,7 @@ final class ShortsVideoPlayback: ObservableObject {
     }
 
     private func play() {
-        guard let c = current, !paused, !suspended, let e = entries[c], state(c).failed == false else { syncHold(); return }
+        guard let c = current, !paused, !suspended, !blocked.contains(c), let e = entries[c], state(c).failed == false else { syncHold(); return }
         onStart()
         activateSession()
         e.player.play()
@@ -496,21 +689,34 @@ struct ShortsVideoFeedView: View {
     let close: () -> Void
     let openLogin: () -> Void
     let onIndex: (Int) -> Void
+    /// 나눔·구절 카드 시트(12-14) — 쇼츠 화면이 띄운다
+    let openSheet: (ShortsSheetTarget) -> Void
+    /// 시트·퀴즈가 덮고 있다 — 그동안 영상을 멈춘다
+    let covered: Bool
+    /// 「✏️ 퀴즈」 — 그 절 빈칸 퀴즈(말씀 카드와 같은 곳)
+    let openQuiz: (Int) -> Void
 
     @StateObject private var playback: ShortsVideoPlayback
     @State private var pageIndex: Int
+    /// 몇 번째 회전인가 — 끝의 「첫 편」 장에서 0 으로 옮길 때 하나 는다(회전마다 새로 섞은 순서, 12-14)
+    @State private var lap = 0
+    private let order: ShortsVideoOrder
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// [items] 는 videos.items 를 부르는 쪽(body)이 넘긴다 — 목록은 화면을 열 때 한 번 받고 바뀌지 않는다
     init(videos: ShortsVideoModel, items: [ShortsVideoItem], words: ShortsModel, mode: Binding<ShortsMode>, start: Int,
-         close: @escaping () -> Void, openLogin: @escaping () -> Void, onIndex: @escaping (Int) -> Void) {
+         close: @escaping () -> Void, openLogin: @escaping () -> Void, onIndex: @escaping (Int) -> Void,
+         openSheet: @escaping (ShortsSheetTarget) -> Void = { _ in }, covered: Bool = false, openQuiz: @escaping (Int) -> Void = { _ in }) {
         self.videos = videos
         self.words = words
         _mode = mode
         self.close = close
         self.openLogin = openLogin
         self.onIndex = onIndex
+        self.openSheet = openSheet
+        self.covered = covered
+        self.openQuiz = openQuiz
         let w = words
         _playback = StateObject(wrappedValue: ShortsVideoPlayback(items: items, onStart: {
             // 말씀 쇼츠 「듣기」·다른 낭독은 영상이 도는 동안 멈춘다(오디오 포커스)
@@ -518,11 +724,13 @@ struct ShortsVideoFeedView: View {
             if Narrator.shared.current != nil { Narrator.shared.stop() }
         }))
         let n = items.count
-        _pageIndex = State(initialValue: n > 0 ? min(max(start, 0), n - 1) : 0)
+        let order = ShortsVideoOrder(items: items, seed: videos.seed)
+        self.order = order
+        _pageIndex = State(initialValue: n > 0 ? order.page(of: min(max(start, 0), n - 1)) : 0)
     }
 
     private var count: Int { videos.items.count }
-    private var currentItem: Int { ShortsVideoRules.itemIndex(page: pageIndex, count: count) }
+    private var currentItem: Int { order.item(page: pageIndex, lap: lap) }
 
     var body: some View {
         GeometryReader { outer in
@@ -531,17 +739,23 @@ struct ShortsVideoFeedView: View {
                 Color.black.ignoresSafeArea()
                 ShortsPager(count: ShortsVideoRules.pageCount(count), index: $pageIndex, animate: !reduceMotion, onEdgeBack: close,
                             next: { step(+1) }, previous: { step(-1) }) { i in
-                    page(ShortsVideoRules.itemIndex(page: i, count: count), insets: insets)
+                    page(order.item(page: i, lap: lap), insets: insets)
                 }
                 .ignoresSafeArea()
                 ShortsHeader(onBg: true, mode: $mode, close: close)
             }
         }
-        .onAppear { playback.focus(currentItem); onIndex(currentItem) }
+        .onAppear {
+            playback.setBlocked(blockedItems)
+            playback.focus(currentItem, next: order.next(page: pageIndex, lap: lap)); onIndex(currentItem)
+            claimCurrent()
+        }
+        .onChange(of: blockedItems) { b in playback.setBlocked(b) }
         .onChange(of: pageIndex) { i in
-            let k = ShortsVideoRules.itemIndex(page: i, count: count)
-            playback.focus(k)
+            let k = order.item(page: i, lap: lap)
+            playback.focus(k, next: order.next(page: i, lap: lap))
             onIndex(k)
+            claimCurrent()
             videos.dismissNotice()
             if ShortsVideoRules.wraps(page: i, count: count) {
                 // 끝의 「첫 편」 장 — 넘김 애니메이션이 끝난 뒤 소리 없이 0 으로(같은 재생기를 그대로 쓴다)
@@ -550,14 +764,27 @@ struct ShortsVideoFeedView: View {
                     guard pageIndex == i else { return }
                     var t = Transaction()
                     t.disablesAnimations = true
-                    withTransaction(t) { pageIndex = 0 }
+                    // 다음 회전으로 — 장 0 은 다음 회전의 첫 편이라 지금 보는 영상과 같다(재생기 그대로)
+                    withTransaction(t) { lap += 1; pageIndex = 0 }
                 }
             }
         }
         .onChange(of: scenePhase) { p in
-            if p == .active { playback.resume() } else { playback.suspend() }
+            if p == .active { if !covered { playback.resume() } } else { playback.suspend() }
+        }
+        .onChange(of: covered) { c in
+            if c { playback.suspend() } else if scenePhase == .active { playback.resume() }
         }
         .onDisappear { playback.stopAll() }
+    }
+
+    /// 무료 3편 — 잠긴 편 번호
+    private var blockedItems: Set<Int> { Set(videos.items.indices.filter { videos.locked(videos.items[$0].id) }) }
+
+    private func claimCurrent() {
+        guard videos.items.indices.contains(currentItem) else { return }
+        let id = videos.items[currentItem].id
+        Task { await videos.claim(id) }
     }
 
     private func step(_ d: Int) {
@@ -569,7 +796,7 @@ struct ShortsVideoFeedView: View {
         if videos.items.indices.contains(k) {
             ShortsVideoPageView(item: videos.items[k], index: k, current: k == currentItem, playback: playback, progress: playback.progress,
                                 videos: videos, words: words, insets: insets, origin: ApiClient.shared.origin.absoluteString,
-                                openLogin: openLogin, next: { step(+1) })
+                                openLogin: openLogin, openSheet: openSheet, openQuiz: openQuiz, next: { step(+1) })
         }
     }
 }
@@ -586,17 +813,20 @@ private struct ShortsVideoPageView: View {
     let insets: EdgeInsets
     let origin: String
     let openLogin: () -> Void
+    let openSheet: (ShortsSheetTarget) -> Void
+    let openQuiz: (Int) -> Void
     let next: () -> Void
 
     var body: some View {
         let state = playback.state(index)
-        let pausedNow = current && playback.paused
+        let locked = videos.locked(item.id)
+        let pausedNow = current && playback.paused && !locked
         ZStack(alignment: .bottomLeading) {
             Color.black
             ShortsVideoSurface(player: playback.players[index])
                 .accessibilityHidden(true)
             // 첫 프레임 전·실패한 쪽에는 포스터
-            if !state.started || state.failed {
+            if !state.started || state.failed || locked {
                 GeometryReader { g in
                     AsyncImage(url: URL(string: item.posterUrl)) { img in
                         img.resizable().scaledToFill()
@@ -609,7 +839,7 @@ private struct ShortsVideoPageView: View {
             // 누르면 일시정지/재생 — 쪽 설명도 여기 단다
             Color.black.opacity(0.001)
                 .contentShape(Rectangle())
-                .onTapGesture { if current, !state.failed { playback.togglePause() } }
+                .onTapGesture { if current, !state.failed, !locked { playback.togglePause() } }
                 .accessibilityElement()
                 .accessibilityLabel(ShortsVideoCopy.pageDescription(item))
                 .accessibilityValue(pausedNow ? ShortsVideoCopy.pause : "")
@@ -624,7 +854,19 @@ private struct ShortsVideoPageView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            if state.failed {
+            if locked {
+                // 무료 하루 3편을 다 봤다 — 포스터 위에 구독 안내(12-14 사용자 결정)
+                VStack(spacing: 12) {
+                    Text(videos.access.map { $0.limitText.isEmpty ? ShortsVideoCopy.limitText($0.freePerDay) : $0.limitText } ?? ShortsVideoCopy.limitText(3))
+                        .font(.body.weight(.semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+                    SubscribeCta(from: ShortsVideoCopy.subscribeFrom, strong: true) { Task { await videos.reloadAccess() } }
+                        .frame(maxWidth: 240)
+                }
+                .padding(20)
+                .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("shorts.video.locked")
+            } else if state.failed {
                 VStack(spacing: 12) {
                     Text(ShortsVideoCopy.failed).font(.body.weight(.semibold)).foregroundStyle(.white)
                         .multilineTextAlignment(.center)
@@ -656,6 +898,9 @@ private struct ShortsVideoPageView: View {
     }
 
     @ViewBuilder private var notes: some View {
+        if let left = videos.freeLeft, !videos.locked(item.id) {
+            Text(ShortsVideoCopy.freeLeft(left)).font(.body).foregroundStyle(.white.opacity(0.9))
+        }
         if videos.loginPrompt {
             VStack(alignment: .leading, spacing: 8) {
                 Text(ShortsCopy.login).font(.body).foregroundStyle(.white)
@@ -680,12 +925,28 @@ private struct ShortsVideoPageView: View {
                     }
                 }
                 .accessibilityIdentifier("shorts.video.like")
+                // 나눔 — 말씀 카드와 같은 시트(12-14, 기획의 「좋아요·나눔·공유·퀴즈」)
+                let notes = videos.noteCount(v, known: known)
+                ShortsSideButton(glyph: "💬", label: ShortsVideoCopy.notesLabel(notes), description: ShortsVideoCopy.notesDescription(notes), onBg: true) {
+                    openSheet(ShortsSheetTarget(kind: .notes, verseId: v))
+                }
+                .accessibilityIdentifier("shorts.video.notes")
+                // 퀴즈 풀기 — 말씀 카드의 「✏️ 퀴즈로 풀어보기」와 같은 곳(12-14 사용자)
+                ShortsSideButton(glyph: "✏️", label: ShortsVideoCopy.quiz, description: ShortsVideoCopy.quizDescription, onBg: true) { openQuiz(v) }
+                    .accessibilityIdentifier("shorts.video.quiz")
             }
             BqShareButton(request: .shortsVideo(item, origin: origin, userCode: AuthModel.shared.user?.userCode)) {
                 ShortsSideButtonLabel(glyph: "↗", label: "공유", onBg: true, highlight: false)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ShortsVideoCopy.share)
+            // 구절 카드(외우기=퀴즈·해설·내 말로 한 줄·나눔·건네기) — 말씀 카드의 「…」와 같다
+            if let v = item.verseId {
+                ShortsSideButton(glyph: "…", label: "더 보기", description: LoopCopy.verseCardMore, onBg: true) {
+                    openSheet(ShortsSheetTarget(kind: .card, verseId: v))
+                }
+                .accessibilityIdentifier("shorts.video.card")
+            }
         }
     }
 }

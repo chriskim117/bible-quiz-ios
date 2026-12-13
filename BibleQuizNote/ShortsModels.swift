@@ -303,6 +303,8 @@ enum ShortsCoachMark {
 struct ShortsNet {
     var get: (String) async -> ApiResult
     var like: (_ verseId: Int, _ on: Bool) async -> ApiResult
+    /// 영상 시청 기록(12-14, POST /api/shorts/videos/view) — 시험은 바꿔 끼운다
+    var post: (_ path: String, _ body: [String: String]) async -> ApiResult = { path, body in await ApiClient.shared.postJSON(path, body) }
 
     static let live = ShortsNet(
         get: { await ApiClient.shared.get($0) },
