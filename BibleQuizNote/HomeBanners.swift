@@ -530,6 +530,14 @@ final class HomeBannersModel: ObservableObject {
         events[code] = cur
         let key = device.deviceKey()
         let tokens = await device.deviceCheckTokens()
+        // 지원 기기인데 토큰을 못 만들었으면 보내지 않는다 — 보내면 서버가 INTEGRITY_REQUIRED(다시 해도 같다는 뜻)로 거절해
+        // 「다시 시도」 없는 화면에 멈췄다(2026-12-13 점검). 토큰은 다시 누를 때 새로 만든다
+        if tokens == nil && device.deviceCheckSupported() {
+            var stop = eventUi(code)
+            stop.phase = .correct; stop.message = PromoRules.deviceCheckRetry; stop.code = nil; stop.retryable = true
+            events[code] = stop
+            return
+        }
         let r = await post(PromoRules.claimPath(code), PromoRules.claimBody(ticket: ticket, deviceKey: key, tokens: tokens))
         let next = PromoRules.afterClaim(eventUi(code), r)
         events[code] = next

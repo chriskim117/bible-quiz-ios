@@ -256,11 +256,16 @@ final class PromoEventTests: XCTestCase {
 
     final class FakeDevice: PromoDevice {
         var calls = 0
+        /// 앞의 몇 번은 토큰을 못 만든다(일시 실패 흉내)
+        var failFirst = 0
+        var supported = true
         func deviceKey() -> String? { "device-1" }
         func deviceCheckTokens() async -> PromoDeviceTokens? {
             calls += 1
+            if calls <= failFirst || !supported { return nil }
             return PromoDeviceTokens(query: "q\(calls)", update: "u\(calls)")
         }
+        func deviceCheckSupported() -> Bool { supported }
     }
 
     final class Recorder {
@@ -283,6 +288,36 @@ final class PromoEventTests: XCTestCase {
     }
 
     private let popupJSON = #"{"banners":[{"id":"ev","version":1,"kind":"event","template":"event_quiz","title":"오픈 이벤트","placement":"home_popup","dismissPolicy":"session","event":{"code":"OPEN","claimable":true,"claimPlatforms":["ios"],"quiz":{"reference":"창세기 1:1","text":"q","choices":["천지","사람","빛","바다"]}}}]}"#
+
+    /// 2026-12-13 점검 — 지원 기기에서 DeviceCheck 토큰을 못 만들면 받기를 보내지 않고 「다시 시도」, 다시 누르면 새 토큰으로 받는다
+    @MainActor
+    func testDeviceCheckTokenFailureOffersRetryWithoutPosting() async {
+        BannerSession.resetForTesting()
+        let rec = Recorder()
+        rec.popupJSON = popupJSON
+        let store = DefaultsBannerStore(defaults: defaults())
+        let device = FakeDevice()
+        device.failFirst = 1
+        let m = model(rec, store: store, device: device)
+        await m.load()
+        m.openEvent(loggedIn: true)
+        await m.answer("OPEN", choice: 0, loggedIn: true)
+        XCTAssertEqual(rec.posts.map { $0.0 }, ["/api/promo-events/OPEN/answer"], "토큰 없이 받기를 보내지 않는다")
+        XCTAssertEqual(m.eventUi("OPEN").phase, .correct)
+        XCTAssertTrue(m.eventUi("OPEN").retryable)
+        XCTAssertEqual(m.eventUi("OPEN").message, PromoRules.deviceCheckRetry)
+        await m.claim("OPEN")
+        XCTAssertEqual(rec.posts.last?.1["deviceCheckToken"] as? String, "q2")
+        XCTAssertEqual(m.eventUi("OPEN").phase, .claimed)
+        BannerSession.resetForTesting()
+    }
+
+    func testIntegrityFailed503IsRetryable() {
+        let start = PromoEventUi(phase: .claiming, ticket: "t")
+        let err = ApiError(error: "기기 확인 서버에 닿지 못했어요.", code: "INTEGRITY_FAILED", path: nil)
+        XCTAssertTrue(PromoRules.afterClaim(start, .http(status: 503, error: err)).retryable)
+        XCTAssertFalse(PromoRules.afterClaim(start, .http(status: 403, error: err)).retryable)
+    }
 
     @MainActor
     func testCorrectAnswerClaimsRightAwayWithFreshTokens() async {

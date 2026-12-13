@@ -80,6 +80,8 @@ enum PromoRules {
                                         "ALREADY_CLAIMED_DEVICE", "APP_ONLY", "SOLD_OUT", "DEVICE_REQUIRED"]
     static let wrong = "아쉬워요, 다시 골라 보세요."
     static let claimFailed = "지금은 적용하지 못했어요. 잠시 뒤 다시 시도해 주세요."
+    /// DeviceCheck 를 지원하는 기기인데 토큰을 못 만들었다(망 순간 끊김·애플 서버 오류) — 받기를 보내지 않고 「다시 시도」(2026-12-13 점검)
+    static let deviceCheckRetry = "기기 확인이 잠시 되지 않았어요. 잠시 뒤 다시 시도해 주세요."
     static let answerFailed = "정답을 확인하지 못했어요. 잠시 뒤 다시 골라 주세요."
     static let loginFirst = "로그인하면 고른 정답이 그대로 남아 있어요. 로그인한 뒤 이 카드에서 이어서 적용해 주세요."
     static let linkGuide = "카카오·구글을 한 계정에 연결해 두세요. 어느 쪽으로 로그인해도 같은 계정이라 기록과 구독이 나뉘지 않아요."
@@ -296,6 +298,12 @@ enum PromoRules {
 protocol PromoDevice {
     @MainActor func deviceKey() -> String?
     @MainActor func deviceCheckTokens() async -> PromoDeviceTokens?
+    /// 이 기기가 DeviceCheck 를 지원하는가 — 지원하는데 토큰을 못 만들었으면 일시 실패라 「다시 시도」를 보인다
+    @MainActor func deviceCheckSupported() -> Bool
+}
+
+extension PromoDevice {
+    @MainActor func deviceCheckSupported() -> Bool { true }
 }
 
 /// identifierForVendor + DeviceCheck(DCDevice). DeviceCheck 는 entitlement 가 따로 필요 없다
@@ -303,6 +311,8 @@ final class SystemPromoDevice: PromoDevice {
     init() {}
 
     @MainActor func deviceKey() -> String? { PromoRules.deviceKey(UIDevice.current.identifierForVendor) }
+
+    @MainActor func deviceCheckSupported() -> Bool { DCDevice.current.isSupported }
 
     /// 지원하지 않으면(시뮬레이터 등) nil — 칸을 빼고 보낸다. 토큰은 한 번만 쓰므로 둘을 각각 새로 만든다
     @MainActor func deviceCheckTokens() async -> PromoDeviceTokens? {
