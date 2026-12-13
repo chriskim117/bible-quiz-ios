@@ -314,6 +314,20 @@ enum StoreTransactions {
             }
         }
     }
+
+    /// 로그인 직후 — 끝내지 못한 거래를 한 번 더 보낸다. 같은 거래를 두 번 보내도 서버 반영은 멱등이다
+    private static var resend: Task<Void, Never>?
+
+    @MainActor
+    static func resendUnfinished() {
+        guard resend == nil else { return }
+        resend = Task.detached(priority: .background) {
+            for await result in Transaction.unfinished {
+                _ = await handle(result)
+            }
+            await MainActor.run { resend = nil }
+        }
+    }
 }
 
 /// 상품 하나 — 고르기 칸.

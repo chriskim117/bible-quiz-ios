@@ -174,7 +174,10 @@ final class AuthModel: ObservableObject {
 
     func refresh() async {
         if case .ok(_, let data) = await api.get("/api/auth/me"), let me = ApiClient.decode(MeResponse.self, data) {
+            let wasSignedIn = self.me?.user != nil
             self.me = me
+            // 로그인 전·세션 만료(401)로 보류된 App Store 거래를 로그인 직후 다시 보낸다(2026-12-13 결제 검수 P2) — 다음 앱 실행까지 기다리지 않게
+            if !wasSignedIn && me.user != nil { StoreTransactions.resendUnfinished() }
         }
         loaded = true
     }
