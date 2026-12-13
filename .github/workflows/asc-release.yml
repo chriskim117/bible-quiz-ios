@@ -1,0 +1,37 @@
+name: ASC release
+
+# App Store Connect 출시 단계 — status(읽기) · prepare(버전·빌드·새 기능 문구) · submit(심사 제출). 손으로만 돌린다(2026-12-13).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "status | prepare | submit"
+        required: true
+        default: status
+      version:
+        description: "앱 버전(예 1.1.33)"
+        required: false
+      build:
+        description: "빌드 번호(TestFlight)"
+        required: false
+      whats_new:
+        description: "새 기능 문구(한국어)"
+        required: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyjwt cryptography
+      - name: 실행
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MODE: ${{ inputs.mode }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+        run: python3 scripts/asc_release.py
