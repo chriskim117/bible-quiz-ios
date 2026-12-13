@@ -22,6 +22,11 @@ struct ShortsView: View {
     @State private var coach = false
     /// 해설 쇼츠(카드의 「🎬 해설 보기」) — 전체 화면
     @State private var commentary: CommentaryShortsLaunch?
+    /// 영상 쇼츠(계약 SHORTS-VIDEO-20261213 §3) — 목록이 1편 이상일 때만 맨 위 가운데 「말씀 | 영상」
+    @StateObject private var videos: ShortsVideoModel
+    @State private var mode: ShortsMode = .word
+    /// 「영상」 피드를 열 때의 첫 편 — 마지막으로 본 편, 또는 「▶ 영상 해설」을 누른 절의 편
+    @State private var videoStart = 0
 
     init(start: Int?, close: @escaping () -> Void, openLogin: @escaping () -> Void) {
         self.close = close
@@ -29,7 +34,12 @@ struct ShortsView: View {
         _model = StateObject(wrappedValue: ShortsModel(start: start, loggedIn: {
             AuthModel.shared.loaded ? AuthModel.shared.user != nil : nil
         }))
+        _videos = StateObject(wrappedValue: ShortsVideoModel(loggedIn: {
+            AuthModel.shared.loaded ? AuthModel.shared.user != nil : nil
+        }))
     }
+
+    private var showVideo: Bool { mode == .video && videos.available }
 
     private var useBackground: Bool {
         ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
@@ -38,18 +48,36 @@ struct ShortsView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Bq.page.ignoresSafeArea()
-            content
-                .fullScreenCover(item: $commentary) { launch in
-                    CommentaryShortsView(launch: launch) { commentary = nil }
+            if showVideo {
+                ShortsVideoFeedView(videos: videos, items: videos.items, words: model, mode: $mode, start: videoStart,
+                                    close: close, openLogin: openLogin, onIndex: { videoStart = $0 })
+            } else {
+                content
+                    .fullScreenCover(item: $commentary) { launch in
+                        CommentaryShortsView(launch: launch) { commentary = nil }
+                    }
+                // 구절이 없는 화면(불러오는 중·오류)에도 닫는 길은 같은 자리에 — 영상이 있으면 전환도 함께
+                if model.items.isEmpty {
+                    if videos.available {
+                        ShortsHeader(onBg: false, mode: $mode, close: close)
+                    } else {
+                        ShortsCloseButton(onBg: false, action: close).padding(8)
+                    }
                 }
-            // 구절이 없는 화면(불러오는 중·오류)에도 닫는 길은 같은 자리에
-            if model.items.isEmpty { ShortsCloseButton(onBg: false, action: close).padding(8) }
+            }
             if coach {
                 ShortsCoachMarkView(animate: !reduceMotion) { withAnimation { coach = false } }
                     .transition(.opacity)
             }
         }
         .task { await model.open() }
+        .task { await videos.open() }
+        .onChange(of: mode) { m in
+            guard m == .video else { return }
+            // 말씀 듣기는 멈추고, 말씀 쪽에서 바꾼 좋아요가 영상 쪽 기록을 이기게
+            model.stopAudio()
+            videos.forget(known: Set(model.items.map(\.verseId)))
+        }
         .task { if !AuthModel.shared.loaded { await AuthModel.shared.refresh() } }
         .onAppear { if !coach { coach = ShortsCoachMark.takeTurn(introSeen: Onboarding.shared.introSeen) } }
         .onDisappear { model.stopAudio() }
@@ -95,21 +123,40 @@ struct ShortsView: View {
 
     private var pager: some View {
         let bg = useBackground
+        let switcher = videos.available
+        let onItem: Bool = { if case .item = model.pages.kind(pageIndex) { return true }; return false }()
         return GeometryReader { outer in
+            // 전환 줄이 있으면 본문을 그만큼 내린다(✕·진행 막대·전환이 겹치지 않게)
             let insets = outer.safeAreaInsets
+            let shifted = EdgeInsets(top: insets.top + (switcher ? Self.switchShift : 0), leading: insets.leading,
+                                     bottom: insets.bottom, trailing: insets.trailing)
             ZStack(alignment: .top) {
                 ShortsPager(count: model.pageCount, index: $pageIndex, animate: !reduceMotion, onEdgeBack: close,
                             next: { step(+1) }, previous: { step(-1) }) { i in
-                    page(i, bg: bg, insets: insets)
+                    page(i, bg: bg, insets: shifted)
                 }
                 .ignoresSafeArea()
-                ShortsTopBar(model: model, page: pageIndex, onBg: bg, close: close)
+                VStack(spacing: 0) {
+                    if switcher { ShortsHeader(onBg: bg && onItem, mode: $mode, close: close) }
+                    ShortsTopBar(model: model, page: pageIndex, onBg: bg, close: close, showClose: !switcher)
+                }
             }
         }
         // 다시 받은 목록(다시 시도·bad_cursor)은 새 넘김으로 — 첫 절이 바뀌면 처음 자리부터
         .id(model.items.first?.verseId)
         .onChange(of: model.items.first?.verseId) { _ in pageIndex = model.pages.pageOf(item: model.page) }
         .onChange(of: pageIndex) { i in Task { await model.onPageIndex(i) } }
+    }
+
+    /// 전환 줄(ShortsHeader)이 있을 때 본문을 내리는 높이 — 진행 막대 줄이 ✕ 없이 그 아래로 내려간 만큼
+    static let switchShift: CGFloat = 36
+
+    /// 말씀 카드 「▶ 영상 해설」 — 「영상」 피드로 바꾸고 그 영상부터
+    private func openVideo(_ verseId: Int) {
+        guard let k = videos.index(of: verseId) else { return }
+        model.stopAudio()
+        videoStart = k
+        mode = .video
     }
 
     private func step(_ d: Int) {
@@ -125,6 +172,7 @@ struct ShortsView: View {
                                background: bg ? ShortsBackgrounds.name(forVerse: model.items[k].verseId) : nil,
                                insets: insets, animate: !reduceMotion, origin: ApiClient.shared.origin.absoluteString,
                                openSheet: presentSheet(_:), openQuiz: openQuiz(_:), openCommentary: { openCommentary($0, bg: bg) },
+                               hasVideo: videos.has(model.items[k].verseId), openVideo: openVideo(_:),
                                openLogin: openLogin, next: { step(+1) })
             }
         case .summary:
@@ -253,6 +301,8 @@ private struct ShortsTopBar: View {
     let page: Int
     let onBg: Bool
     let close: () -> Void
+    /// 전환 줄(ShortsHeader)이 ✕ 를 들고 있으면 여기선 빼고 진행 막대만
+    var showClose = true
 
     var body: some View {
         let kind = model.pages.kind(page)
@@ -261,7 +311,7 @@ private struct ShortsTopBar: View {
         let bgNow = onBg && item != nil
         let ink: Color = bgNow ? .white.opacity(0.92) : Bq.body
         HStack(spacing: 10) {
-            ShortsCloseButton(onBg: bgNow, action: close)
+            if showClose { ShortsCloseButton(onBg: bgNow, action: close) }
             if let k = index, k < ShortsPages.today {
                 let n = k + 1
                 let total = min(ShortsPages.today, model.items.count)
@@ -282,7 +332,7 @@ private struct ShortsTopBar: View {
                     .background(bgNow ? Color.white.opacity(0.22) : Bq.softPanel, in: Capsule())
             }
         }
-        .padding(.leading, 8).padding(.trailing, 16).padding(.top, 8)
+        .padding(.leading, showClose ? 8 : 16).padding(.trailing, 16).padding(.top, showClose ? 8 : 6)
     }
 }
 
@@ -316,6 +366,9 @@ private struct ShortsPageView: View {
     let openSheet: (ShortsSheetTarget) -> Void
     let openQuiz: (Int) -> Void
     let openCommentary: (Int) -> Void
+    /// 이 절의 영상이 영상 목록에 있는가 — 있으면 「🎬 해설 보기」 옆에 「▶ 영상 해설」
+    var hasVideo = false
+    var openVideo: (Int) -> Void = { _ in }
     let openLogin: () -> Void
     let next: () -> Void
     @ObservedObject private var narrator = Narrator.shared
@@ -352,14 +405,24 @@ private struct ShortsPageView: View {
                     .accessibilityAction(named: item.liked ? "좋아요 취소" : "좋아요") { Task { await model.toggleLike(item.verseId) } }
                     .accessibilityAction(named: "다음 구절", next)
                     // 퀴즈 · 해설 쇼츠 — 한 줄에 안 들어가면 두 줄로
+                    // 「▶ 영상 해설」은 「🎬 해설 보기」 옆(영상 목록에 그 절이 있을 때만)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
                             memorizeButton(onBg: onBg)
                             commentaryButton(onBg: onBg)
+                            if hasVideo { videoButton(onBg: onBg) }
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            memorizeButton(onBg: onBg)
+                            HStack(spacing: 8) {
+                                commentaryButton(onBg: onBg)
+                                if hasVideo { videoButton(onBg: onBg) }
+                            }
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             memorizeButton(onBg: onBg)
                             commentaryButton(onBg: onBg)
+                            if hasVideo { videoButton(onBg: onBg) }
                         }
                     }
                     if current { notes(onBg: onBg) }
@@ -413,6 +476,23 @@ private struct ShortsPageView: View {
         .accessibilityIdentifier("shorts.commentary")
     }
 
+    /// 「▶ 영상 해설」 — 「영상」 피드로 바꾸고 이 절의 영상부터
+    private func videoButton(onBg: Bool) -> some View {
+        let ink: Color = onBg ? Color.white : Bq.body
+        let fill: Color = onBg ? Color.white.opacity(0.22) : Bq.softPanel
+        return Button { openVideo(item.verseId) } label: {
+            Text(ShortsVideoCopy.pill).font(.body.weight(.bold))
+                .foregroundStyle(ink)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .frame(minHeight: 44)
+                .background(fill, in: Capsule())
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(ShortsVideoCopy.pillLabel)
+        .accessibilityIdentifier("shorts.video.open")
+    }
+
     @ViewBuilder private func notes(onBg: Bool) -> some View {
         let warn: Color = onBg ? Bq.rgb(0xFDE68A) : Bq.amberFg
         if model.loginPrompt {
@@ -455,8 +535,8 @@ private struct ShortsPageView: View {
     }
 }
 
-/// 반투명 원 위 흰 아이콘, 숫자는 아래. 누르는 영역 52
-private struct ShortsSideButton: View {
+/// 반투명 원 위 흰 아이콘, 숫자는 아래. 누르는 영역 52 (영상 쇼츠 ShortsVideo.swift 도 쓴다)
+struct ShortsSideButton: View {
     let glyph: String
     let label: String
     let description: String
@@ -470,7 +550,7 @@ private struct ShortsSideButton: View {
     }
 }
 
-private struct ShortsSideButtonLabel: View {
+struct ShortsSideButtonLabel: View {
     let glyph: String
     let label: String
     let onBg: Bool

@@ -516,6 +516,14 @@ final class ShortsModel: ObservableObject {
         }
     }
 
+    /// 영상 쇼츠에서 누른 좋아요를 이 피드에도 — 같은 절이 피드에 있을 때만(서버가 준 값 그대로)
+    func applyLike(_ verseId: Int, liked: Bool, count: Int) {
+        guard items.contains(where: { $0.verseId == verseId }), count >= 0 else { return }
+        update(verseId) { $0.liked = liked; $0.likeCount = count }
+        likedNow.removeAll { $0 == verseId }
+        if liked { likedNow.append(verseId) }
+    }
+
     /// 두 번 두드리기 — 좋아요만 한다(이미 눌렀으면 취소하지 않는다). 참이면 화면은 하트를 피운다.
     /// 요청은 [send] 로 넘겨 화면이 Task 로 돌린다(시험은 바로 기다린다).
     func likeByDoubleTap(_ verseId: Int, send: (@escaping () async -> Void) -> Void) -> Bool {

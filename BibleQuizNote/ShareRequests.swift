@@ -57,4 +57,18 @@ extension BqShareRequest {
                        imageUrl: ShareKit.verseFeedImage(origin: origin, verseId: item.verseId), imageWidth: 800, imageHeight: 400,
                        story: .verse(item.verseId))
     }
+
+    /// 영상 쇼츠(ShortsVideoFeedView) — 말씀 쇼츠와 같은 글(구절 위치 + /v/ 링크). 영상 파일은 보내지 않는다(계약 SHORTS-VIDEO §3).
+    /// 절이 서비스 역본에 없으면(verseId nil) 앱 첫 화면 주소와 앱 그림
+    static func shortsVideo(_ item: ShortsVideoItem, origin: String, userCode: String? = nil) -> BqShareRequest {
+        let text = ShortsVideoCopy.shareText(item, origin: origin, userCode: userCode)
+        let url = ShortsVideoCopy.shareURL(item, origin: origin, userCode: userCode)
+        guard let v = item.verseId else {
+            return BqShareRequest(subject: "성경 퀴즈 노트", item: .text(text), url: url, title: "\(item.ref) — 성경 퀴즈 노트",
+                                  imageUrl: ShareKit.appIcon(origin: origin))
+        }
+        return BqShareRequest(subject: "성경 퀴즈 노트", item: .text(text), url: url, title: "\(item.ref) — 성경 퀴즈 노트",
+                              imageUrl: ShareKit.verseFeedImage(origin: origin, verseId: v), imageWidth: 800, imageHeight: 400,
+                              story: .verse(v))
+    }
 }
