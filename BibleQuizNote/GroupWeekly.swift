@@ -964,7 +964,7 @@ struct GroupPrayerSection: View {
                     }
                 }
                 Spacer()
-                Button("🤲 \(count)") {
+                Button("🙏 \(count)") {
                     busy = true
                     Task {
                         if await model.react(p.id, kind: "pray") { await model.reloadBoard("prayer") } else { note = "반응을 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }
