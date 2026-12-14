@@ -84,6 +84,8 @@ final class FlowUITests: XCTestCase {
             if coach.exists { coach.tap() }
             if app.buttons["shorts.video.like"].firstMatch.waitForExistence(timeout: 10) {
                 XCTAssertTrue(app.buttons["shorts.video.quiz"].firstMatch.exists, "영상 쪽 퀴즈 단추가 없다")
+                let mute = app.buttons["shorts.video.mute"].firstMatch
+                XCTAssertTrue(mute.exists, "영상 소리 단추가 없다")
                 shot("shorts-video")
             }
             wordTab.tap()

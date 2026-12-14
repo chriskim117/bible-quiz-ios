@@ -186,6 +186,11 @@ enum ShortsVideoCopy {
     static let pillLabel = "영상 해설 보기"
     static let play = "재생"
     static let pause = "일시정지"
+    /// 소리 단추 — 그림은 지금 상태, 설명은 누르면 일어날 일(안드로이드 ShortsVideoCopy.muteGlyph·muteDescription 과 같은 글자)
+    static func muteGlyph(_ muted: Bool) -> String { muted ? "🔇" : "🔊" }
+    static func muteLabel(_ muted: Bool) -> String { muted ? "소리 켜기" : "소리 끄기" }
+    static let settingTitle = "영상 쇼츠 소리"
+    static let settingHint = "말씀 쇼츠 영상을 소리와 함께 틀어요 · 끄면 소리 없이 재생돼요"
     static let share = "공유하기"
     static let quiz = "퀴즈"
     static let quizDescription = "이 말씀 퀴즈로 풀어보기"
@@ -404,7 +409,8 @@ final class ShortsVideoProgress: ObservableObject {
 }
 
 /// 재생기 — 지금 편과 다음 한 편만 AVPlayer 를 들고 있다(다음 편은 멈춘 채 버퍼). 끝나면 처음부터(무한 반복).
-/// 재생 중에는 배경 음악을 쉬게 하고(Bgm.hold) 말씀 쇼츠 듣기를 멈춘다. 화면을 떠나면 모두 놓는다.
+/// 소리를 켜고 재생할 때만 배경 음악을 쉬게 하고(Bgm.hold) 말씀 쇼츠 듣기를 멈춘다. 화면을 떠나면 모두 놓는다.
+/// 음소거(기본, 12-14 사용자)면 소리 없이 재생만 한다 — 오디오 세션을 잡지 않아 다른 앱 음악·배경 음악이 그대로 흐른다.
 @MainActor
 final class ShortsVideoPlayback: ObservableObject {
     struct PageState: Equatable { var started = false; var failed = false }
@@ -416,6 +422,8 @@ final class ShortsVideoPlayback: ObservableObject {
     @Published private(set) var current: Int?
     /// 사용자가 눌러 멈췄다 — 다른 편으로 넘기면 풀린다
     @Published private(set) var paused = false
+    /// 소리 꺼짐 — 저장값(SoundPrefs.shortsVideo, 기본 꺼짐)에서 시작한다
+    @Published private(set) var muted: Bool
     let progress = ShortsVideoProgress()
 
     private final class Entry {
@@ -438,9 +446,18 @@ final class ShortsVideoPlayback: ObservableObject {
     private var lastNext: Int?
     private var holding = false
 
-    init(items: [ShortsVideoItem], onStart: @escaping @MainActor () -> Void) {
+    init(items: [ShortsVideoItem], onStart: @escaping @MainActor () -> Void, muted: Bool = !SoundPrefs.shortsVideo) {
         self.items = items
         self.onStart = onStart
+        self.muted = muted
+    }
+
+    /// 영상 위 🔇/🔊 단추 — 설정의 「영상 쇼츠 소리」와 같은 저장값을 바꾼다
+    func toggleMute() {
+        muted.toggle()
+        UserDefaults.standard.set(!muted, forKey: SoundPrefs.shortsVideoKey)
+        for e in entries.values { e.player.isMuted = muted }
+        if muted { syncHold() } else { play() }
     }
 
     func state(_ k: Int) -> PageState { states[k] ?? PageState() }
@@ -509,8 +526,9 @@ final class ShortsVideoPlayback: ObservableObject {
 
     private func play() {
         guard let c = current, !paused, !suspended, !blocked.contains(c), let e = entries[c], state(c).failed == false else { syncHold(); return }
-        onStart()
-        activateSession()
+        e.player.isMuted = muted
+        // 소리 없이 틀 때는 다른 소리를 끊지 않는다(듣기·낭독 정지·세션 활성화 없음)
+        if !muted { onStart(); activateSession() }
         e.player.play()
         syncHold()
     }
@@ -525,7 +543,7 @@ final class ShortsVideoPlayback: ObservableObject {
         item.preferredForwardBufferDuration = 5
         let p = AVPlayer(playerItem: item)
         p.actionAtItemEnd = .none
-        p.isMuted = false
+        p.isMuted = muted
         let e = Entry(player: p)
         let token = e.token
         e.status = item.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -597,7 +615,7 @@ final class ShortsVideoPlayback: ObservableObject {
     /// 재생 중에만 배경 음악을 쉬게 한다
     private func syncHold() {
         let want: Bool = {
-            guard let c = current, !paused, !suspended, entries[c] != nil else { return false }
+            guard let c = current, !paused, !suspended, !muted, entries[c] != nil else { return false }
             return !state(c).failed
         }()
         guard want != holding else { return }
@@ -668,16 +686,36 @@ struct ShortsHeader: View {
     let onBg: Bool
     @Binding var mode: ShortsMode
     let close: () -> Void
+    /// 영상 피드의 오른쪽 위 소리 단추(12-14) — 말씀 피드는 nil
+    var muted: Bool? = nil
+    var toggleMute: () -> Void = {}
 
     var body: some View {
         ZStack {
             HStack {
                 ShortsCloseButton(onBg: onBg, action: close)
                 Spacer(minLength: 0)
+                if let muted { ShortsMuteButton(muted: muted, action: toggleMute) }
             }
             ShortsModeSwitch(mode: $mode, onBg: onBg)
         }
         .padding(.leading, 8).padding(.trailing, 16).padding(.top, 8)
+    }
+}
+
+/// 오른쪽 위 소리 단추 — ✕ 와 같은 반투명 원 44pt. 그림은 지금 상태(🔇 = 소리 꺼짐), 낭독 설명은 누르면 일어날 일
+struct ShortsMuteButton: View {
+    let muted: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(ShortsVideoCopy.muteGlyph(muted)).font(.body)
+                .frame(width: 44, height: 44)
+                .background(Color.black.opacity(0.35), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(ShortsVideoCopy.muteLabel(muted))
+        .accessibilityIdentifier("shorts.video.mute")
     }
 }
 
@@ -742,7 +780,7 @@ struct ShortsVideoFeedView: View {
                     page(order.item(page: i, lap: lap), insets: insets)
                 }
                 .ignoresSafeArea()
-                ShortsHeader(onBg: true, mode: $mode, close: close)
+                ShortsHeader(onBg: true, mode: $mode, close: close, muted: playback.muted, toggleMute: playback.toggleMute)
             }
         }
         .onAppear {
