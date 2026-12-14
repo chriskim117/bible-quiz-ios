@@ -11,13 +11,13 @@ import UIKit
 enum NicknamePromptCopy {
     static let title = "닉네임을 정해 주세요"
     static let keep = "이 이름 그대로 쓰기"
-    static let set = "이 이름으로 정하기"
+    static let set = "내가 정한 닉네임 쓰기"
     static let later = "나중에"
     /// 확인 창 — 안드로이드 NicknameLockText.confirmSet·confirmKeep 의 제목 줄과 둘째 줄, 단추 이름
     static func confirmSetTitle(_ name: String) -> String { "닉네임을 '\(name)' 로 정할까요?" }
     static func confirmKeepTitle(_ name: String) -> String { "닉네임을 '\(name)' 그대로 쓸까요?" }
     static let confirmNote = "한 번 정하면 다시는 바꿀 수 없어요."
-    static let confirmSetButton = "이 닉네임으로 정하기"
+    static let confirmSetButton = set
     static let retry = "다시 고를게요"
     /// 새 이름 입력칸의 읽기 이름(안드로이드 contentDescription)
     static let fieldLabel = "새 닉네임"
@@ -312,7 +312,7 @@ struct NicknamePromptSheet: View {
         // 계정 칸과 같은 확인 창 — 되돌릴 수 없는 결정이다
         .confirmationDialog(NicknamePromptRules.confirmTitle(ask), isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }),
                             titleVisibility: .visible) {
-            // 안드로이드 NicknameLock — 그대로 쓰기의 확정 단추는 「이 이름 그대로 쓰기」, 새 이름은 「이 닉네임으로 정하기」
+            // 안드로이드 NicknameLock — 그대로 쓰기의 확정 단추는 「이 이름 그대로 쓰기」, 새 이름은 「내가 정한 닉네임 쓰기」
             Button(NicknamePromptRules.confirmButton(ask)) {
                 if let a = ask {
                     Task {

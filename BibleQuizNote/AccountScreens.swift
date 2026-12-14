@@ -42,6 +42,8 @@ enum LoginCopy {
 /// 「내 계정」·「로그인」의 문 — 로그인했으면 내 계정, 아니면 로그인 화면. deleted 는 탈퇴 직후의 30일 복구 안내
 struct AccountScreen: View {
     var deleted = false
+    /// 조원 카드 「내 정보 공개 설정」에서 왔다 — 공개 스위치로 내려가 잠깐 강조
+    var focusPrivacy = false
     @ObservedObject private var auth = AuthModel.shared
     /// 이 화면에서 탈퇴를 마쳤다 — 로그인 화면에 복구 안내를 띄운다
     @State private var withdrawn = false
@@ -49,7 +51,7 @@ struct AccountScreen: View {
     var body: some View {
         Group {
             if auth.user != nil {
-                AccountView(auth: auth, onWithdrawn: { withdrawn = true })
+                AccountView(auth: auth, focusPrivacy: focusPrivacy, onWithdrawn: { withdrawn = true })
             } else {
                 LoginView(deleted: deleted || withdrawn)
             }
@@ -61,9 +63,13 @@ struct AccountScreen: View {
 /// 내 계정 — 안드로이드 AccountScreen: 제목 「내 계정」·설명·문의 내역 종 → 회원 정보 → 출석 → 구독(「구독 관리」) → 내 활동 → 로그아웃·탈퇴 → 「퀴즈로 돌아가기」
 struct AccountView: View {
     @ObservedObject var auth: AuthModel
+    var focusPrivacy = false
     var onWithdrawn: () -> Void = {}
+    /// 공개 스위치 줄을 잠깐 강조하는 중(focusPrivacy 로 열렸을 때 약 2초)
+    @State private var highlightPrivacy = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
@@ -74,7 +80,7 @@ struct AccountView: View {
             }
             .listRowBackground(Color.clear)
 
-            AccountSection(auth: auth, go: { PushRouter.shared.open(url: $0) }, onWithdrawn: onWithdrawn)
+            AccountSection(auth: auth, go: { PushRouter.shared.open(url: $0) }, onWithdrawn: onWithdrawn, highlightPrivacy: highlightPrivacy)
 
             // 사용자 차단(App Store 1.2) — 로그인했을 때만(설정 탭에도 같은 칸이 있다)
             BlockedUsersSection()
@@ -93,7 +99,23 @@ struct AccountView: View {
         .navigationTitle("내 계정")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await auth.refresh() }
+        .task {
+            guard focusPrivacy else { return }
+            // 목록이 그려지고 공개 설정을 불러올 틈 — 바로 굴리면 아직 없는 줄을 찾는다
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            withAnimation { proxy.scrollTo(AccountPrivacyFocus.rowId, anchor: .center) }
+            withAnimation { highlightPrivacy = true }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            withAnimation(.easeOut(duration: 0.6)) { highlightPrivacy = false }
+        }
+        }
     }
+}
+
+/// 조원 카드 「내 정보 공개 설정」 → 내 계정의 공개 스위치(안드로이드 Account.kt 와 같은 경로·이름)
+enum AccountPrivacyFocus {
+    static let path = "/account?focus=privacy"
+    static let rowId = "account.privacy.row"
 }
 
 /// 로그인 — 안드로이드 LoginScreen: 로고·「로그인」 → 끊김·오류 안내 → (Apple) 카카오·구글 「…로 시작하기」 → 약관 동의 문장

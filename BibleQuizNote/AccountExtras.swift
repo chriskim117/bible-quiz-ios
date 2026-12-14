@@ -823,6 +823,11 @@ struct ProviderLinkRows: View {
     }
 }
 
+/// 스위치 이름 — 무엇을 정하는지(누구에게 무엇이) 이름에서 보이게(12-14 사용자: 「내 정보 공개 설정」에서 찾지 못했다). 안드로이드·웹과 같다
+enum LastActiveCopy {
+    static let title = "조원에게 마지막 접속일 보이기"
+}
+
 /// components/LastActiveToggle — 끄면 조원 카드에 「비공개」
 struct LastActiveToggle: View {
     @ObservedObject var model: AccountExtrasModel
@@ -831,7 +836,7 @@ struct LastActiveToggle: View {
         let on = model.privacy?.showLastActive
         Toggle(isOn: Binding(get: { on ?? false }, set: { v in Task { await model.setShowLastActive(v) } })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("마지막 접속일 보이기").foregroundStyle(Bq.body)
+                Text(LastActiveCopy.title).foregroundStyle(Bq.body)
                 Text("같은 모임 사람이 내 이름을 누르면 보이는 카드에 마지막 접속일을 적을지 정해요. 끄면 그 줄이 「비공개」로 보여요. 가입일·달란트·푼 문제 수·구독 여부는 그대로 보여요.")
                     .font(.footnote).foregroundStyle(Bq.muted)
                 if on == nil { Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted) }

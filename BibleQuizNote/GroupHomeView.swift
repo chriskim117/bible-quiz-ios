@@ -560,7 +560,7 @@ struct GroupMemberCardSheet: View {
                             HStack { Text(row.0); Spacer(); Text(row.1).bold() }
                         }
                         Text(GroupText.cardFootnote).font(.subheadline).foregroundStyle(Bq.muted)
-                        if let go { GroupLink("내 정보 공개 설정") { dismiss(); go("/account") } }
+                        if let go { GroupLink("내 정보 공개 설정") { dismiss(); go(AccountPrivacyFocus.path) } }
                     }
                 }
                 .padding(16)

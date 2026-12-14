@@ -117,7 +117,7 @@ final class ParityG3Tests: XCTestCase {
         XCTAssertEqual(NicknamePromptRules.confirmTitle(.keep("은혜")), "닉네임을 '은혜' 그대로 쓸까요?")
         XCTAssertEqual(NicknamePromptRules.confirmTitle(.set("소망")), "닉네임을 '소망' 로 정할까요?")
         XCTAssertEqual(NicknamePromptRules.confirmButton(.keep("은혜")), "이 이름 그대로 쓰기")
-        XCTAssertEqual(NicknamePromptRules.confirmButton(.set("소망")), "이 닉네임으로 정하기")
+        XCTAssertEqual(NicknamePromptRules.confirmButton(.set("소망")), "내가 정한 닉네임 쓰기")
         XCTAssertEqual(NicknamePromptCopy.confirmNote, "한 번 정하면 다시는 바꿀 수 없어요.")
         XCTAssertEqual(NicknamePromptCopy.retry, "다시 고를게요")
         XCTAssertEqual(NicknamePromptCopy.fieldLabel, "새 닉네임")

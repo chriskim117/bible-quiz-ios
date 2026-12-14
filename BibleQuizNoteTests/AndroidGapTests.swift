@@ -154,6 +154,10 @@ final class AndroidStructureTests: XCTestCase {
     func testAccountAndLoginAreSeparateRoutes() {
         XCTAssertEqual(CommonRoute(path: "/account"), .account)
         XCTAssertEqual(CommonRoute(path: "/account?linked=kakao"), .account)
+        // 조원 카드 「내 정보 공개 설정」 → 공개 스위치로 바로(12-14)
+        XCTAssertEqual(CommonRoute(path: AccountPrivacyFocus.path), .accountPrivacy)
+        XCTAssertEqual(CommonRoute(path: "/account?focus=other"), .account)
+        XCTAssertEqual(LastActiveCopy.title, "조원에게 마지막 접속일 보이기")
         XCTAssertEqual(CommonRoute(path: "/login"), .login(deleted: false))
         XCTAssertEqual(CommonRoute(path: "/login?deleted=1"), .login(deleted: true))
         XCTAssertEqual(CommonRoute(path: "/login?next=%2Faccount&deleted=1"), .login(deleted: true))
