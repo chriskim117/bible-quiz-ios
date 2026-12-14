@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(SoundPrefs.ttsKey) private var tts = false
     @AppStorage(SoundPrefs.bgmKey) private var bgmOn = false
     @AppStorage(SoundPrefs.sfxKey) private var sfx = false
+    @AppStorage(SoundPrefs.shortsVideoKey) private var shortsVideo = false
     @AppStorage(SoundPrefs.stopOnLeaveKey) private var stopOnLeave = true
     @ObservedObject var auth: AuthModel = .shared
     @ObservedObject private var bgm = Bgm.shared
@@ -135,6 +136,8 @@ struct SettingsView: View {
                     }
                     soundToggle("채점 효과음", "정답·오답에 딩동댕 소리가 나요", $sfx, id: "settings.sound.sfx")
                         .onChange(of: sfx) { on in if on { Sfx.play(Sfx.correct()) } }
+                    // 영상 쇼츠 소리(12-14 사용자) — 기본 꺼짐, 영상 위 🔇 단추와 같은 저장값
+                    soundToggle(ShortsVideoCopy.settingTitle, ShortsVideoCopy.settingHint, $shortsVideo, id: "settings.sound.shortsVideo")
                     // 웹 LeaveAudioRow·안드로이드 SettingsScreen 「앱을 떠나면 소리 멈추기」 — 기본 켜짐(안드로이드와 같다).
                     // 끄면 낭독이 화면을 꺼도 이어진다(잠금 화면에서 멈춤). 배경 음악은 어느 쪽이든 앱을 떠나면 멈춘다(Bgm)
                     soundToggle(SoundPrefs.stopOnLeaveTitle, SoundPrefs.stopOnLeaveHint(stopOnLeave), $stopOnLeave, id: "settings.sound.stopOnLeave")

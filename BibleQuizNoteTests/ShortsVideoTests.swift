@@ -255,6 +255,27 @@ final class ShortsVideoTests: XCTestCase {
         ShortsVideoItem(id: id, verseId: nil, ref: id, videoUrl: "\(host)\(id).mp4", addedAt: added, fresh: fresh)
     }
 
+    /// 영상 소리 — 기본 음소거, 단추가 설정과 같은 저장값을 바꾼다(12-14 사용자)
+    @MainActor
+    func testVideoStartsMutedAndToggleSharesSettingValue() {
+        let d = UserDefaults.standard
+        let saved = d.object(forKey: SoundPrefs.shortsVideoKey)
+        defer { if let saved { d.set(saved, forKey: SoundPrefs.shortsVideoKey) } else { d.removeObject(forKey: SoundPrefs.shortsVideoKey) } }
+        d.removeObject(forKey: SoundPrefs.shortsVideoKey)
+        XCTAssertFalse(SoundPrefs.shortsVideo, "영상 쇼츠 소리 기본값은 꺼짐")
+        let playback = ShortsVideoPlayback(items: [], onStart: {})
+        XCTAssertTrue(playback.muted, "처음 열면 음소거")
+        playback.toggleMute()
+        XCTAssertFalse(playback.muted)
+        XCTAssertTrue(SoundPrefs.shortsVideo, "단추가 설정 스위치와 같은 값을 켠다")
+        XCTAssertFalse(ShortsVideoPlayback(items: [], onStart: {}).muted, "다음에 열면 고른 값 그대로")
+        playback.toggleMute()
+        XCTAssertFalse(SoundPrefs.shortsVideo)
+        XCTAssertEqual(ShortsVideoCopy.muteGlyph(true), "🔇")
+        XCTAssertEqual(ShortsVideoCopy.muteLabel(true), "소리 켜기")
+        XCTAssertEqual(ShortsVideoCopy.muteLabel(false), "소리 끄기")
+    }
+
     func testEveryLapShowsAllOnceFreshFirst() {
         let items = [vid("o1", "2026-12-01", false), vid("n1", "2026-12-10", true), vid("o2", "2026-12-01", false),
                      vid("n2", "2026-12-12", true), vid("o3", "2026-12-01", false), vid("o4", "2026-12-01", false)]

@@ -19,6 +19,9 @@ enum SoundPrefs {
     static var sfx: Bool { UserDefaults.standard.bool(forKey: sfxKey) }
     static var bgm: Bool { UserDefaults.standard.bool(forKey: bgmKey) }
     static var bibleNarration: Bool { UserDefaults.standard.bool(forKey: bibleNarrationKey) }
+    /// 말씀 쇼츠 영상 소리(12-14 사용자) — 기본 꺼짐(음소거로 재생). 영상 위 🔇 단추와 설정 스위치가 이 값 하나를 함께 쓴다(안드로이드 SoundPrefs.shortsVideo)
+    static let shortsVideoKey = "sound.shortsVideo"
+    static var shortsVideo: Bool { UserDefaults.standard.bool(forKey: shortsVideoKey) }
 
     /// 앱을 떠나면(홈으로·화면 끄기) 낭독을 멈춘다 — 기본 켜짐(안드로이드 네이티브판은 늘 멈춘다, 웹 LeaveAudioRow 의 stopOnLeave)
     static let stopOnLeaveKey = "sound.stopOnLeave"
