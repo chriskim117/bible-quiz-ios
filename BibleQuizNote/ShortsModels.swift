@@ -218,6 +218,9 @@ enum ShortsCopy {
     static let quizLiked = "담은 구절로 퀴즈 풀기"
     static let homeTitle = "말씀 쇼츠"
     static let homeLine = "한 장에 한 절씩 넘겨 읽어요"
+    /// 홈 표지 카드(12-14 사용자) — 쇼츠가 영상으로 열리므로 특정 구절을 내세우지 않는다. 안드로이드 ShortsCopy.COVER_TITLE·COVER_TEXT 와 같은 글자
+    static let coverTitle = "말씀 쇼츠 보기"
+    static let coverText = "짧은 영상과 말씀 구절을 쇼츠로 만나 보세요"
     static let hintIcon = "🎬"
     static let hintTitle = "말씀 쇼츠는 한 장에 한 절씩 넘겨 읽는 곳이에요"
     static let hintBody = "위로 밀면 다음 말씀이 나와요. 마음에 닿은 구절은 오른쪽 ♡ 로 표시하고, 나눔과 해설도 그 옆 단추로 열어요."
@@ -237,7 +240,6 @@ enum ShortsCopy {
     static func pageDescription(_ item: ShortsItem) -> String {
         "\(item.ref), \(item.text), 좋아요 \(item.likeCount)개" + (item.liked ? ", 누름" : "")
     }
-    static func coverLine(_ count: Int) -> String { "말씀 쇼츠 · 오늘 \(min(count, ShortsPages.today))절" }
 
     /// 출처 표지 — 고정 대체 목록(fallback)은 표지를 달지 않는다
     static func sourceLabel(_ source: String) -> String? {

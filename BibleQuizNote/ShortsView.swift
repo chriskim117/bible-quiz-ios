@@ -738,16 +738,16 @@ struct ShortsCoverCard: View {
         let bg = c.flatMap { useBg ? ShortsBackgrounds.name(forVerse: $0.verseId) : nil }
         let ink: Color = bg != nil ? .white : Bq.title
         let soft: Color = bg != nil ? .white.opacity(0.88) : Bq.muted
-        let label = [c.map { ShortsCopy.coverLine($0.count) } ?? ShortsCopy.homeTitle, c?.ref, ShortsCopy.homeLine].compactMap { $0 }.joined(separator: " — ")
+        let label = ShortsCopy.coverTitle + " — " + ShortsCopy.coverText
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button(action: onOpen) {
             HStack(spacing: 12) {
                 if bg == nil { Text("🎬").font(.system(size: 34)) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(c.map { ShortsCopy.coverLine($0.count) } ?? ShortsCopy.homeTitle)
+                    // 12-14 사용자: 쇼츠가 「영상」으로 열려 특정 구절을 보이면 열리는 화면과 어긋난다 — 그림만 그 구절의 것을 쓴다
+                    Text(ShortsCopy.coverTitle)
                         .font(Bq.display(19, relativeTo: .headline)).foregroundStyle(ink)
-                    if let c { Text(c.text).font(.custom(ShortsLook.verseFontName, size: 17, relativeTo: .body)).foregroundStyle(ink).lineLimit(1) }
-                    Text(c?.ref ?? ShortsCopy.homeLine).font(.body.weight(.medium)).foregroundStyle(soft)
+                    Text(ShortsCopy.coverText).font(.body.weight(.medium)).foregroundStyle(soft)
                 }
                 Spacer(minLength: 0)
                 Text("→").font(.body.weight(.bold)).foregroundStyle(soft)

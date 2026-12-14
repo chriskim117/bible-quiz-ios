@@ -418,8 +418,8 @@ final class ShortsTests: XCTestCase {
         XCTAssertEqual(ShortsCopy.sourceLabel("curated"), "오늘의 말씀")
         XCTAssertEqual(ShortsCopy.sourceLabel("start"), "고른 구절")
         XCTAssertNil(ShortsCopy.sourceLabel("fallback"))
-        XCTAssertEqual(ShortsCopy.coverLine(14), "말씀 쇼츠 · 오늘 10절")
-        XCTAssertEqual(ShortsCopy.coverLine(4), "말씀 쇼츠 · 오늘 4절")
+        XCTAssertEqual(ShortsCopy.coverTitle, "말씀 쇼츠 보기")
+        XCTAssertEqual(ShortsCopy.coverText, "짧은 영상과 말씀 구절을 쇼츠로 만나 보세요")
         XCTAssertEqual(ShortsCopy.close, "쇼츠 닫기")
     }
 
