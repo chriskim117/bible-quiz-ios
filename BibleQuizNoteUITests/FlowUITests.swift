@@ -73,6 +73,32 @@ final class FlowUITests: XCTestCase {
 
     /// 말씀 쇼츠 — 12-14 부터 「영상」으로 열린다(영상이 있으면). 영상 쪽 단추를 보고 「말씀」으로 바꿔
     /// 실제 피드(GET /api/shorts/feed)로 한 장이 뜨고, 위로 밀어 넘기고, ✕ 로 홈에 돌아온다
+    /// 영상 🔇 단추와 설정 「영상 쇼츠 소리」가 같은 값인가(12-14 사용자 보고: 단추로 켠 뒤 설정이 꺼져 보였다)
+    func testVideoMuteButtonMatchesSettingsSwitch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "shorts"]
+        app.launch()
+        let mute = app.buttons["shorts.video.mute"].firstMatch
+        guard mute.waitForExistence(timeout: 30) else { XCTFail("영상 소리 단추가 없다"); return }
+        let coach = app.descendants(matching: .any)["shorts.coach"]
+        if coach.exists { coach.tap() }
+        let before = mute.label
+        mute.tap()
+        let after = mute.label
+        XCTAssertNotEqual(before, after, "단추를 눌러도 상태가 바뀌지 않았다")
+        let soundOn = after == "소리 끄기"   // 지금 소리가 켜졌다
+        shot("video-mute-after-tap")
+        app.buttons["shorts.close"].firstMatch.tap()
+        let settingsTab = app.tabBars.buttons["설정"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 15), "설정 탭이 없다")
+        settingsTab.tap()
+        let toggle = app.switches["settings.sound.shortsVideo"].firstMatch
+        for _ in 0..<8 where !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "설정에 「영상 쇼츠 소리」가 없다")
+        shot("video-mute-settings")
+        XCTAssertEqual(toggle.value as? String, soundOn ? "1" : "0", "단추(\(after))와 설정 스위치가 다르다")
+    }
+
     func testShortsSwipeAndClose() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "shorts"]
