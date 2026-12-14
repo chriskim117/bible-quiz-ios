@@ -28,7 +28,7 @@ final class NicknamePromptTests: XCTestCase {
     func testCopyMatchesServer() {
         XCTAssertEqual(NicknamePromptCopy.title, "닉네임을 정해 주세요")
         XCTAssertEqual(NicknamePromptCopy.keep, "이 이름 그대로 쓰기")
-        XCTAssertEqual(NicknamePromptCopy.set, "이 이름으로 정하기")
+        XCTAssertEqual(NicknamePromptCopy.set, "내가 정한 닉네임 쓰기")
         XCTAssertEqual(NicknamePromptCopy.later, "나중에")
         XCTAssertEqual(NicknamePromptCopy.requiredMessage, "글을 남기기 전에 닉네임을 먼저 정해 주세요. 한 번 정하면 바꿀 수 없어요.")
     }
