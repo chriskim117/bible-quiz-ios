@@ -11,6 +11,8 @@ struct AccountSection: View {
     var go: ((String) -> Void)? = nil
     /// 탈퇴 신청이 끝났을 때 — 내 계정 화면이 로그인 화면의 30일 복구 안내로 바꾼다(안드로이드 go("/login?deleted=1"))
     var onWithdrawn: () -> Void = {}
+    /// 조원 카드에서 왔을 때 공개 스위치 줄을 잠깐 강조(AccountView.focusPrivacy)
+    var highlightPrivacy = false
     @State private var showWithdraw = false
     /// 닉네임·출석·구독·브리핑·수단 연결·공개 설정·문의 답변 수(AccountExtras.swift — 안드로이드 Account.kt 와 같은 API·문장)
     @StateObject private var extras = AccountExtrasModel()
@@ -162,6 +164,8 @@ struct AccountSection: View {
                 if extras.busy == nil { linkAsk = provider }
             }
             LastActiveToggle(model: extras)
+                .id(AccountPrivacyFocus.rowId)
+                .listRowBackground(highlightPrivacy ? Bq.accent.opacity(0.18) : nil)
         } header: {
             Text(AccountScreenCopy.activityTitle)
         } footer: {

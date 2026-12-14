@@ -17,6 +17,8 @@ enum CommonRoute: Hashable {
     case subscription
     /// 내 계정(안드로이드 Account.kt /account) — 손님이면 로그인 화면을 대신 그린다
     case account
+    /// 내 계정, 「조원에게 마지막 접속일 보이기」 스위치로 바로 내려가 잠깐 강조(/account?focus=privacy — 조원 카드 「내 정보 공개 설정」, 12-14)
+    case accountPrivacy
     /// 로그인(안드로이드 Login.kt /login) — deleted: 탈퇴 직후(/login?deleted=1)면 30일 복구 안내. 로그인돼 있으면 내 계정을 그린다
     case login(deleted: Bool)
 
@@ -34,7 +36,10 @@ enum CommonRoute: Hashable {
         case "/review-login": self = .reviewLogin
         case "/offline": self = .offline
         case "/premium", "/settings/billing": self = .subscription
-        case "/account": self = .account
+        case "/account":
+            let query = parts[0].split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+            let items = URLComponents(string: "?" + query)?.queryItems ?? []
+            self = items.contains { $0.name == "focus" && $0.value == "privacy" } ? .accountPrivacy : .account
         case "/login":
             let query = parts[0].split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
             let items = URLComponents(string: "?" + query)?.queryItems ?? []
@@ -93,6 +98,7 @@ struct CommonDestinationView: View {
         case .offline: OfflineLandingView()
         case .subscription: SubscriptionView().navigationTitle("내 이용권")
         case .account: AccountScreen()
+        case .accountPrivacy: AccountScreen(focusPrivacy: true)
         case .login(let deleted): AccountScreen(deleted: deleted)
         }
     }
