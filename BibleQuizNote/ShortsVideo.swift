@@ -176,6 +176,23 @@ enum ShortsMode: String { case word, video }
 
 /// 안드로이드와 같은 글자(계약 §3)
 enum ShortsVideoCopy {
+    /// 공유 링크로 온 비회원 — 그 영상 위에(12-14, 안드로이드 SIGNUP_TEXT·SIGNUP)
+    static let signupText = "회원가입하면 공유받은 영상을 바로 볼 수 있어요"
+    static let signup = "회원가입하고 영상 보기"
+    /// 영상 id — 서버 매니페스트 id(예 is40-31). 공유 링크 ?video= 도 이것만 받는다
+    static func videoId(fromQuery raw: String?) -> String? {
+        guard let v = raw, v.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil else { return nil }
+        return v
+    }
+    /// 공유한 사람의 초대 코드(?ref=)
+    static func ref(fromQuery raw: String?) -> String? {
+        guard let v = raw, v.range(of: "^[A-Za-z0-9]{3,12}$", options: .regularExpression) != nil else { return nil }
+        return v
+    }
+    /// 영상 공유 링크의 경로 — 받은 사람의 앱이 그 영상부터 연다(웹은 착륙 페이지)
+    static func sharePath(_ id: String, userCode: String?) -> String {
+        "/shorts?video=\(id)" + (ref(fromQuery: userCode).map { "&ref=\($0)" } ?? "")
+    }
     static let word = "말씀"
     static let video = "영상"
     static let switchLabel = "쇼츠 종류"
@@ -210,10 +227,9 @@ enum ShortsVideoCopy {
     static func notesLabel(_ count: Int?) -> String { count.map { "\($0)" } ?? "나눔" }
     static func notesDescription(_ count: Int?) -> String { count.map { ShortsCopy.notesDescription($0) } ?? "나눔" }
 
-    /// 공유 주소 — 말씀 공유와 같은 /v/{절-내 코드}. 절이 없으면 앱 첫 화면
+    /// 공유 주소 — 12-14 사용자 결정: 구절 짧은 주소(/v/ → 홈 퀴즈)가 아니라 그 영상으로(구독자는 바로, 무료는 하루 3편 안에서, 비회원은 가입부터)
     static func shareURL(_ item: ShortsVideoItem, origin: String, userCode: String?) -> String {
-        guard let v = item.verseId else { return origin }
-        return ShortLink.verseURL(origin: origin, verseId: v, userCode: userCode)
+        origin + sharePath(item.id, userCode: userCode)
     }
 
     /// 공유 글 — 말씀 쇼츠와 같은 모양(구절 위치 + 링크). 영상 파일은 보내지 않는다
@@ -285,10 +301,35 @@ final class ShortsVideoModel: ObservableObject {
     private var loggedInKnown: Bool?
     private var loading = false
 
-    init(net: ShortsNet = .live, loggedIn: @escaping @MainActor () -> Bool? = { nil }) {
+    /// 공유 링크로 받은 영상(?video=) — 그 영상부터 열고, 비회원이면 가입부터(12-14)
+    let sharedVideo: String?
+    /// 공유받은 영상인데 비회원 — 그 영상은 틀지 않고 가입 안내를 보인다
+    @Published private(set) var signupVideo: String?
+    /// 가입 화면으로 이미 한 번 보냈다
+    var signupSent = false
+
+    init(net: ShortsNet = .live, loggedIn: @escaping @MainActor () -> Bool? = { nil }, sharedVideo: String? = nil) {
         self.net = net
         self.loggedInSource = loggedIn
+        self.sharedVideo = sharedVideo
     }
+
+    /// 공유받은 영상의 목록 위치 — 피드를 그 편부터 연다
+    var sharedIndex: Int? { sharedVideo.flatMap { id in items.firstIndex { $0.id == id } } }
+
+    /// 로그인 여부가 바뀌었다(처음 앎·가입하고 돌아옴) — 비회원이면 안내, 회원이 되면 걷고 무료 몫을 센다
+    func syncSignup() {
+        guard let id = sharedVideo, items.contains(where: { $0.id == id }) else { return }
+        switch loggedInSource() {
+        case false?: if signupVideo != id { signupVideo = id }
+        case true?:
+            if signupVideo != nil { signupVideo = nil; Task { await claim(id) } }
+        case nil: break
+        }
+    }
+
+    /// 지금 틀지 않는 영상 — 무료 3편을 다 봤거나, 공유받은 비회원이거나
+    func blocked(_ id: String) -> Bool { signupVideo == id || locked(id) }
 
     var available: Bool { !items.isEmpty }
 
@@ -300,6 +341,7 @@ final class ShortsVideoModel: ObservableObject {
         access = ShortsVideoRules.access(r)
         loaded = true
         loading = false
+        syncSignup()
     }
 
     func index(of verseId: Int) -> Int? { ShortsVideoRules.index(of: verseId, in: items) }
@@ -318,7 +360,7 @@ final class ShortsVideoModel: ObservableObject {
 
     /// 새 영상이 자리 잡으면 오늘 몫으로 센다 — 402 면 잠근다. 이미 본 영상·구독자·옛 서버·잠긴 영상은 부르지 않는다
     func claim(_ id: String) async {
-        guard let a = access, !a.unlimited, !a.watched.contains(id), !locked(id), !claiming.contains(id) else { return }
+        guard let a = access, !a.unlimited, !a.watched.contains(id), !blocked(id), !claiming.contains(id) else { return }
         claiming.insert(id)
         let r = await net.post(ShortsVideoCopy.viewPath, ["id": id])
         claiming.remove(id)
@@ -784,11 +826,14 @@ struct ShortsVideoFeedView: View {
             }
         }
         .onAppear {
+            sendToSignup()
             playback.setBlocked(blockedItems)
             playback.focus(currentItem, next: order.next(page: pageIndex, lap: lap)); onIndex(currentItem)
             claimCurrent()
         }
         .onChange(of: blockedItems) { b in playback.setBlocked(b) }
+        .onChange(of: videos.signupVideo) { _ in sendToSignup() }
+        .onReceive(AuthModel.shared.$me) { _ in videos.syncSignup() }
         .onChange(of: pageIndex) { i in
             let k = order.item(page: i, lap: lap)
             playback.focus(k, next: order.next(page: i, lap: lap))
@@ -817,7 +862,15 @@ struct ShortsVideoFeedView: View {
     }
 
     /// 무료 3편 — 잠긴 편 번호
-    private var blockedItems: Set<Int> { Set(videos.items.indices.filter { videos.locked(videos.items[$0].id) }) }
+    private var blockedItems: Set<Int> { Set(videos.items.indices.filter { videos.blocked(videos.items[$0].id) }) }
+
+    /// 공유받은 영상인데 비회원 — 가입(로그인) 화면으로 한 번. 가입하면 앱이 그 영상으로 다시 연다(ShortsPendingLink)
+    private func sendToSignup() {
+        guard let id = videos.signupVideo, !videos.signupSent else { return }
+        videos.signupSent = true
+        ShortsPendingLink.set("/shorts?video=\(id)")
+        openLogin()
+    }
 
     private func claimCurrent() {
         guard videos.items.indices.contains(currentItem) else { return }
@@ -857,7 +910,8 @@ private struct ShortsVideoPageView: View {
 
     var body: some View {
         let state = playback.state(index)
-        let locked = videos.locked(item.id)
+        let locked = videos.blocked(item.id)
+        let signup = videos.signupVideo == item.id
         let pausedNow = current && playback.paused && !locked
         ZStack(alignment: .bottomLeading) {
             Color.black
@@ -892,7 +946,22 @@ private struct ShortsVideoPageView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            if locked {
+            if signup {
+                // 공유받은 영상 — 비회원은 가입부터(12-14 사용자 결정)
+                VStack(spacing: 12) {
+                    Text(ShortsVideoCopy.signupText)
+                        .font(.body.weight(.semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
+                    Button(ShortsVideoCopy.signup) {
+                        ShortsPendingLink.set("/shorts?video=\(item.id)")
+                        openLogin()
+                    }
+                    .buttonStyle(PrimaryButtonStyle()).frame(maxWidth: 240)
+                    .accessibilityIdentifier("shorts.video.signup")
+                }
+                .padding(20)
+                .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if locked {
                 // 무료 하루 3편을 다 봤다 — 포스터 위에 구독 안내(12-14 사용자 결정)
                 VStack(spacing: 12) {
                     Text(videos.access.map { $0.limitText.isEmpty ? ShortsVideoCopy.limitText($0.freePerDay) : $0.limitText } ?? ShortsVideoCopy.limitText(3))
@@ -1003,5 +1072,19 @@ private struct ShortsVideoProgressBar: View {
         .frame(height: 3)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+
+/// 가입(로그인)하고 돌아올 쇼츠 경로 — 쇼츠 덮개는 로그인 화면을 열며 닫힌다. 로그인되면 앱이 이 경로를 다시 연다.
+/// 10분이 지나면 버린다(가입을 그만두고 한참 뒤 다른 일로 로그인했을 때 갑자기 쇼츠가 열리지 않게).
+@MainActor
+enum ShortsPendingLink {
+    private static var value: (path: String, at: Date)?
+    static func set(_ path: String) { value = (path, Date()) }
+    static func take(now: Date = Date()) -> String? {
+        defer { value = nil }
+        guard let v = value, now.timeIntervalSince(v.at) < 600 else { return nil }
+        return v.path
     }
 }

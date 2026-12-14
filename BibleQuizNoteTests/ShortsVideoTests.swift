@@ -111,14 +111,17 @@ final class ShortsVideoTests: XCTestCase {
         XCTAssertEqual(ShortsVideoCopy.likeDescription(liked: false, count: nil), "좋아요")
     }
 
-    func testShareTextSameAsWordShorts() {
+    /// 12-14: 영상 공유는 그 영상으로(/shorts?video=) — 구절 짧은 주소(/v/)는 홈 퀴즈로 갔다. 안드로이드 ShortsVideoCopy.shareUrl 과 같다
+    func testShareLinkOpensThatVideo() {
         let it = ShortsVideoItem(id: "is9-6", verseId: 45318, ref: "이사야 9:6", videoUrl: "\(host)is9-6.mp4")
-        let word = ShortsItem(verseId: 45318, bookId: 23, chapter: 9, verse: 6, ref: "이사야 9:6", text: "본문")
         XCTAssertEqual(ShortsVideoCopy.shareText(it, origin: "https://play.example", userCode: "AB12CD34"),
-                       ShortsCopy.shareText(word, origin: "https://play.example", userCode: "AB12CD34"), "말씀 공유와 같은 글")
+                       "이사야 9:6 — 성경 퀴즈 노트\nhttps://play.example/shorts?video=is9-6&ref=AB12CD34")
         XCTAssertFalse(ShortsVideoCopy.shareText(it, origin: "o", userCode: nil).contains(".mp4"), "영상 파일은 보내지 않는다")
         let none = ShortsVideoItem(id: "x", verseId: nil, ref: "요한복음 3:16", videoUrl: "\(host)x.mp4")
-        XCTAssertEqual(ShortsVideoCopy.shareText(none, origin: "https://play.example", userCode: nil), "요한복음 3:16 — 성경 퀴즈 노트\nhttps://play.example")
+        XCTAssertEqual(ShortsVideoCopy.shareURL(none, origin: "https://play.example", userCode: "bad code!"), "https://play.example/shorts?video=x")
+        XCTAssertEqual(AppRoute.of("/shorts?video=is40-31&ref=MD8CUBU8"), .shorts(start: nil, video: "is40-31"))
+        XCTAssertEqual(AppRoute.of("/shorts?video=../etc"), .shorts(start: nil, video: nil))
+        XCTAssertEqual(AppRoute.of("/shorts"), .shorts(start: nil))
         let req = BqShareRequest.shortsVideo(it, origin: "https://play.example", userCode: nil)
         XCTAssertEqual(req.story, .verse(45318))
     }
@@ -247,6 +250,46 @@ final class ShortsVideoTests: XCTestCase {
         await old.open()
         XCTAssertNil(old.access)
         XCTAssertFalse(old.locked("d"))
+    }
+
+    // MARK: 공유받은 영상(12-14) — 비회원은 가입부터, 회원은 그 편부터
+
+    @MainActor
+    func testSharedVideoGuestIsAskedToSignUpThenUnblockedAfterLogin() async {
+        final class Box { var v: Bool? = false }
+        let box = Box()
+        let m = ShortsVideoModel(net: ShortsNet(get: { [self] _ in withAccess([entry("a"), entry("c")], watched: []) }, like: { _, _ in .network(message: "x") }),
+                                 loggedIn: { box.v }, sharedVideo: "c")
+        await m.open()
+        XCTAssertEqual(m.sharedIndex, 1)
+        XCTAssertEqual(m.signupVideo, "c")
+        XCTAssertTrue(m.blocked("c"))
+        XCTAssertFalse(m.blocked("a"), "다른 영상은 손님 몫(하루 3편) 그대로")
+        box.v = true
+        m.syncSignup()
+        XCTAssertNil(m.signupVideo)
+        XCTAssertFalse(m.blocked("c"))
+    }
+
+    @MainActor
+    func testSharedVideoMemberAndUnknownIdNeverAsk() async {
+        let net = ShortsNet(get: { [self] _ in withAccess([entry("a")], watched: [], unlimited: true) }, like: { _, _ in .network(message: "x") })
+        let member = ShortsVideoModel(net: net, loggedIn: { true }, sharedVideo: "a")
+        await member.open()
+        XCTAssertNil(member.signupVideo)
+        let unknown = ShortsVideoModel(net: net, loggedIn: { false }, sharedVideo: "zz")
+        await unknown.open()
+        XCTAssertNil(unknown.signupVideo)
+        XCTAssertNil(unknown.sharedIndex)
+    }
+
+    @MainActor
+    func testPendingLinkIsTakenOnceAndExpires() {
+        ShortsPendingLink.set("/shorts?video=a")
+        XCTAssertEqual(ShortsPendingLink.take(), "/shorts?video=a")
+        XCTAssertNil(ShortsPendingLink.take())
+        ShortsPendingLink.set("/shorts?video=a")
+        XCTAssertNil(ShortsPendingLink.take(now: Date().addingTimeInterval(601)))
     }
 
     // MARK: 회전 순서(12-14) — 새 영상 먼저, 나머지 섞기, 한 회전 안 중복 없음

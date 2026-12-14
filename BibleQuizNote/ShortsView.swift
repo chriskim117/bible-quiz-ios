@@ -27,18 +27,20 @@ struct ShortsView: View {
     @State private var mode: ShortsMode
     /// 「영상」 피드를 열 때의 첫 편 — 마지막으로 본 편, 또는 「▶ 영상 해설」을 누른 절의 편
     @State private var videoStart = 0
+    /// 영상 피드에서 한 번이라도 자리를 잡았다 — 그 뒤로는 공유받은 편이 아니라 보던 편에서 다시 연다
+    @State private var videoMoved = false
 
-    init(start: Int?, close: @escaping () -> Void, openLogin: @escaping () -> Void) {
+    init(start: Int?, video: String? = nil, close: @escaping () -> Void, openLogin: @escaping () -> Void) {
         self.close = close
         self.openLogin = openLogin
-        // 12-14 사용자 결정: 쇼츠는 「영상」으로 연다 — 특정 구절로 들어오면(성경 탭 「쇼츠로 보기」 등) 「말씀」
-        _mode = State(initialValue: start == nil ? .video : .word)
+        // 12-14 사용자 결정: 쇼츠는 「영상」으로 연다 — 특정 구절로 들어오면(성경 탭 「쇼츠로 보기」 등) 「말씀」. 영상 공유 링크(video)는 「영상」
+        _mode = State(initialValue: start == nil || video != nil ? .video : .word)
         _model = StateObject(wrappedValue: ShortsModel(start: start, loggedIn: {
             AuthModel.shared.loaded ? AuthModel.shared.user != nil : nil
         }))
         _videos = StateObject(wrappedValue: ShortsVideoModel(loggedIn: {
             AuthModel.shared.loaded ? AuthModel.shared.user != nil : nil
-        }))
+        }, sharedVideo: video))
     }
 
     private var showVideo: Bool { mode == .video && videos.available }
@@ -51,8 +53,8 @@ struct ShortsView: View {
         ZStack(alignment: .topLeading) {
             Bq.page.ignoresSafeArea()
             if showVideo {
-                ShortsVideoFeedView(videos: videos, items: videos.items, words: model, mode: $mode, start: videoStart,
-                                    close: close, openLogin: openLogin, onIndex: { videoStart = $0 },
+                ShortsVideoFeedView(videos: videos, items: videos.items, words: model, mode: $mode, start: videoMoved ? videoStart : (videos.sharedIndex ?? videoStart),
+                                    close: close, openLogin: openLogin, onIndex: { videoStart = $0; videoMoved = true },
                                     openSheet: presentSheet(_:), covered: sheet != nil || quiz != nil, openQuiz: openQuiz(_:))
             } else {
                 content
