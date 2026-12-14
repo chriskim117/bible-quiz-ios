@@ -38,7 +38,7 @@ enum LoginOutcome {
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if let error = q["error"] { return (false, errorText(error)) }
         if q["restored"] == "1" { return (true, "탈퇴 신청을 취소하고 계정을 되살렸어요.") }
-        if let moved = q["moved"], let n = Int(moved), n > 0 { return (true, "로그인했어요. 이 기기에서 푼 기록 \(n)건을 계정으로 옮겼어요.") }
+        // 옮긴 문제 기록 수(moved=N)는 보이지 않는다(2026-12-14 사용자 결정)
         return (true, "로그인했어요.")
     }
 

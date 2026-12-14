@@ -514,7 +514,10 @@ struct VerseNotesCardView: View {
 
     var body: some View {
         if !model.open && autoload {
-            ProgressView("나눔을 불러오고 있어요…").frame(maxWidth: .infinity, minHeight: 80).task { await model.load(0) }
+            // .task 로 부르면 load 가 open=true 로 바꾸는 순간 이 ProgressView 가 사라지며 요청이 취소돼 첫 열기가 늘 「불러오지 못했어요」였다(2026-12-14 실기기).
+            // 화면 수명과 묶이지 않은 Task 로 부른다 — 「나눔 열기」 단추·「다시 불러오기」와 같은 방식
+            ProgressView("나눔을 불러오고 있어요…").frame(maxWidth: .infinity, minHeight: 80)
+                .onAppear { if !model.loading { Task { await model.load(0) } } }
         } else if !model.open {
             Button("🙏 이 말씀의 나눔 — 함께 은혜 나누기") { Task { await model.load(0) } }.buttonStyle(SecondaryButtonStyle())
         } else {

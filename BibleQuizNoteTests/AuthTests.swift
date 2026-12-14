@@ -29,7 +29,7 @@ final class AuthTests: XCTestCase {
 
     func testLoginOutcomeReadsServerMarkers() {
         XCTAssertEqual(LoginOutcome.message(for: "/?login=ok").ok, true)
-        XCTAssertTrue(LoginOutcome.message(for: "/?login=ok&moved=3").text.contains("3건"))
+        XCTAssertEqual(LoginOutcome.message(for: "/?login=ok&moved=3").text, "로그인했어요.")
         XCTAssertTrue(LoginOutcome.message(for: "/?login=ok&restored=1").text.contains("되살렸어요"))
         XCTAssertEqual(LoginOutcome.message(for: "/login?error=blocked").ok, false)
         XCTAssertTrue(LoginOutcome.message(for: "/login?error=blocked").text.contains("제한"))
