@@ -30,6 +30,8 @@ enum AppTab: String, Hashable {
 struct ShortsLaunch: Identifiable, Equatable {
     let id = UUID()
     var start: Int?
+    /// 영상 쇼츠 공유 링크(/shorts?video=, 12-14) — 그 영상부터
+    var video: String? = nil
 }
 
 /// 홈 안 퀴즈 한 판. entry 가 없으면 오늘의 문제. 퀴즈 진입 링크가 오면 새 판으로 바꿔 같은 자리(홈)에 연다.
@@ -52,7 +54,7 @@ enum AppRoute: Equatable {
     case quiz(QuizEntry?)
     case bible(String)
     /// 말씀 쇼츠(전체 화면) — start 가 있으면 그 절부터(성경 탭 「쇼츠로 보기」)
-    case shorts(start: Int?)
+    case shorts(start: Int?, video: String? = nil)
     /// 정원 탭으로 가서 그 하위 화면까지 — 경로는 GardenRouter.action 이 화면으로 바꾼다(인증서·서재·여정·선물권·꾸미기 자랑…)
     case garden(String)
     /// 설정 탭으로 가서 공통 화면(CommonRoute — 도움말·고객지원·문의 내역·약관)까지
@@ -77,7 +79,7 @@ enum AppRoute: Equatable {
         }
         if p == "/quiz" || p.hasPrefix("/quiz/") || p.hasPrefix("/recite") { return .quiz(nil) }
         if p == "/bible" || p.hasPrefix("/bible/") { return .bible(path) }
-        if p == "/shorts" { return .shorts(start: ShortsCopy.start(fromQuery: q["start"])) }
+        if p == "/shorts" { return .shorts(start: ShortsCopy.start(fromQuery: q["start"]), video: ShortsVideoCopy.videoId(fromQuery: q["video"])) }
         if p == "/recover" { return .recover }
         for g in ["/group", "/goldenbell", "/join", "/gift"] where p == g || p.hasPrefix(g + "/") { return .group(path) }
         if CommonRoute(path: path) != nil { return .settings(path) }
@@ -149,8 +151,12 @@ struct RootView: View {
         }
         // 말씀 쇼츠 — 전체 화면 전용(하단 메뉴·음악 단추 없음). ✕·왼쪽 끝 밀기로 들어오기 전 화면으로
         .fullScreenCover(item: $shorts) { launch in
-            ShortsView(start: launch.start, close: { shorts = nil }, openLogin: { shorts = nil; open("/login") })
+            ShortsView(start: launch.start, video: launch.video, close: { shorts = nil }, openLogin: { shorts = nil; open("/login") })
                 .environment(\.textScale, TextScale.resolve(textScaleRaw))
+        }
+        // 공유받은 영상 때문에 가입하러 갔다가 로그인되면 그 영상으로 다시(12-14, ShortsPendingLink)
+        .onReceive(AuthModel.shared.$me) { me in
+            if me?.user != nil, let p = ShortsPendingLink.take() { open(p) }
         }
         // 계정 복구 — 어느 탭 위에서든 시트로. 복구되면 설정 탭(계정 칸)으로
         .sheet(item: $recover) { launch in
@@ -219,8 +225,12 @@ struct RootView: View {
         case .bible(let p):
             tab = .bible
             bibleIncoming = p
-        case .shorts(let start):
-            shorts = ShortsLaunch(start: start)
+        case .shorts(let start, let video):
+            // 영상 공유 링크의 초대 코드(?ref=) — 홈의 /?ref= 와 같이 한 번 알린다
+            if let code = ShortsVideoCopy.ref(fromQuery: URLComponents(string: path)?.queryItems?.first(where: { $0.name == "ref" })?.value) {
+                Task { _ = await InviteRef.claim(code) }
+            }
+            shorts = ShortsLaunch(start: start, video: video)
         case .garden(let p):
             shorts = nil
             tab = .garden
