@@ -4,6 +4,7 @@
 MODE=status   앱 버전(상태·연결 빌드)·최근 빌드(처리 상태)·심사 제출 묶음을 읽는다(쓰기 없음)
 MODE=prepare  VERSION(예 1.1.33)의 iOS 버전을 찾거나 만들고(수정 가능한 상태일 때만), BUILD(빌드 번호)를 붙이고,
               WHATS_NEW(새 기능 문구, ko)를 넣고, 출시 방식을 RELEASE_TYPE(기본 AFTER_APPROVAL — 승인 즉시 공개)로 둔다
+              KEYWORDS(ko 키워드, 쉼표 구분 100자 이하)·APP_NAME(ko 앱 이름 30자 이하)도 주면 같이 넣는다(2026-12-15)
 MODE=submit   그 버전을 심사에 제출한다(심사 제출 묶음 → 항목 → submitted=true). 이미 심사 중이면 아무것도 안 한다
 """
 import json, os, sys, time, urllib.request, urllib.error
@@ -14,6 +15,8 @@ MODE = os.environ.get("MODE", "status")
 VERSION = os.environ.get("VERSION", "").strip()
 BUILD = os.environ.get("BUILD", "").strip()
 WHATS_NEW = os.environ.get("WHATS_NEW", "").strip()
+KEYWORDS = os.environ.get("KEYWORDS", "").strip()
+APP_NAME = os.environ.get("APP_NAME", "").strip()
 RELEASE_TYPE = os.environ.get("RELEASE_TYPE", "AFTER_APPROVAL").strip()
 key = os.environ["ASC_KEY_P8"].replace("\\n", "\n")
 
@@ -91,6 +94,10 @@ def version_for(create):
 def prepare():
     if not VERSION or not BUILD:
         sys.exit("VERSION·BUILD 가 필요하다")
+    if len(KEYWORDS) > 100:
+        sys.exit(f"키워드 {len(KEYWORDS)}자 — 100자 이하만")
+    if len(APP_NAME) > 30:
+        sys.exit(f"앱 이름 {len(APP_NAME)}자 — 30자 이하만")
     v = version_for(create=True)
     if v["상태"] not in EDITABLE:
         sys.exit(f"버전 {VERSION} 상태 {v['상태']} — 고칠 수 없는 상태라 멈춘다")
@@ -107,12 +114,29 @@ def prepare():
     if battr.get("usesNonExemptEncryption") is None:
         call("PATCH", f"/v1/builds/{bid}", {"data": {"type": "builds", "id": bid, "attributes": {"usesNonExemptEncryption": False}}})
         print("수출 규정: 면제(표준 암호화만)")
-    if WHATS_NEW:
+    if WHATS_NEW or KEYWORDS:
         locs = call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations?limit=20")["data"]
         targets = [l for l in locs if l["attributes"]["locale"].startswith("ko")] or locs
+        attrs = {k: val for k, val in (("whatsNew", WHATS_NEW), ("keywords", KEYWORDS)) if val}
         for l in targets:
-            call("PATCH", f"/v1/appStoreVersionLocalizations/{l['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": l["id"], "attributes": {"whatsNew": WHATS_NEW}}})
-            print(f"새 기능 문구 넣음({l['attributes']['locale']})")
+            call("PATCH", f"/v1/appStoreVersionLocalizations/{l['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": l["id"], "attributes": attrs}})
+            print(f"{'·'.join(attrs)} 넣음({l['attributes']['locale']})")
+    if APP_NAME:
+        # 이름은 버전이 아니라 앱 정보(appInfo)에 있다 — 출시 중인 것 말고 고칠 수 있는(새 버전에 딸린) 것에만
+        infos = call("GET", f"/v1/apps/{APP_ID}/appInfos?limit=5")["data"]
+        live = {"READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "REMOVED_FROM_SALE", "DEVELOPER_REMOVED_FROM_SALE"}
+        editable = [i for i in infos if (i["attributes"].get("appStoreState") or i["attributes"].get("state")) not in live]
+        if not editable:
+            sys.exit("고칠 수 있는 앱 정보가 없다 — 이름은 새 버전이 「제출 준비 중」일 때만 바뀐다")
+        ilocs = call("GET", f"/v1/appInfos/{editable[0]['id']}/appInfoLocalizations?limit=20")["data"]
+        for l in [l for l in ilocs if l["attributes"]["locale"].startswith("ko")] or ilocs:
+            old = l["attributes"].get("name")
+            call("PATCH", f"/v1/appInfoLocalizations/{l['id']}", {"data": {"type": "appInfoLocalizations", "id": l["id"], "attributes": {"name": APP_NAME}}})
+            print(f"앱 이름 「{old}」 → 「{APP_NAME}」({l['attributes']['locale']})")
+    locs = call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations?limit=20")["data"]
+    for l in locs:
+        a = l["attributes"]
+        print(json.dumps({"locale": a["locale"], "keywords": a.get("keywords"), "whatsNew": a.get("whatsNew")}, ensure_ascii=False))
     status()
 
 

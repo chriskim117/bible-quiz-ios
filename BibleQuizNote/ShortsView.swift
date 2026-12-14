@@ -738,13 +738,16 @@ struct ShortsCoverCard: View {
         let c = cover
         let useBg = ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
         let bg = c.flatMap { useBg ? ShortsBackgrounds.name(forVerse: $0.verseId) : nil }
-        let ink: Color = bg != nil ? .white : Bq.title
-        let soft: Color = bg != nil ? .white.opacity(0.88) : Bq.muted
+        // 받는 중(outcome == nil)엔 🎬 카드 말고 그림 카드 모양의 어두운 자리 — 안드로이드에서 앱을 열 때마다
+        // 🎬 카드가 잠깐 보였다가 그림 카드로 바뀌었다(12-15 사용자 신고), 같은 구조라 같이 막는다
+        let dark = bg != nil || (outcome == nil && useBg)
+        let ink: Color = dark ? .white : Bq.title
+        let soft: Color = dark ? .white.opacity(0.88) : Bq.muted
         let label = ShortsCopy.coverTitle + " — " + ShortsCopy.coverText
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button(action: onOpen) {
             HStack(spacing: 12) {
-                if bg == nil { Text("🎬").font(.system(size: 34)) }
+                if !dark { Text("🎬").font(.system(size: 34)) }
                 VStack(alignment: .leading, spacing: 4) {
                     // 12-14 사용자: 쇼츠가 「영상」으로 열려 특정 구절을 보이면 열리는 화면과 어긋난다 — 그림만 그 구절의 것을 쓴다
                     Text(ShortsCopy.coverTitle)
@@ -761,12 +764,14 @@ struct ShortsCoverCard: View {
                 if let n = bg {
                     Image(n).resizable().scaledToFill()
                         .overlay(LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.62)], startPoint: .top, endPoint: .bottom))
+                } else if dark {
+                    Color(red: 0x2B / 255.0, green: 0x2B / 255.0, blue: 0x33 / 255.0)
                 } else {
                     Bq.card
                 }
             }
             .clipShape(shape)
-            .overlay(shape.stroke(Bq.line.opacity(bg == nil ? 0.6 : 0), lineWidth: 1))
+            .overlay(shape.stroke(Bq.line.opacity(dark ? 0 : 0.6), lineWidth: 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)

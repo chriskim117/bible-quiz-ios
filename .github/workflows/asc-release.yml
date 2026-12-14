@@ -17,6 +17,12 @@ on:
       whats_new:
         description: "새 기능 문구(한국어)"
         required: false
+      keywords:
+        description: "키워드(한국어, 쉼표 구분 100자 이하) — 비우면 그대로"
+        required: false
+      app_name:
+        description: "앱 이름(한국어, 30자 이하) — 비우면 그대로"
+        required: false
 
 jobs:
   run:
@@ -34,4 +40,6 @@ jobs:
           VERSION: ${{ inputs.version }}
           BUILD: ${{ inputs.build }}
           WHATS_NEW: ${{ inputs.whats_new }}
+          KEYWORDS: ${{ inputs.keywords }}
+          APP_NAME: ${{ inputs.app_name }}
         run: python3 scripts/asc_release.py
