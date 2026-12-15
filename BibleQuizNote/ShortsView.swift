@@ -721,23 +721,28 @@ private struct ShortsSheetView: View {
 struct ShortsCoverCard: View {
     let onOpen: () -> Void
     @State private var outcome: ShortsCover.Outcome?
+    /// 보이는 구절 — 이 실행에서 받은 것 → 기기에 저장한 지난 구절. 한 번 그리면 바꾸지 않는다(12-15 사용자 신고 2차)
+    @State private var verse: Int? = ShortsCover.lastVerse()
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         // 꺼져 자식이 없어도 task 가 돌도록 늘 있는 빈 칸에 붙인다
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(width: 0, height: 0).task { if outcome == nil { outcome = await ShortsCover.load() } }
+            Color.clear.frame(width: 0, height: 0).task {
+                guard outcome == nil else { return }
+                let o = await ShortsCover.load()
+                if case .cover(let c) = o { ShortsCover.saveVerse(c.verseId) }
+                verse = ShortsCover.keepShown(verse, { if case .cover(let c) = o { return c.verseId }; return nil }())
+                outcome = o
+            }
             if outcome != .off { card }
         }
     }
 
-    private var cover: ShortsCover.Cover? { if case .cover(let c)? = outcome { return c }; return nil }
-
     private var card: some View {
-        let c = cover
         let useBg = ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
-        let bg = c.flatMap { useBg ? ShortsBackgrounds.name(forVerse: $0.verseId) : nil }
+        let bg = verse.flatMap { useBg ? ShortsBackgrounds.name(forVerse: $0) : nil }
         // 받는 중(outcome == nil)엔 🎬 카드 말고 그림 카드 모양의 어두운 자리 — 안드로이드에서 앱을 열 때마다
         // 🎬 카드가 잠깐 보였다가 그림 카드로 바뀌었다(12-15 사용자 신고), 같은 구조라 같이 막는다
         let dark = bg != nil || (outcome == nil && useBg)

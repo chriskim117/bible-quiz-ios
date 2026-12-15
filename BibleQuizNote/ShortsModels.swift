@@ -583,6 +583,13 @@ enum ShortsCover {
 
     static func remember(_ c: Cover?, now: Date = Date()) { memo = c.map { (now, $0) } }
 
+    /// 마지막으로 받은 표지 구절(기기 저장, 12-15 사용자 신고 2차) — 앱을 열 때 피드를 기다리지 않고 그 그림을 바로 그린다.
+    /// 한 번 그린 그림은 그 화면에서 바꾸지 않는다(새로 받은 구절은 다음 실행에). 안드로이드 ShortsCover.lastVerse 와 같다.
+    private nonisolated static let kVerse = "bq.shorts.coverVerse"
+    nonisolated static func lastVerse(_ d: UserDefaults = .standard) -> Int? { let v = d.integer(forKey: kVerse); return v > 0 ? v : nil }
+    nonisolated static func saveVerse(_ v: Int, _ d: UserDefaults = .standard) { d.set(v, forKey: kVerse) }
+    nonisolated static func keepShown(_ shown: Int?, _ loaded: Int?) -> Int? { shown ?? loaded }
+
     static func load(net: ShortsNet = .live) async -> Outcome {
         if let c = fresh() { return .cover(c) }
         let r = await net.get("/api/shorts/feed")
