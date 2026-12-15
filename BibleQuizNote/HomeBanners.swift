@@ -161,6 +161,9 @@ enum BannerRules {
     /// iOS 가 그리는 틀 — event_quiz 는 2026-12-12 부터(§11)
     static let templates: Set<String> = ["text", "image_cta", "event_quiz"]
     static let eventTemplate = "event_quiz"
+    /// 홈 카드 자리 — 아직 받지 않은 이벤트(서버가 claimed 를 붙이지 않은 것)는 말씀 쇼츠 바로 아래, 그 밖(받은 이벤트·공지)은 맨 아래(12-15 사용자 지시).
+    /// 이 화면에서 방금 받은 것은 서버 응답이 다시 올 때까지 claimed 가 없어 위 자리에 남는다. 안드로이드 BannerRules.cardOnTop 과 같다
+    static func cardOnTop(_ b: HomeBanner) -> Bool { b.event != nil && b.event?.claimed == nil }
     static let foreverCap = 200
     static let popupSeenCap = 200
 
@@ -667,9 +670,11 @@ struct HomeBannerCard: View {
     var loggedIn = false
     /// 손님의 「가입하고 한 달 무료 받기」 — 이어서 받기 표를 남기고 로그인 화면으로(HomeView 가 준다)
     var signup: (String) -> Void = { _ in }
+    /// 위 자리(쇼츠 아래)에 그리는가 — 위·아래 두 자리 중 맞는 곳 하나에만 그린다
+    var top = false
 
     var body: some View {
-        if let b = model.visibleCard {
+        if let b = model.visibleCard, BannerRules.cardOnTop(b) == top {
             VStack(alignment: .leading, spacing: 6) {
                 HomeBannerBody(banner: b, go: go)
                 if b.template == BannerRules.eventTemplate, let e = b.event {

@@ -59,9 +59,9 @@ struct HomeEntryPlan: Equatable {
 /// (이어서 하기: 물 줄 말씀 → 마지막 코스 · 여정 · 절기 · 말씀 더 깊이 · 배너 카드) → 사업자 정보.
 /// 예전 iOS 에만 있던 칸(오늘의 말씀·성경 읽기 카드·「❓ 앱 사용 정보」 줄)은 2026-12-09 에 뺐다 — 앱 사용 정보는 머리줄의 「?」.
 enum HomeSection: CaseIterable, Hashable {
-    case account, shorts, quiz, due, course, journey, seasons, deeper, banner
-    /// 퀴즈 위(모드 단추 위)
-    static let top: [HomeSection] = [.account, .shorts]
+    case account, shorts, eventCard, quiz, due, course, journey, seasons, deeper, banner
+    /// 퀴즈 위(모드 단추 위) — 받지 않은 이벤트 카드는 쇼츠 바로 아래(12-15 사용자 지시, 안드로이드 afterShorts)
+    static let top: [HomeSection] = [.account, .shorts, .eventCard]
     /// 퀴즈 아래(문제 카드·「다음 문제」 아래)
     static let bottom: [HomeSection] = [.due, .course, .journey, .seasons, .deeper, .banner]
     static let order: [HomeSection] = top + [.quiz] + bottom
@@ -302,6 +302,10 @@ struct HomeView: View {
         case .journey: journeyRow
         case .seasons: seasonsCard
         case .deeper: if auth.loaded { deeperCard }
+        case .eventCard:
+            if auth.loaded && onboarding.introSeen {
+                HomeBannerCard(model: banners, go: go, loggedIn: auth.user != nil, signup: { signupForEvent($0) }, top: true)
+            }
         case .banner:
             if auth.loaded && onboarding.introSeen {
                 HomeBannerCard(model: banners, go: go, loggedIn: auth.user != nil, signup: { signupForEvent($0) })

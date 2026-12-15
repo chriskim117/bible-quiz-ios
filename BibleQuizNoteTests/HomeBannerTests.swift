@@ -308,6 +308,16 @@ final class HomeBannerTests: XCTestCase {
         XCTAssertEqual(HomeContinue.title(""), "코스")
     }
 
+    func testUnclaimedEventCardGoesUnderShortsOthersStayAtBottom() {
+        // 12-15 사용자 지시 — 받지 않은 이벤트는 쇼츠 바로 아래, 받은 이벤트·공지는 맨 아래
+        var e = HomeBanner(id: "e", kind: "event", template: "event_quiz", title: "오픈", placement: BannerRules.card, event: HomeBannerEvent(code: "open_2026", claimable: true))
+        XCTAssertTrue(BannerRules.cardOnTop(e))
+        e.event?.claimed = try? JSONDecoder().decode(PromoClaimed.self, from: Data(#"{"label":"오픈 이벤트 월간","endsAt":"2027-01-01T00:00:00Z"}"#.utf8))
+        XCTAssertNotNil(e.event?.claimed, "받은 표시를 읽었다")
+        XCTAssertFalse(BannerRules.cardOnTop(e))
+        XCTAssertFalse(BannerRules.cardOnTop(banner("n")))
+    }
+
     func testContinueCourseComesRightAfterDueRow() {
         let o = HomeSection.order
         XCTAssertEqual(o.firstIndex(of: .course), o.firstIndex(of: .due).map { $0 + 1 })
