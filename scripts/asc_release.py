@@ -18,6 +18,14 @@ WHATS_NEW = os.environ.get("WHATS_NEW", "").strip()
 KEYWORDS = os.environ.get("KEYWORDS", "").strip()
 APP_NAME = os.environ.get("APP_NAME", "").strip()
 RELEASE_TYPE = os.environ.get("RELEASE_TYPE", "AFTER_APPROVAL").strip()
+# 심사 메모의 데모 계정 경로를 「로그인」 제목 길게 누르기로 바꾼다(1.1.36~, 2026-12-15 — 「결제 심사용 로그인」 줄을 화면에서 없앴다)
+REVIEW_PATH_HOLD = os.environ.get("REVIEW_PATH_HOLD", "").strip() == "yes"
+# 옛 문장 → 새 문장. 옛 문장이 메모에 정확히 하나씩 있어야만 바꾼다 — 없으면 아무것도 고치지 않고 멈춘다(사람이 확인)
+REVIEW_PATH_SWAPS = [
+    ("로그인 화면 맨 아래 회색 링크 「결제 심사용 로그인」", "로그인 화면 맨 위 「로그인」 제목을 1초쯤 길게 누르기"),
+    ('on the sign-in screen, tap the gray link "결제 심사용 로그인" (Review sign-in) at the bottom',
+     'on the sign-in screen, touch and hold the "로그인" (Sign in) title at the top for about 1 second'),
+]
 key = os.environ["ASC_KEY_P8"].replace("\\n", "\n")
 
 
@@ -121,6 +129,8 @@ def prepare():
         for l in targets:
             call("PATCH", f"/v1/appStoreVersionLocalizations/{l['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": l["id"], "attributes": attrs}})
             print(f"{'·'.join(attrs)} 넣음({l['attributes']['locale']})")
+    if REVIEW_PATH_HOLD:
+        swap_review_path(v["id"])
     if APP_NAME:
         # 이름은 버전이 아니라 앱 정보(appInfo)에 있다 — 출시 중인 것 말고 고칠 수 있는(새 버전에 딸린) 것에만
         infos = call("GET", f"/v1/apps/{APP_ID}/appInfos?limit=5")["data"]
@@ -138,6 +148,38 @@ def prepare():
         a = l["attributes"]
         print(json.dumps({"locale": a["locale"], "keywords": a.get("keywords"), "whatsNew": a.get("whatsNew")}, ensure_ascii=False))
     status()
+
+
+def review_notes(vid):
+    r = call("GET", f"/v1/appStoreVersions/{vid}/appStoreReviewDetail", ok_missing=True)
+    d = (r or {}).get("data")
+    return (d["id"], d["attributes"].get("notes") or "") if d else (None, None)
+
+
+def swap_review_path(vid):
+    rid, notes = review_notes(vid)
+    if not rid:
+        sys.exit("이 버전에 심사 정보(App Review Information)가 아직 없다 — ASC 화면에서 한 번 열어 이전 값을 채운 뒤 다시")
+    new = notes
+    for old, rep_ in REVIEW_PATH_SWAPS:
+        if new.count(rep_) == 1 and new.count(old) == 0:
+            continue  # 이미 바꿨다
+        if new.count(old) != 1:
+            for line in notes.splitlines():
+                if "심사용" in line or "Demo account" in line or "Review sign-in" in line:
+                    print("메모 줄:", line)
+            sys.exit(f"심사 메모에서 옛 경로 문장을 정확히 하나 찾지 못했다({new.count(old)}개) — 고치지 않고 멈춘다: {old[:40]}…")
+        new = new.replace(old, rep_)
+    if new == notes:
+        print("심사 메모: 이미 새 경로"); return
+    call("PATCH", f"/v1/appStoreReviewDetails/{rid}", {"data": {"type": "appStoreReviewDetails", "id": rid, "attributes": {"notes": new}}})
+    _, after = review_notes(vid)
+    if after != new:
+        sys.exit("심사 메모를 다시 읽었더니 보낸 값과 다르다 — 멈춘다")
+    print("심사 메모: 데모 계정 경로를 「로그인」 제목 길게 누르기로 바꿈(다시 읽어 확인)")
+    for line in after.splitlines():
+        if "playreview01" in line:
+            print("  ", line)
 
 
 def submit():

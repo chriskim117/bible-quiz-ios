@@ -23,6 +23,9 @@ on:
       app_name:
         description: "앱 이름(한국어, 30자 이하) — 비우면 그대로"
         required: false
+      review_path_hold:
+        description: "yes 면 심사 메모의 데모 계정 경로를 「로그인」 제목 길게 누르기로(1.1.36~)"
+        required: false
 
 jobs:
   run:
@@ -42,4 +45,5 @@ jobs:
           WHATS_NEW: ${{ inputs.whats_new }}
           KEYWORDS: ${{ inputs.keywords }}
           APP_NAME: ${{ inputs.app_name }}
+          REVIEW_PATH_HOLD: ${{ inputs.review_path_hold }}
         run: python3 scripts/asc_release.py
