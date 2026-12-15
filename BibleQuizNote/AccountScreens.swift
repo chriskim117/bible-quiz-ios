@@ -98,7 +98,16 @@ struct AccountView: View {
         .background(Bq.page.ignoresSafeArea())
         .navigationTitle("내 계정")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await auth.refresh() }
+        .refreshable {
+            await auth.refresh()
+            await NewYearWordModel.shared.load()
+        }
+        // 보관함 「2027 나의 말씀」 — 사용자 상태라 들어올 때마다(사람이 바뀌면 그때도) 다시 묻는다
+        .task(id: auth.user?.userCode ?? "guest") {
+            let nyw = NewYearWordModel.shared
+            _ = nyw.userChanged(auth.user?.userCode)
+            await nyw.load()
+        }
         .task {
             guard focusPrivacy else { return }
             // 목록이 그려지고 공개 설정을 불러올 틈 — 바로 굴리면 아직 없는 줄을 찾는다

@@ -2,7 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 /// 「내 계정」 화면(AccountScreen)의 칸들 — 안드로이드 Account.kt AccountScreen 과 같은 순서(2026-12-09 G3):
-/// 회원 정보 → 출석·달란트 → 구독(「구독 관리」) → 내 구독 → 이번 주 암송 브리핑 → 결제와 문의 → 나의 묵상·기도 기록 → 내 활동 → 로그아웃·탈퇴.
+/// 회원 정보 → 출석·달란트 → 구독(「구독 관리」) → 내 구독 → 이번 주 암송 브리핑 → (내 선물권 → 보관함 「2027 나의 말씀」) → 결제와 문의 → 나의 묵상·기도 기록 → 내 활동 → 로그아웃·탈퇴.
 /// 손님의 로그인 단추는 따로 된 로그인 화면(LoginView, 안드로이드 Login.kt)이 맡는다(2026-12-09 분리).
 /// 안드로이드에 있는 「🎟️ 선물권·초대권 코드」 입구·결제 내역·환불 화면은 iOS 에 두지 않는다(App Store 3.1.1 — G3-parity.md). 내가 산 선물권은 조회·전달만 둔다.
 struct AccountSection: View {
@@ -124,6 +124,8 @@ struct AccountSection: View {
         Section { BriefingDisclosure(model: extras) }
         // 5-1) 내 선물권 — 웹에서 산 선물권 코드의 조회·전달만(안드로이드 MyGiftPassesCard, 사기·가격은 없다)
         MyGiftPassesSection()
+        // 5-2) 보관함 — 2027 나의 말씀(뽑은 사람만, 뽑기는 홈 배너에서만). 불러오기는 AccountView 가 들어올 때마다 한다
+        NewYearWordLockerSection(model: NewYearWordModel.shared)
         // 6) 결제와 문의 — 문의 답변은 문의 내역으로 온다, 로그인 없이 되는 길은 고객지원.
         // 새 답변 수는 안드로이드 계정 화면 종(ReportsBell)의 빨간 점·「새 답변 N건」과 같은 값(GET /api/report/unread)
         Section {

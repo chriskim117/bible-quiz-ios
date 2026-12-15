@@ -23,6 +23,9 @@ on:
       app_name:
         description: "앱 이름(한국어, 30자 이하) — 비우면 그대로"
         required: false
+      store_listing:
+        description: "yes 면 store/ko 의 설명·프로모션 텍스트·6.9인치 스크린샷으로 바꾼다(prepare 때)"
+        required: false
       review_path_hold:
         description: "yes 면 심사 메모의 데모 계정 경로를 「로그인」 제목 길게 누르기로(1.1.36~)"
         required: false
@@ -46,4 +49,5 @@ jobs:
           KEYWORDS: ${{ inputs.keywords }}
           APP_NAME: ${{ inputs.app_name }}
           REVIEW_PATH_HOLD: ${{ inputs.review_path_hold }}
+          STORE_LISTING: ${{ inputs.store_listing }}
         run: python3 scripts/asc_release.py

@@ -59,9 +59,10 @@ struct HomeEntryPlan: Equatable {
 /// (이어서 하기: 물 줄 말씀 → 마지막 코스 · 여정 · 절기 · 말씀 더 깊이 · 배너 카드) → 사업자 정보.
 /// 예전 iOS 에만 있던 칸(오늘의 말씀·성경 읽기 카드·「❓ 앱 사용 정보」 줄)은 2026-12-09 에 뺐다 — 앱 사용 정보는 머리줄의 「?」.
 enum HomeSection: CaseIterable, Hashable {
-    case account, shorts, eventCard, quiz, due, course, journey, seasons, deeper, banner
-    /// 퀴즈 위(모드 단추 위) — 받지 않은 이벤트 카드는 쇼츠 바로 아래(12-15 사용자 지시, 안드로이드 afterShorts)
-    static let top: [HomeSection] = [.account, .shorts, .eventCard]
+    case account, newYearWord, shorts, eventCard, quiz, due, course, journey, seasons, deeper, banner
+    /// 퀴즈 위(모드 단추 위) — 받지 않은 이벤트 카드는 쇼츠 바로 아래(12-15 사용자 지시, 안드로이드 afterShorts).
+    /// 2027 신년 말씀 뽑기 배너는 말씀 쇼츠 배너 바로 위(2026-12-15 명세 ①)
+    static let top: [HomeSection] = [.account, .newYearWord, .shorts, .eventCard]
     /// 퀴즈 아래(문제 카드·「다음 문제」 아래)
     static let bottom: [HomeSection] = [.due, .course, .journey, .seasons, .deeper, .banner]
     static let order: [HomeSection] = top + [.quiz] + bottom
@@ -98,7 +99,7 @@ final class HomeModel: ObservableObject {
     }
 }
 
-/// 첫 화면 — 안드로이드 HomeScreen(quiz 를 넘긴 배열): 머리줄(로고·제목·부제·「?」) → 계정 줄 → 말씀 쇼츠 카드
+/// 첫 화면 — 안드로이드 HomeScreen(quiz 를 넘긴 배열): 머리줄(로고·제목·부제·「?」) → 계정 줄 → 2027 신년 말씀 배너 → 말씀 쇼츠 카드
 /// → **퀴즈(첫 문제가 열린 상태, QuizView 의 홈 모드)** → 이어서 하기(물 줄 말씀·코스) → 오늘의 말씀 여정 → 절기 → 말씀 더 깊이 → 배너 → 사업자 정보.
 /// 순서는 HomeSection 이 정하고 ShortsTests 가 잠근다. 퀴즈 진입 링크(/quiz·/recite·구절 집은 진입)는 RootView 가 [launch] 를 바꿔 같은 자리에 연다.
 /// 다른 작업자 화면으로 가는 단추는 클로저로만 받는다 — 넘기지 않으면(nil) 그 줄을 그리지 않는다.
@@ -120,6 +121,10 @@ struct HomeView: View {
 
     @StateObject private var model = HomeModel()
     @StateObject private var banners = HomeBannersModel()
+    /// 2027 신년 말씀 뽑기 — 홈 배너·뽑기 화면·내 계정 보관함이 같은 값을 본다(NewYearWord.swift)
+    @ObservedObject private var newYearWord = NewYearWordModel.shared
+    @State private var newYearWordDraw = false
+    @State private var newYearWordOffer = false
     @State private var lastCourse: (id: String, title: String)? = LibraryLastCourse.read()
     @ObservedObject private var auth = AuthModel.shared
     @ObservedObject private var flags = FeatureFlags.shared
@@ -161,10 +166,12 @@ struct HomeView: View {
                 // 로그인·홈 값·배너를 함께 보낸다 — 예전엔 계정 줄이 절기·물 줄 말씀·스위치를 다 받은 뒤에야 생겨 아래가 밀렸다
                 async let b: Void = banners.load()
                 async let m: Void = model.load()
+                async let n: Void = newYearWord.load()
                 if !auth.loaded { await auth.refresh(shared: true) }
                 saveAccountSnapshot()
                 await m
                 await b
+                await n
             }
             .onAppear {
                 lastCourse = LibraryLastCourse.read()
@@ -179,13 +186,47 @@ struct HomeView: View {
                 async let m: Void = model.load()
                 async let a: Void = auth.refresh()
                 async let b: Void = banners.load()
-                _ = await (m, a, b)
+                async let n: Void = newYearWord.load()
+                _ = await (m, a, b, n)
                 saveAccountSnapshot()
             }
             // 로그인 뒤(§11-2 ③) — 손님이 이벤트 화면에서 「가입하고 한 달 무료 받기」를 눌렀으면 배너를 다시 읽어 같은 이벤트를 바로 퀴즈로 다시 연다
             .onChange(of: auth.user?.userCode) { code in
+                // 신년 말씀은 사람 것 — 로그인·로그아웃·계정 바꿈이면 다시 묻는다
+                if newYearWord.userChanged(code) { Task { await newYearWord.load() } }
                 guard code != nil else { return }
                 Task { await resumeEventAfterLogin() }
+            }
+            // 2027 신년 말씀 뽑기 화면(③) — 이벤트 전체 화면과 다른 칸에 붙인다(한 칸에 둘을 붙이면 하나가 안 뜬다)
+            .fullScreenCover(isPresented: $newYearWordDraw) {
+                NewYearWordDrawScreen(model: newYearWord,
+                                      close: { newYearWordDraw = false },
+                                      login: { newYearWordDraw = false; newYearWordLater { go("/login") } },
+                                      locker: {
+                                          newYearWordDraw = false
+                                          newYearWord.openLockerOnce = true
+                                          newYearWordLater { go("/account") }
+                                      })
+                    .bqAppearance()
+            }
+            // 구독 회원 아님 안내(⑤)
+            .sheet(isPresented: $newYearWordOffer) {
+                NewYearWordOfferSheet(loggedIn: auth.user != nil,
+                                      login: { newYearWordOffer = false; newYearWordLater { go("/login") } },
+                                      close: { newYearWordOffer = false },
+                                      afterSubscribe: {
+                                          Task {
+                                              await auth.refresh()
+                                              _ = newYearWord.userChanged(auth.user?.userCode)
+                                              await newYearWord.load()
+                                              // 구독이 열렸으면 안내를 닫고 바로 뽑기 화면으로
+                                              if newYearWord.banner == .draw {
+                                                  newYearWordOffer = false
+                                                  newYearWordLater { newYearWordDraw = true }
+                                              }
+                                          }
+                                      })
+                    .bqAppearance()
             }
         }
         .environment(\.bqGo, BqGoAction { p in
@@ -245,8 +286,9 @@ struct HomeView: View {
         // 홈 값·로그인(·배너)을 함께 보낸다
         async let m: Void = model.load()
         async let a: Void = auth.refresh(shared: true)
+        async let n: Void = newYearWord.load()
         if loadBanners { await banners.load() }
-        _ = await (m, a)
+        _ = await (m, a, n)
         saveAccountSnapshot()
     }
 
@@ -295,6 +337,14 @@ struct HomeView: View {
     private func section(_ s: HomeSection) -> some View {
         switch s {
         case .account: accountRow
+        case .newYearWord:
+            NewYearWordHomeBanner(model: newYearWord) { b in
+                switch b {
+                case .draw, .drawn: newYearWordDraw = true
+                case .locked: newYearWordOffer = true
+                case .hidden: break
+                }
+            }
         case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open) }
         case .quiz: EmptyView() // 퀴즈는 QuizView 자체다(홈 모드)
         case .due: dueRow

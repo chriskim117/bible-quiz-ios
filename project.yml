@@ -6,7 +6,7 @@ options:
   developmentLanguage: ko
 settings:
   base:
-    MARKETING_VERSION: "1.1.36"
+    MARKETING_VERSION: "1.1.37"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ""
@@ -78,6 +78,8 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - audio
+        # 2027 신년 말씀 카드 「이미지 저장」(NewYearWord.swift) — 사진 앨범에 추가만 한다(읽지 않는다). 이 문구가 없으면 저장 순간 앱이 멈춘다
+        NSPhotoLibraryAddUsageDescription: 뽑은 말씀 카드 이미지를 사진 앨범에 저장하려면 허용해 주세요.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         # 위젯이 그 장을 여는 주소(biblequiznote://open/bible/43/3) — 서명 없이 되는 사용자 지정 주소

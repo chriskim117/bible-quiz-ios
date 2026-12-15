@@ -5,9 +5,11 @@ MODE=status   앱 버전(상태·연결 빌드)·최근 빌드(처리 상태)·�
 MODE=prepare  VERSION(예 1.1.33)의 iOS 버전을 찾거나 만들고(수정 가능한 상태일 때만), BUILD(빌드 번호)를 붙이고,
               WHATS_NEW(새 기능 문구, ko)를 넣고, 출시 방식을 RELEASE_TYPE(기본 AFTER_APPROVAL — 승인 즉시 공개)로 둔다
               KEYWORDS(ko 키워드, 쉼표 구분 100자 이하)·APP_NAME(ko 앱 이름 30자 이하)도 주면 같이 넣는다(2026-12-15)
+              STORE_LISTING=yes 면 store/ko/ 의 설명(description.txt)·프로모션 텍스트(promotional.txt)·
+              6.9인치 스크린샷(screenshots/*.jpg, 이름순)으로 바꾼다 — 스크린샷은 기존 것을 지우고 순서대로 다시 올린다(2026-12-15)
 MODE=submit   그 버전을 심사에 제출한다(심사 제출 묶음 → 항목 → submitted=true). 이미 심사 중이면 아무것도 안 한다
 """
-import json, os, sys, time, urllib.request, urllib.error
+import glob, hashlib, json, os, sys, time, urllib.request, urllib.error
 import jwt  # PyJWT
 
 APP_ID = os.environ.get("ASC_APP_ID", "6841855553")
@@ -17,6 +19,10 @@ BUILD = os.environ.get("BUILD", "").strip()
 WHATS_NEW = os.environ.get("WHATS_NEW", "").strip()
 KEYWORDS = os.environ.get("KEYWORDS", "").strip()
 APP_NAME = os.environ.get("APP_NAME", "").strip()
+STORE_LISTING = os.environ.get("STORE_LISTING", "").strip() == "yes"
+STORE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "store", "ko")
+# 6.9인치(1320×2868)는 ASC API 에서 APP_IPHONE_67 묶음으로 올린다 — 6.9 전용 값은 API 에 없다
+SHOT_TYPE = os.environ.get("SHOT_TYPE", "APP_IPHONE_67").strip()
 RELEASE_TYPE = os.environ.get("RELEASE_TYPE", "AFTER_APPROVAL").strip()
 # 심사 메모의 데모 계정 경로를 「로그인」 제목 길게 누르기로 바꾼다(1.1.36~, 2026-12-15 — 「결제 심사용 로그인」 줄을 화면에서 없앴다)
 REVIEW_PATH_HOLD = os.environ.get("REVIEW_PATH_HOLD", "").strip() == "yes"
@@ -131,6 +137,8 @@ def prepare():
             print(f"{'·'.join(attrs)} 넣음({l['attributes']['locale']})")
     if REVIEW_PATH_HOLD:
         swap_review_path(v["id"])
+    if STORE_LISTING:
+        store_listing(v["id"])
     if APP_NAME:
         # 이름은 버전이 아니라 앱 정보(appInfo)에 있다 — 출시 중인 것 말고 고칠 수 있는(새 버전에 딸린) 것에만
         infos = call("GET", f"/v1/apps/{APP_ID}/appInfos?limit=5")["data"]
@@ -148,6 +156,74 @@ def prepare():
         a = l["attributes"]
         print(json.dumps({"locale": a["locale"], "keywords": a.get("keywords"), "whatsNew": a.get("whatsNew")}, ensure_ascii=False))
     status()
+
+
+def read_text(name, limit):
+    t = open(os.path.join(STORE_DIR, name), encoding="utf-8").read().strip()
+    if not t or len(t) > limit:
+        sys.exit(f"{name} {len(t)}자 — 1~{limit}자만")
+    return t
+
+
+def upload_screenshot(set_id, path):
+    data = open(path, "rb").read()
+    r = call("POST", "/v1/appScreenshots", {"data": {"type": "appScreenshots", "attributes": {"fileName": os.path.basename(path), "fileSize": len(data)},
+                                                     "relationships": {"appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": set_id}}}}})
+    sid = r["data"]["id"]
+    for op in r["data"]["attributes"]["uploadOperations"]:
+        part = data[op["offset"]:op["offset"] + op["length"]]
+        req = urllib.request.Request(op["url"], data=part, method=op["method"], headers={h["name"]: h["value"] for h in op.get("requestHeaders", [])})
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            resp.read()
+    call("PATCH", f"/v1/appScreenshots/{sid}", {"data": {"type": "appScreenshots", "id": sid,
+                                                         "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()}}})
+    return sid
+
+
+def store_listing(vid):
+    desc = read_text("description.txt", 4000)
+    promo = read_text("promotional.txt", 170)
+    shots = sorted(glob.glob(os.path.join(STORE_DIR, "screenshots", "*.jpg")) + glob.glob(os.path.join(STORE_DIR, "screenshots", "*.png")))
+    if not 1 <= len(shots) <= 10:
+        sys.exit(f"스크린샷 {len(shots)}장 — 1~10장만")
+    for bad in ("Google Play", "Play 스토어", "Android", "안드로이드"):
+        if bad in desc or bad in promo:
+            sys.exit(f"설명에 「{bad}」 — 애플은 다른 플랫폼 이름을 거절한다(2.3.10)")
+    locs = call("GET", f"/v1/appStoreVersions/{vid}/appStoreVersionLocalizations?limit=20")["data"]
+    targets = [l for l in locs if l["attributes"]["locale"].startswith("ko")]
+    if not targets:
+        sys.exit("한국어 현지화가 없다")
+    for l in targets:
+        call("PATCH", f"/v1/appStoreVersionLocalizations/{l['id']}", {"data": {"type": "appStoreVersionLocalizations", "id": l["id"],
+                                                                               "attributes": {"description": desc, "promotionalText": promo}}})
+        print(f"설명 {len(desc)}자·프로모션 텍스트 {len(promo)}자 넣음({l['attributes']['locale']})")
+        sets = call("GET", f"/v1/appStoreVersionLocalizations/{l['id']}/appScreenshotSets?limit=20")["data"]
+        cur = [x for x in sets if x["attributes"]["screenshotDisplayType"] == SHOT_TYPE]
+        if cur:
+            set_id = cur[0]["id"]
+            for old in call("GET", f"/v1/appScreenshotSets/{set_id}/appScreenshots?limit=20")["data"]:
+                call("DELETE", f"/v1/appScreenshots/{old['id']}")
+            print(f"기존 {SHOT_TYPE} 스크린샷 지움")
+        else:
+            set_id = call("POST", "/v1/appScreenshotSets", {"data": {"type": "appScreenshotSets", "attributes": {"screenshotDisplayType": SHOT_TYPE},
+                                                                     "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": l["id"]}}}}})["data"]["id"]
+        ids = [upload_screenshot(set_id, p) for p in shots]
+        call("PATCH", f"/v1/appScreenshotSets/{set_id}/relationships/appScreenshots", {"data": [{"type": "appScreenshots", "id": i} for i in ids]})
+        # 애플이 처리를 끝낼 때까지 본다 — 실패면 멈춘다
+        for _ in range(40):
+            got = call("GET", f"/v1/appScreenshotSets/{set_id}/appScreenshots?limit=20")["data"]
+            states = [(g["attributes"].get("assetDeliveryState") or {}).get("state") for g in got]
+            if any(st == "FAILED" for st in states):
+                sys.exit(f"스크린샷 처리 실패: {[(g['attributes']['fileName'], (g['attributes'].get('assetDeliveryState') or {}).get('errors')) for g in got]}")
+            if len(got) == len(ids) and all(st == "COMPLETE" for st in states):
+                break
+            time.sleep(6)
+        else:
+            sys.exit(f"스크린샷 처리가 끝나지 않았다: {states}")
+        order = [g["attributes"]["fileName"] for g in got]
+        if order != [os.path.basename(p) for p in shots]:
+            sys.exit(f"스크린샷 순서가 다르다: {order}")
+        print(f"스크린샷 {len(ids)}장 올림·처리 끝·순서 확인: {order}")
 
 
 def review_notes(vid):
@@ -209,4 +285,5 @@ def submit():
     status()
 
 
-{"status": status, "prepare": prepare, "submit": submit}[MODE]()
+if __name__ == "__main__":
+    {"status": status, "prepare": prepare, "submit": submit}[MODE]()
