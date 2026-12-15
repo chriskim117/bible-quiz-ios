@@ -161,15 +161,17 @@ def swap_review_path(vid):
     if not rid:
         sys.exit("이 버전에 심사 정보(App Review Information)가 아직 없다 — ASC 화면에서 한 번 열어 이전 값을 채운 뒤 다시")
     new = notes
+    # 메모에 있는 옛 문장만 바꾼다(12-15 실측: ASC 메모엔 영문 경로 문장만 있었다). 같은 문장이 둘 이상이면 멈춘다
     for old, rep_ in REVIEW_PATH_SWAPS:
-        if new.count(rep_) == 1 and new.count(old) == 0:
-            continue  # 이미 바꿨다
-        if new.count(old) != 1:
-            for line in notes.splitlines():
-                if "심사용" in line or "Demo account" in line or "Review sign-in" in line:
-                    print("메모 줄:", line)
-            sys.exit(f"심사 메모에서 옛 경로 문장을 정확히 하나 찾지 못했다({new.count(old)}개) — 고치지 않고 멈춘다: {old[:40]}…")
+        if new.count(old) > 1:
+            sys.exit(f"옛 경로 문장이 {new.count(old)}개 — 고치지 않고 멈춘다: {old[:40]}…")
         new = new.replace(old, rep_)
+    # 바꾼 뒤에도 옛 입구 이름이 남았거나, 새 경로 문장이 하나도 없으면 사람이 봐야 한다
+    if "결제 심사용 로그인" in new or not any(rep_ in new for _, rep_ in REVIEW_PATH_SWAPS):
+        for line in new.splitlines():
+            if "심사용" in line or "Demo account" in line or "playreview01" in line:
+                print("메모 줄:", line)
+        sys.exit("심사 메모에 옛 입구(결제 심사용 로그인)가 남았거나 새 경로가 없다 — 고치지 않고 멈춘다")
     if new == notes:
         print("심사 메모: 이미 새 경로"); return
     call("PATCH", f"/v1/appStoreReviewDetails/{rid}", {"data": {"type": "appStoreReviewDetails", "id": rid, "attributes": {"notes": new}}})
