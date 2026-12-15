@@ -119,7 +119,7 @@ enum AccountPrivacyFocus {
 }
 
 /// 로그인 — 안드로이드 LoginScreen: 로고·「로그인」 → 끊김·오류 안내 → (Apple) 카카오·구글 「…로 시작하기」 → 약관 동의 문장
-/// → (수단이 다 닫혔으면) 게스트 상자 → 개인정보 세 줄 → (탈퇴 직후) 30일 복구 안내 → 돌아가기 · 「로그인할 수 없나요?」 · (열려 있으면) 결제 심사용 로그인.
+/// → (수단이 다 닫혔으면) 게스트 상자 → 개인정보 세 줄 → (탈퇴 직후) 30일 복구 안내 → 돌아가기 · 「로그인할 수 없나요?」. 결제 심사용 로그인은 제목 길게 누르기(문이 열려 있을 때, 12-15).
 /// Apple 로그인 단추는 iOS 전용(서버가 Apple 을 켰을 때만).
 struct LoginView: View {
     var deleted = false
@@ -129,6 +129,8 @@ struct LoginView: View {
     @Environment(\.colorScheme) private var scheme
     /// 결제 심사용 로그인 문이 열려 있는가(GET /api/auth/review) — 안드로이드 LoginAccess
     @State private var reviewOpen = false
+    /// 제목을 길게 눌러 심사용 로그인으로 간다
+    @State private var showReview = false
 
     var body: some View {
         ScrollView {
@@ -139,8 +141,12 @@ struct LoginView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .shadow(color: Bq.rgb(0x5F7D58).opacity(0.25), radius: 6, y: 2)
                     .accessibilityHidden(true)
+                // 심사원 입구(2026-12-15 사용자): 화면에 줄을 두지 않고 「로그인」 제목을 길게 누르면 연다 — 서버 문이 닫혀 있으면 아무 일도 없다.
+                // 경로는 App Store 심사 메모·Play Console 「앱 액세스」에만 적는다(안드로이드 Login.kt 와 같다).
                 Text(LoginCopy.title).font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("login.title")
+                    .onLongPressGesture { if reviewOpen { showReview = true } }
                 if auth.me?.revoked == true && auth.message == nil { notice(LoginCopy.revoked) }
                 if let m = auth.message { notice(m) }
                 buttons
@@ -152,12 +158,6 @@ struct LoginView: View {
                     Text(LoginCopy.support).font(.body).foregroundStyle(Bq.accentStrong).underline().multilineTextAlignment(.center)
                 }
                 .accessibilityIdentifier("login.support")
-                if reviewOpen {
-                    NavigationLink(value: CommonRoute.reviewLogin) {
-                        Text(ReviewLoginCopy.link).font(.body).foregroundStyle(Bq.muted).underline()
-                    }
-                    .accessibilityIdentifier("account.reviewLogin")
-                }
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24).padding(.vertical, 40)
@@ -166,6 +166,7 @@ struct LoginView: View {
         .navigationTitle(LoginCopy.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { reviewOpen = await ReviewLogin.doorOpen() }
+        .navigationDestination(isPresented: $showReview) { ReviewLoginView() }
     }
 
     private func leaveNow() { if let leave { leave() } else { PushRouter.shared.open(url: "/") } }

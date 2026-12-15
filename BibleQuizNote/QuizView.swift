@@ -327,6 +327,8 @@ final class QuizModel: ObservableObject {
                 // 설정의 소리 스위치(모두 기본 꺼짐) — 채점 효과음·말씀 자동 낭독(정답 900ms·오답 400ms 뒤, 안드로이드 NativeQuizListen)
                 // 자동 낭독은 결과 화면의 QuizListenControls 가 맡는다(기기 음성 대체와 같은 길)
                 if grade.isCorrect { Sfx.playCorrect() } else { Sfx.playWrong() }
+                // 앱 안 평점 요청(2026-12-15) — 맞힌 결과에서만, 규칙은 ReviewPromptRule
+                if grade.isCorrect { ReviewPrompt.afterCorrect() }
             } else {
                 state = .question(quiz, answers: answers, submitting: false, note: Self.generic)
             }
