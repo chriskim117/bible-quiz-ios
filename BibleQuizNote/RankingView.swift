@@ -107,7 +107,7 @@ struct RankingView: View {
             .frame(maxWidth: .infinity, minHeight: 80)
             .bqCard()
             // 숫자 칸 — 글자 없는 GO 동그라미만 오른쪽 위에(12-15 시안 6번)
-            .overlay(alignment: .topTrailing) { GoPill(compact: true).padding(6) }
+            // 테두리 칸에는 GO 화살표를 두지 않는다(12-16 사용자: 보기 안 좋다) — 칸 전체가 누르는 자리
         }
         .buttonStyle(GoRowButtonStyle())
     }

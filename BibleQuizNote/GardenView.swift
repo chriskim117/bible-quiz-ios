@@ -420,7 +420,7 @@ struct GardenHome: View {
             .background(Bq.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
             // 누르면 목록으로 간다는 표지 — 숫자 칸이라 글자 없는 동그라미만(12-15 시안 6번)
-            .overlay(alignment: .topTrailing) { GoPill(compact: true).padding(6) }
+            // 테두리 칸에는 GO 화살표를 두지 않는다(12-16 사용자: 보기 안 좋다) — 칸 전체가 누르는 자리
         }
         .buttonStyle(GoRowButtonStyle())
     }
@@ -480,7 +480,7 @@ struct GardenHome: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 64)
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Bq.line, lineWidth: 1))
-                        .overlay(alignment: .topTrailing) { GoPill(compact: true).padding(4) }
+                        // 테두리 칸에는 GO 화살표를 두지 않는다(12-16 사용자: 보기 안 좋다) — 칸 전체가 누르는 자리
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(GoRowButtonStyle())
