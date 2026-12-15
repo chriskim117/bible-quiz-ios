@@ -72,8 +72,10 @@ struct GroupMeetingView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             visible = true
+            // 책 목록을 모임 상태 뒤에 세우지 않는다 — 함께 보낸다(12-15 반응 시간)
+            async let b = GroupApi.books()
             await c.loadAll()
-            books = await GroupApi.books()
+            books = await b
         }
         .onDisappear { visible = false }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

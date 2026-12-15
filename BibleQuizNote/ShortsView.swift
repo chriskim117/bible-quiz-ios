@@ -83,7 +83,7 @@ struct ShortsView: View {
             model.stopAudio()
             videos.forget(known: Set(model.items.map(\.verseId)))
         }
-        .task { if !AuthModel.shared.loaded { await AuthModel.shared.refresh() } }
+        .task { if !AuthModel.shared.loaded { await AuthModel.shared.refresh(shared: true) } }
         .onAppear { if !coach { coach = ShortsCoachMark.takeTurn(introSeen: Onboarding.shared.introSeen) } }
         .onDisappear { model.stopAudio() }
         .sheet(item: $sheet, onDismiss: {

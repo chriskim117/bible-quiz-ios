@@ -195,13 +195,19 @@ struct VerseCardBody<Extra: View>: View {
                 Text(a.icon)
                 Text(a.label).font(.body.weight(.semibold)).foregroundStyle(Bq.title)
                 Spacer()
-                Text(a.go + (a == .memorize ? " →" : open == a ? " ▲" : " ▼")).font(.callout).foregroundStyle(Bq.accentStrong)
+                if a == .memorize {
+                    // 밖으로 나가는 줄 — 끝 표지는 GO 알약(12-15 시안 6번)
+                    Text(a.go).font(.callout).foregroundStyle(Bq.accentStrong)
+                    GoPill()
+                } else {
+                    Text(a.go + (open == a ? " ▲" : " ▼")).font(.callout).foregroundStyle(Bq.accentStrong)
+                }
             }
             .padding(.horizontal, 14).frame(minHeight: 48)
             .background(open == a ? Bq.softPanel : Bq.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Bq.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GoRowButtonStyle())
         .accessibilityIdentifier("versecard.\(a.rawValue)")
     }
 

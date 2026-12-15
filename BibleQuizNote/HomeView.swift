@@ -130,6 +130,10 @@ struct HomeView: View {
     /// 다시 보일 때 새로 읽기(안드로이드 OnReturn) — 첫 등장은 .task 가 읽는다
     @State private var appeared = false
     @State private var bannersAt: Date?
+    /// 첫 읽기를 이미 했는가 — 탭에 돌아올 때 .task 가 다시 돌아도 onAppear(refreshOnReturn) 하나만 읽는다(12-15 반응 시간)
+    @State private var started = false
+    /// 계정 줄의 지난 모습 — 로그인 정보를 받기 전 자리를 먼저 잡는다(받으면 늘 서버 값으로 덮는다)
+    @State private var accountSnapshot: HomeAccountSnapshot? = HomeAccountSnapshot.read()
     @Environment(\.scenePhase) private var scenePhase
 
     private var plan: HomeEntryPlan {
@@ -150,10 +154,16 @@ struct HomeView: View {
             .id(launch.id)
             .commonDestinations()
             .task {
+                // .task 는 탭에 돌아올 때마다 다시 돈다 — 돌아올 때는 onAppear 의 refreshOnReturn 이 맡는다(요청이 두 번 나가지 않게)
+                guard !started else { return }
+                started = true
                 bannersAt = Date()
+                // 로그인·홈 값·배너를 함께 보낸다 — 예전엔 계정 줄이 절기·물 줄 말씀·스위치를 다 받은 뒤에야 생겨 아래가 밀렸다
                 async let b: Void = banners.load()
-                await model.load()
-                if !auth.loaded { await auth.refresh() }
+                async let m: Void = model.load()
+                if !auth.loaded { await auth.refresh(shared: true) }
+                saveAccountSnapshot()
+                await m
                 await b
             }
             .onAppear {
@@ -165,7 +175,13 @@ struct HomeView: View {
             .onChange(of: scenePhase) { p in
                 if p == .active, appeared { Task { await refreshOnReturn() } }
             }
-            .refreshable { await model.load(); await auth.refresh(); await banners.load() }
+            .refreshable {
+                async let m: Void = model.load()
+                async let a: Void = auth.refresh()
+                async let b: Void = banners.load()
+                _ = await (m, a, b)
+                saveAccountSnapshot()
+            }
             // 로그인 뒤(§11-2 ③) — 손님이 이벤트 화면에서 「가입하고 한 달 무료 받기」를 눌렀으면 배너를 다시 읽어 같은 이벤트를 바로 퀴즈로 다시 연다
             .onChange(of: auth.user?.userCode) { code in
                 guard code != nil else { return }
@@ -223,13 +239,23 @@ struct HomeView: View {
 
     /// 돌아왔을 때 — 홈 값은 늘, 배너는 30초 안에 돌아오면 건너뛴다(안드로이드 OnReturn(ReturnGap.BROWSE_MS) { banners.load() })
     private func refreshOnReturn() async {
-        await model.load()
-        await auth.refresh()
         let now = Date()
-        if HomeReturn.due(last: bannersAt, now: now, minGap: HomeReturn.browseGap) {
-            bannersAt = now
-            await banners.load()
-        }
+        let loadBanners = HomeReturn.due(last: bannersAt, now: now, minGap: HomeReturn.browseGap)
+        if loadBanners { bannersAt = now }
+        // 홈 값·로그인(·배너)을 함께 보낸다
+        async let m: Void = model.load()
+        async let a: Void = auth.refresh(shared: true)
+        if loadBanners { await banners.load() }
+        _ = await (m, a)
+        saveAccountSnapshot()
+    }
+
+    /// 받은 계정 줄을 기기에 둔다 — 다음 실행에서 로그인 정보를 받기 전 같은 자리를 먼저 그린다
+    private func saveAccountSnapshot() {
+        guard auth.loaded else { return }
+        let snap = HomeAccountSnapshot.make(auth.user)
+        accountSnapshot = snap
+        snap.write()
     }
 
     private var popupTrigger: String {
@@ -300,27 +326,37 @@ struct HomeView: View {
     @ViewBuilder
     private var accountRow: some View {
         let p = plan
-        if auth.loaded, p.showAccount, let open = openAccount {
-            VStack(alignment: .leading, spacing: 6) {
-                let nick = auth.user.map { $0.nickname ?? "성도" }
-                Button(action: open) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "person").font(.system(size: 17, weight: .semibold)) // 이모지는 검게 그려진다 — 칩 글자색(흰색)을 따르는 기호로(12-09)
-                        Text(nick ?? "로그인").font(.body.weight(.bold)).lineLimit(1)
-                        Text("›").opacity(0.75)
-                    }
-                    // 12-10 사용자 지시: 빈칸 퀴즈 탭이 쓰던 초록(웹 bg-sage-500 text-white · 안드 Sage500)
-                    .foregroundStyle(Color.white)
-                    .padding(.leading, 16).padding(.trailing, 14).frame(minHeight: 44)
-                    .background(Bq.rgb(0x5F7D58), in: Capsule())
-                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+        if p.showAccount, let open = openAccount {
+            if auth.loaded {
+                accountChip(nick: auth.user.map { $0.nickname ?? "성도" }, open: open)
+            } else if let snap = accountSnapshot {
+                // 로그인 정보를 받는 동안 — 지난번 모습으로 자리만 잡는다(누르지 않는다, 받으면 바로 서버 값으로 바뀐다)
+                accountChip(nick: snap.nickname, open: {})
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func accountChip(nick: String?, open: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(action: open) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person").font(.system(size: 17, weight: .semibold)) // 이모지는 검게 그려진다 — 칩 글자색(흰색)을 따르는 기호로(12-09)
+                    Text(nick ?? "로그인").font(.body.weight(.bold)).lineLimit(1)
+                    Text("›").opacity(0.75)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(nick.map { "내 계정 — \($0)" } ?? "로그인")
-                if auth.user == nil {
-                    (Text("지금 푸는 기록과 달란트는 ") + Text("이 기기에").bold() + Text(" 쌓여요. 로그인하면 계정으로 옮겨져 다른 기기에서도 이어서 볼 수 있어요."))
-                        .font(.body).foregroundColor(Bq.muted)
-                }
+                // 12-10 사용자 지시: 빈칸 퀴즈 탭이 쓰던 초록(웹 bg-sage-500 text-white · 안드 Sage500)
+                .foregroundStyle(Color.white)
+                .padding(.leading, 16).padding(.trailing, 14).frame(minHeight: 44)
+                .background(Bq.rgb(0x5F7D58), in: Capsule())
+                .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(nick.map { "내 계정 — \($0)" } ?? "로그인")
+            if nick == nil {
+                (Text("지금 푸는 기록과 달란트는 ") + Text("이 기기에").bold() + Text(" 쌓여요. 로그인하면 계정으로 옮겨져 다른 기기에서도 이어서 볼 수 있어요."))
+                    .font(.body).foregroundColor(Bq.muted)
             }
         }
     }
@@ -349,23 +385,27 @@ struct HomeView: View {
     private var journeyRow: some View {
         if plan.showJourney, let open = openJourney {
             Button(action: open) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("오늘의 말씀 여정").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-                    Text("읽고 이해하고 외우고 적용하기 · 5~10분 · 언제든 이어가기").font(.body).foregroundStyle(Bq.muted)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("오늘의 말씀 여정").font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                        Text("읽고 이해하고 외우고 적용하기 · 5~10분 · 언제든 이어가기").font(.body).foregroundStyle(Bq.muted)
+                    }
+                    Spacer(minLength: 0)
+                    GoPill()
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Bq.line, lineWidth: 1))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GoRowButtonStyle())
             .accessibilityIdentifier("home.journey")
         }
     }
 
     @ViewBuilder
     private var seasonsCard: some View {
-        // 안드로이드 SeasonSlotsRow — 한 상자 안에 두 줄, 줄마다 누르면 그 절기 화면(대림절은 /advent), 끝에 「›」, 줄 사이 구분선
+        // 안드로이드 SeasonSlotsRow — 한 상자 안에 두 줄, 줄마다 누르면 그 절기 화면(대림절은 /advent), 끝에 GO 알약(12-15, 옛 「›」), 줄 사이 구분선
         if !model.seasons.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(model.seasons.enumerated()), id: \.element.id) { i, s in
@@ -380,14 +420,14 @@ struct HomeView: View {
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 0)
-                            Text("›").foregroundStyle(Bq.muted)
+                            GoPill()
                         }
                         .font(.body)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GoRowButtonStyle())
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("\(s.name) 열기")
                     .accessibilityIdentifier("home.season.\(i)")
@@ -402,13 +442,14 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 label().font(.body).foregroundColor(Bq.title)
                 Spacer(minLength: 0)
-                Text("→").foregroundStyle(Bq.muted)
+                GoPill()
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GoRowButtonStyle())
     }
 
     /// 「말씀 더 깊이」(말씀 순환 1-7) — 여기서는 열 수 없는 안내 카드를 지우고, 연 해설이 있을 때만 한 줄 링크를 둔다.
@@ -433,6 +474,32 @@ struct HomeView: View {
 }
 
 /// 돌아왔을 때 다시 읽을지 — 안드로이드 ReturnGap.due(minGapMs 0 이면 늘, 아니면 그 시간이 지났을 때). 처음 읽은 적이 없으면 읽는다
+/// 홈 계정 줄의 지난 모습(12-15 반응 시간) — 첫 그림이 /api/auth/me 를 기다리면 계정 줄이 늦게 생겨 아래가 밀렸다.
+/// 기다리는 동안 보일 그림일 뿐이고 홈은 언제나 서버에 다시 묻는다. 주인(자격 쿠키 해시)별 ScreenSnapshotStore 에 둔다 — 로그아웃·탈퇴 때 지워진다.
+struct HomeAccountSnapshot: Codable, Equatable {
+    /// 계정 줄 글자 — nil 이면 손님(「로그인」)
+    var nickname: String?
+
+    static let key = "home-account"
+
+    static func make(_ user: MeResponse.User?) -> HomeAccountSnapshot {
+        HomeAccountSnapshot(nickname: user.map { $0.nickname ?? "성도" })
+    }
+
+    static func decode(_ data: Data) -> HomeAccountSnapshot? { try? JSONDecoder().decode(HomeAccountSnapshot.self, from: data) }
+    func encoded() -> Data? { try? JSONEncoder().encode(self) }
+
+    static func read(store: ScreenSnapshotStore = .shared, origin: URL = ApiClient.shared.origin) -> HomeAccountSnapshot? {
+        guard let owner = CommentaryStore.owner(origin: origin), let data = store.get(owner: owner, key: key) else { return nil }
+        return decode(data)
+    }
+
+    func write(store: ScreenSnapshotStore = .shared, origin: URL = ApiClient.shared.origin) {
+        guard let owner = CommentaryStore.owner(origin: origin), let data = encoded() else { return }
+        store.put(owner: owner, key: Self.key, data: data)
+    }
+}
+
 enum HomeReturn {
     /// 안드로이드 ReturnGap.BROWSE_MS(30초)
     static let browseGap: TimeInterval = 30

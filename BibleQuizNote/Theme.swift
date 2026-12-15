@@ -164,3 +164,82 @@ struct TextScaleSegments: View {
         }
     }
 }
+
+// MARK: GO 알약 — 시안 「6번 · 회색 알약 + 초록 화살표」(2026-12-15 사용자 선택)
+
+/// 누르면 다른 화면으로 가는 줄의 오른쪽 끝 표지. 줄 전체가 지금처럼 눌리고 알약은 장식이다(접근성에서 숨긴다).
+/// 색은 상태(눌림·어두운 모드)로만 갈린다 — 고르는 규칙을 순수 함수로 두어 시험이 잠근다.
+struct GoPillPalette: Equatable {
+    let background: UInt32
+    let border: UInt32
+    let text: UInt32
+    let circle: UInt32
+
+    /// 안드로이드 GoPill 과 같은 값. 어두운 모드의 눌림은 시안에 없어 한 단계 밝게 둔다
+    static func make(pressed: Bool, dark: Bool) -> GoPillPalette {
+        switch (dark, pressed) {
+        case (false, false): GoPillPalette(background: 0xF5F5F4, border: 0xE7E5E4, text: 0x44403C, circle: 0x5F7D58)
+        case (false, true): GoPillPalette(background: 0xE7E5E4, border: 0xD6D3D1, text: 0x292524, circle: 0x47603F)
+        case (true, false): GoPillPalette(background: 0x292524, border: 0x44403C, text: 0xF5F5F4, circle: 0x5F7D58)
+        case (true, true): GoPillPalette(background: 0x44403C, border: 0x57534E, text: 0xFFFFFF, circle: 0x47603F)
+        }
+    }
+}
+
+/// 줄의 눌림을 알약에 전한다 — GoRowButtonStyle 이 채운다. 다른 단추 모양 아래에서는 늘 false(기본 모양)
+private struct GoPillPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var goPillPressed: Bool {
+        get { self[GoPillPressedKey.self] }
+        set { self[GoPillPressedKey.self] = newValue }
+    }
+}
+
+/// `.buttonStyle(.plain)` 자리에 쓴다 — 모양은 그대로 두고 눌림만 안의 GoPill 에 전한다
+struct GoRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .environment(\.goPillPressed, configuration.isPressed)
+    }
+}
+
+/// 높이 34·Capsule·「GO」+ 지름 20 초록 동그라미 화살표. compact 는 숫자 칸용 — 글자 없이 동그라미만
+struct GoPill: View {
+    var compact: Bool = false
+    @Environment(\.goPillPressed) private var pressed
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let p = GoPillPalette.make(pressed: pressed, dark: scheme == .dark)
+        Group {
+            if compact {
+                circle(p)
+            } else {
+                HStack(spacing: 5) {
+                    Text("GO")
+                        .font(.system(size: 14, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(Bq.rgb(p.text))
+                    circle(p)
+                }
+                .padding(.leading, 14).padding(.trailing, 10)
+                .frame(height: 34)
+                .background(Bq.rgb(p.background), in: Capsule())
+                .overlay(Capsule().stroke(Bq.rgb(p.border), lineWidth: 1))
+            }
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+
+    private func circle(_ p: GoPillPalette) -> some View {
+        Image(systemName: "arrow.right")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(Color.white)
+            .frame(width: 20, height: 20)
+            .background(Bq.rgb(p.circle), in: Circle())
+    }
+}

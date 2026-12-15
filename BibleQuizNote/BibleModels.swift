@@ -80,6 +80,12 @@ struct BibleFeatures: Decodable, Equatable {
     var contentOn: Bool { content == true }
     var marksOn: Bool { marks == true }
     var readingPlanOn: Bool { readingPlan == true }
+
+    /// 앱 공용 스위치(FeatureFlags — 같은 /api/features, 불리언만 읽은 값)에서 — 성경 화면이 /api/features 를 따로 받지 않게(12-15 반응 시간)
+    static func from(_ flags: [String: Bool]) -> BibleFeatures {
+        BibleFeatures(topics: flags["topics"], listening: flags["listening"], parallel: flags["parallel"], journal: flags["journal"],
+                      content: flags["content"], marks: flags["marks"], readingPlan: flags["readingPlan"])
+    }
 }
 
 struct BibleMeetingRole: Decodable { var role: String? = nil }
@@ -386,11 +392,14 @@ final class BibleFeatureStore: ObservableObject {
     func refresh(force: Bool = false) async {
         if !force, let at = loadedAt, Date().timeIntervalSince(at) < 60 { return }
         loadedAt = Date()
-        if case .ok(_, let data) = await ApiClient.shared.get("/api/features"), let f = ApiClient.decode(BibleFeatures.self, data) {
-            features = f
-        }
+        // 스위치와 모임 역할을 함께 보낸다(예전엔 스위치를 받은 뒤에야 모임을 물었다).
+        // 스위치는 앱 공용 FeatureFlags 를 같이 쓴다 — 30초 안 중복·진행 중 요청을 합친다. 못 읽으면 이전 값 그대로
+        async let meeting = ApiClient.shared.get("/api/group/meeting")
+        let flags = FeatureFlags.shared
+        await flags.refresh(force: force)
+        if flags.loaded { features = BibleFeatures.from(flags.flags) }
         // 비로그인·모임 없음은 200 role:none — 오류가 아니다
-        if case .ok(_, let data) = await ApiClient.shared.get("/api/group/meeting") {
+        if case .ok(_, let data) = await meeting {
             leader = ApiClient.decode(BibleMeetingRole.self, data)?.role == "leader"
         }
     }
@@ -445,14 +454,15 @@ struct BibleEntryLink: View {
                     if let s = subtitle { Text(s).font(.subheadline).foregroundStyle(Bq.muted) }
                 }
                 Spacer(minLength: 0)
-                if subtitle != nil { Text("→").foregroundStyle(Bq.body) }
+                GoPill()
             }
             .multilineTextAlignment(.leading)
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.body.opacity(0.7), lineWidth: 1))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GoRowButtonStyle())
     }
 }
 

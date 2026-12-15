@@ -510,7 +510,7 @@ private struct GroupLoginSheet: View {
                 .navigationTitle("로그인")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
-                .task { await auth.refresh() }
+                .task { await auth.refresh(shared: true) }
                 .onChange(of: auth.user?.nickname) { n in if n != nil { dismiss() } }
         }
     }

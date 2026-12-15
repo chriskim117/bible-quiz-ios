@@ -160,7 +160,16 @@ struct ReviewLoginView: View {
                     .accessibilityIdentifier("review.submit")
                 }
                 if let e = model.error { Text(e).foregroundStyle(Bq.body).accessibilityAddTraits(.updatesFrequently) }
-                Button(ReviewLoginCopy.home) { bqGo("/") }.foregroundStyle(Bq.accent)
+                Button { bqGo("/") } label: {
+                    HStack(spacing: 12) {
+                        Text(ReviewLoginCopy.home).foregroundStyle(Bq.accent)
+                        Spacer(minLength: 0)
+                        GoPill()
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(GoRowButtonStyle())
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 48)

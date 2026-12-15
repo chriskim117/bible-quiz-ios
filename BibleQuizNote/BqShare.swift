@@ -52,7 +52,7 @@ enum BqShare {
         guard let open = ShareKit.instagramURL(metaAppId: BqShareConfig.metaAppId), let card = req.story else { return nil }
         var memberCode: String?
         if card == .member {
-            if !AuthModel.shared.loaded { await AuthModel.shared.refresh() }
+            if !AuthModel.shared.loaded { await AuthModel.shared.refresh(shared: true) }
             memberCode = AuthModel.shared.user?.userCode
         }
         guard let path = ShareKit.storyCardPath(card, memberCode: memberCode) else { return nil }

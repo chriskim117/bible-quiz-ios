@@ -85,21 +85,53 @@ final class DecorModel: ObservableObject {
         shares = []; sharesLoaded = false; sharesFailed = false; loggedOut = false; selected = nil
     }
 
-    func load() async {
-        reset()
-        let stamp = epoch
+    /// 저장본 자리 — 자리(place)마다 따로, 절기는 하나
+    private var decorSnapshotKey: String { "decor-" + place }
+    private static let seasonSnapshotKey = "decor-season"
+    private var snapshotOwner: String? { CommentaryStore.owner(origin: ApiClient.shared.origin) }
+
+    /// 지난번에 받은 절기·장식을 먼저 그린다 — 처음 열 때 「불러오는 중」 한 줄에서 그림 카드로 커지며 아래가 밀리지 않게(12-15 반응 시간)
+    private func showSnapshot() {
+        guard season == nil, decor == nil, let owner = snapshotOwner,
+              let dd = ScreenSnapshotStore.shared.get(owner: owner, key: decorSnapshotKey),
+              let v = ApiClient.decode(DecorReply.self, dd), v.place == place else { return }
         var s: SeasonReply? = SeasonReply()
         if place == "garden" {
-            if case .ok(_, let d) = await ApiClient.shared.get("/api/season") { s = ApiClient.decode(SeasonReply.self, d) } else { s = nil }
-            guard stamp == epoch else { return }
-            if s == nil { failed = true; return }
+            guard let sd = ScreenSnapshotStore.shared.get(owner: owner, key: Self.seasonSnapshotKey) else { return }
+            s = ApiClient.decode(SeasonReply.self, sd)
+            guard s != nil else { return }
         }
-        let r = await ApiClient.shared.get("/api/meadow/decor?place=\(place)")
+        season = s
+        decor = v
+    }
+
+    /// 다시 받는다 — 지난 그림(절기·장식)은 비우지 않고 두었다가 새 값으로 덮는다(12-15: 탭에 돌아올 때마다 카드가 접혔다 펴졌다).
+    /// 늦게 온 앞 응답·진행 중이던 꾸미기 결과는 세대(epoch)로 버린다. 못 받으면 예전처럼 실패 안내로 바꾼다
+    func load() async {
+        epoch += 1
+        let stamp = epoch
+        failed = false; busy = false; message = nil
+        showSnapshot()
+        let place = self.place
+        // 절기와 장식을 함께 보낸다(예전엔 /api/season 을 받은 뒤에야 장식을 물었다)
+        async let decorResult = ApiClient.shared.get("/api/meadow/decor?place=\(place)")
+        var s: SeasonReply? = SeasonReply()
+        var seasonData: Data?
+        if place == "garden" {
+            if case .ok(_, let d) = await ApiClient.shared.get("/api/season") { s = ApiClient.decode(SeasonReply.self, d); seasonData = d } else { s = nil }
+        }
+        let r = await decorResult
         guard stamp == epoch else { return }
+        if s == nil { season = nil; decor = nil; failed = true; return }
         if case .ok(_, let d) = r, let v = ApiClient.decode(DecorReply.self, d), v.place == place, (v.balance ?? 0) >= 0 {
             season = s
             decor = v
+            if let owner = snapshotOwner {
+                ScreenSnapshotStore.shared.put(owner: owner, key: decorSnapshotKey, data: d)
+                if let seasonData { ScreenSnapshotStore.shared.put(owner: owner, key: Self.seasonSnapshotKey, data: seasonData) }
+            }
         } else {
+            season = nil; decor = nil
             failed = true
         }
     }

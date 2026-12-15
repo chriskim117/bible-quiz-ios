@@ -189,7 +189,7 @@ struct SettingsView: View {
             .navigationTitle("설정")
             .commonDestinations()
             .task {
-                await auth.refresh()
+                await auth.refresh(shared: true)
                 bgm.sync()
             }
             .refreshable { await auth.refresh() }
@@ -210,10 +210,17 @@ struct SettingsView: View {
         if p == "/" { openHome() }
     }
 
+    /// 안내 줄 — NavigationLink(value:) 와 같은 길(path 에 쌓기). 목록이 붙이는 chevron 대신 GO 알약을 단다(12-15 시안 6번)
     private func route(_ title: String, _ r: CommonRoute) -> some View {
-        NavigationLink(value: r) {
-            Text(title).foregroundStyle(Bq.body)
+        Button { path.append(r) } label: {
+            HStack {
+                Text(title).foregroundStyle(Bq.body)
+                Spacer(minLength: 8)
+                GoPill()
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(GoRowButtonStyle())
     }
 
     private func soundToggle(_ title: String, _ detail: String, _ on: Binding<Bool>, id: String) -> some View {

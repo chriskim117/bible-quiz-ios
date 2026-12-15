@@ -127,13 +127,13 @@ private struct BibleIndexView: View {
                     BibleEntryLink(title: "검수된 QT", subtitle: "말씀의 문맥과 오늘의 적용을 읽어 보세요") { nav.go("/bible/qt") }
                 }
                 if f.readingPlanOn {
-                    BibleEntryLink(title: "\(BiblePlanText.title) — 오늘 읽을 곳 →") { nav.go("/bible/plan") }
+                    BibleEntryLink(title: "\(BiblePlanText.title) — 오늘 읽을 곳") { nav.go("/bible/plan") }
                 }
                 if f.marksOn {
-                    BibleEntryLink(title: "\(BibleMarkColor.title) — 칠해 둔 절 모아 보기 →") { nav.go("/bible/marks") }
+                    BibleEntryLink(title: "\(BibleMarkColor.title) — 칠해 둔 절 모아 보기") { nav.go("/bible/marks") }
                 }
                 if f.topicsOn {
-                    BibleEntryLink(title: "상황과 주제로 말씀 찾기 →") { nav.go("/bible/topics") }
+                    BibleEntryLink(title: "상황과 주제로 말씀 찾기") { nav.go("/bible/topics") }
                 }
 
                 if let error = model.error, model.shelves.isEmpty {
@@ -609,8 +609,10 @@ struct ChapterView: View {
         }
         .onDisappear { if mine { narrator.stop() } }
         .task {
-            await features.refresh()
+            // 본문을 스위치 뒤에 세우지 않는다 — 함께 보낸다(12-15 반응 시간). 형광펜 스위치가 늦게 켜지면 위 onChange(marksOn) 가 형광펜을 읽는다
+            async let f: Void = features.refresh()
             if model.chapter == nil { await model.load(marksOn: marksOn) }
+            await f
         }
     }
 

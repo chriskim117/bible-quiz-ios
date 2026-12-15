@@ -130,12 +130,26 @@ final class GardenModel: ObservableObject {
     @Published var anchor: String?
     private let clock = GardenClock()
     private var epoch = 0
+    /// 마지막으로 정원을 받은 때와 그때의 사람(자격 쿠키 해시) — 탭 복귀 가드(GardenReturn)가 본다
+    private var loadedAt: Date?
+    private var loadedOwner: String?
+
+    /// 탭에 돌아왔을 때 — 30초 안이고, 그 사이 채점(GardenChanges)도 사람 바뀜도 없었으면 다시 묻지 않는다(12-15 반응 시간).
+    /// 당겨서 새로 고침·다시 시도·시트 닫기는 load() 로 늘 새로 받는다
+    func loadOnReturn() async {
+        let owner = CommentaryStore.owner(origin: ApiClient.shared.origin)
+        guard summary == nil || owner != loadedOwner
+                || GardenReturn.due(loadedAt: loadedAt, changedAt: GardenChanges.at, now: Date()) else { return }
+        await load()
+    }
 
     func load() async {
         epoch += 1
         let stamp = epoch
         loading = true
         failed = false
+        let startedAt = Date()
+        let owner = CommentaryStore.owner(origin: ApiClient.shared.origin)
         async let s = ApiClient.shared.get("/api/garden/summary")
         async let q = ApiClient.shared.get("/api/review/queue?limit=20")
         let (sr, qr) = await (s, q)
@@ -148,6 +162,7 @@ final class GardenModel: ObservableObject {
         review = parsed == nil ? nil : queue
         failed = parsed == nil
         loading = false
+        if parsed != nil { loadedAt = startedAt; loadedOwner = owner } else { loadedAt = nil }
     }
 
     /// 서버 시각을 1초마다 새긴다 — 물 줄 시각이 오면 다시 읽는다(웹 GardenAutoRefresh)
@@ -290,7 +305,7 @@ struct GardenHome: View {
         .background(Bq.page.ignoresSafeArea())
         .navigationTitle("정원")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.load() }
+        .task { await model.loadOnReturn() }
         .task { await model.tick() }
         .refreshable { await model.load() }
     }
@@ -404,8 +419,10 @@ struct GardenHome: View {
             .frame(maxWidth: .infinity, minHeight: 72)
             .background(Bq.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            // 누르면 목록으로 간다는 표지 — 숫자 칸이라 글자 없는 동그라미만(12-15 시안 6번)
+            .overlay(alignment: .topTrailing) { GoPill(compact: true).padding(6) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GoRowButtonStyle())
     }
 
     private func dueCard(_ s: GardenSummary, due: [PlantedItem]) -> some View {
@@ -463,8 +480,10 @@ struct GardenHome: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 64)
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Bq.line, lineWidth: 1))
+                        .overlay(alignment: .topTrailing) { GoPill(compact: true).padding(4) }
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(GoRowButtonStyle())
                 }
             }
             Text(Garden.growthSchedule(s.growthPolicy)).font(.callout).foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)

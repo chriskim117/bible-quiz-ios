@@ -172,21 +172,31 @@ final class GroupWeeklyModel: ObservableObject {
     func loadAll() async {
         async let a: Void = loadPlan()
         async let b: Void = loadMeeting()
-        async let c: Void = loadComments()
+        async let c: Void = loadBoards()
         _ = await (a, b, c)
+        // 칸 이름 옆 글 수 — 모임 화면(GroupHomeView)이 진입 때 막 받았으면(5초 안) 다시 묻지 않는다(12-15: board-summary 가 두 번 나갔다)
+        await GroupBoardBadges.shared.refresh()
     }
+
+    private var planSnapshotKey: String { "weeklyplan-" + (GroupSelection.id ?? "default") }
+    private var snapshotOwner: String? { CommentaryStore.owner(origin: ApiClient.shared.origin) }
 
     func loadPlan(resetEditor: Bool = false) async {
         planRequest += 1
         let my = planRequest
+        let key = planSnapshotKey
+        // 지난 응답을 먼저 그린다 — 모임 화면(GroupHomeView)과 같은 저장소(12-15 사용자: 계획 카드만 늦게 떴다, 안드로이드 WeeklyController 와 같다)
+        if plan == nil, let owner = snapshotOwner, let data = ScreenSnapshotStore.shared.get(owner: owner, key: key),
+           let v = ApiClient.decode(GroupWeeklyPlanView.self, data) { plan = v }
         let r = await GroupApi.get("/api/group/weekly-plan")
         guard my == planRequest else { return }
         switch r {
-        case .ok:
+        case .ok(_, let data):
             if let v = GroupApi.decode(GroupWeeklyPlanView.self, r) {
                 plan = v
                 planNote = nil
                 if resetEditor { planEditorEpoch += 1 }
+                if key == planSnapshotKey, let owner = snapshotOwner { ScreenSnapshotStore.shared.put(owner: owner, key: key, data: data) }
             } else { planNote = "계획을 불러오지 못했어요. 잠시 후 다시 확인해 주세요." }
         case .http: plan = nil
         case .network: planNote = "계획을 불러오지 못했어요. 잠시 후 다시 확인해 주세요."
@@ -218,10 +228,15 @@ final class GroupWeeklyModel: ObservableObject {
 
     /// 토론·기도 두 칸을 지금 쪽으로 다시 받고 칸 이름 옆 글 수도 갱신한다
     func loadComments() async {
+        await loadBoards()
+        await GroupBoardBadges.shared.refresh(force: true)
+    }
+
+    /// 토론·기도 두 칸만 지금 쪽으로(글 수는 부른 쪽이 갱신한다)
+    private func loadBoards() async {
         async let d: Void = loadBoard("discussion", page: discussions?.page ?? 0)
         async let p: Void = loadBoard("prayer", page: prayers?.page ?? 0)
         _ = await (d, p)
-        await GroupBoardBadges.shared.refresh(force: true)
     }
 
     /// 한 칸의 한 쪽(서버 5개) — 쪽 번호는 서버가 가둔 값을 따른다

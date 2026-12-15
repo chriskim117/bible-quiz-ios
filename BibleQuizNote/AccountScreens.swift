@@ -56,7 +56,7 @@ struct AccountScreen: View {
                 LoginView(deleted: deleted || withdrawn)
             }
         }
-        .task { await auth.refresh() }
+        .task { await auth.refresh(shared: true) }
     }
 }
 

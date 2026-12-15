@@ -63,7 +63,7 @@ struct SubscriptionView: View {
         }
         .task {
             async let s: Void = store.load()
-            async let a: Void = auth.refresh()
+            async let a: Void = auth.refresh(shared: true)
             _ = await (s, a)
         }
         .refreshable { await store.load() }
@@ -208,7 +208,7 @@ private struct StoreLoginSheet: View {
                 .navigationTitle("로그인")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
-                .task { await auth.refresh() }
+                .task { await auth.refresh(shared: true) }
                 .onChange(of: auth.user?.nickname) { n in if n != nil { dismiss() } }
         }
     }

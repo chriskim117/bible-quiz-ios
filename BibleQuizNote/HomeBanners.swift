@@ -154,6 +154,10 @@ enum BannerRules {
     static let popup = "home_popup"
     static let card = "home_card"
     static let platform = "ios"
+    /// image_cta 그림 자리의 비율(가로/세로) — 그림이 오기 전에 자리를 잡는다(12-15 반응 시간). 높이는 220 을 넘지 않는다
+    static let imageAspect: CGFloat = 16.0 / 9.0
+    /// 높이 220 에 맞는 가장 넓은 폭 — 이보다 넓은 화면(iPad)에서는 가운데에 이 폭으로
+    static let imageMaxWidth: CGFloat = 220 * imageAspect
     /// iOS 가 그리는 틀 — event_quiz 는 2026-12-12 부터(§11)
     static let templates: Set<String> = ["text", "image_cta", "event_quiz"]
     static let eventTemplate = "event_quiz"
@@ -566,16 +570,26 @@ struct HomeBannerBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if banner.template == "image_cta", let url = BannerRules.safeImage(banner.imageUrl) {
+                // 12-15 반응 시간: 그림이 오기 전 높이 0 에서 220 으로 커지며 제목·단추를 밀었다 — 16:9 자리를 먼저 잡고 그 안을 채운다
+                // (웹 BannerContent 의 object-cover·max-h 와 같은 방식). 못 받으면 예전처럼 자리를 접는다
                 AsyncImage(url: url) { phase in
                     Group {
                         if let image = phase.image {
-                            image.resizable().scaledToFit()
-                        } else {
+                            Color.clear
+                                .aspectRatio(BannerRules.imageAspect, contentMode: .fit)
+                                .overlay(image.resizable().scaledToFill())
+                                .clipped()
+                                .frame(maxWidth: BannerRules.imageMaxWidth)
+                        } else if phase.error != nil {
                             Color.clear.frame(height: 0)
+                        } else {
+                            Color.clear
+                                .aspectRatio(BannerRules.imageAspect, contentMode: .fit)
+                                .frame(maxWidth: BannerRules.imageMaxWidth)
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: 220)
+                .frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
             }
             Text(banner.title)

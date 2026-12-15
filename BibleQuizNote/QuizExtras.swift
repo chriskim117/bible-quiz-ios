@@ -891,9 +891,16 @@ struct AskToListenCard: View {
                 if s.asked || a.asked {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(AskRules.askedLine(s.notified))
-                        Button(AskRules.feedbackLink) { open("/group?tab=listen") }
-                            .foregroundStyle(Bq.accentStrong)
-                            .accessibilityIdentifier("quiz.ask.feedback")
+                        Button { open("/group?tab=listen") } label: {
+                            HStack(spacing: 12) {
+                                Text(AskRules.feedbackLink).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                GoPill()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(GoRowButtonStyle())
+                        .accessibilityIdentifier("quiz.ask.feedback")
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -904,7 +911,16 @@ struct AskToListenCard: View {
                         .disabled(!AskRules.canAsk(s))
                         .accessibilityIdentifier("quiz.ask")
                     if !a.group {
-                        Button(AskRules.joinFirst) { open("/group") }.foregroundStyle(Bq.accentStrong)
+                        Button { open("/group") } label: {
+                            HStack(spacing: 12) {
+                                Text(AskRules.joinFirst).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                GoPill()
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(GoRowButtonStyle())
                     }
                     if a.group && !a.premium {
                         // 무료 회원 — 무료로 할 수 있는 일(다른 조원 암송 들어주기)로 보낸다

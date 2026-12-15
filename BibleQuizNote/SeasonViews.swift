@@ -182,13 +182,13 @@ struct SeasonDetailView: View {
                     (Text("이어지는 절기 · ").foregroundColor(Bq.muted) + Text("\(n.emoji ?? "") ").foregroundColor(Bq.body)
                         + Text(n.name).bold().foregroundColor(Bq.body) + Text(" · \(SeasonText.md(n.startsOn))").foregroundColor(Bq.muted))
                         .font(.body)
-                    Spacer()
-                    Text("›").foregroundStyle(Bq.muted)
+                    Spacer(minLength: 8)
+                    GoPill()
                 }
                 .frame(minHeight: 44)
                 .bqCard()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GoRowButtonStyle())
         }
     }
 }

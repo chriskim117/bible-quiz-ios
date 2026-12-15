@@ -352,10 +352,32 @@ final class AccountExtrasModel: ObservableObject {
         talents = nil; sub = nil; privacy = nil; briefing = nil; failed = []; busy = nil; notice = nil; attendNotice = nil
     }
 
-    /// 계정 칸이 보일 때 — 문의 답변 수는 손님도(문의는 로그인 없이 남는다), 나머지는 로그인했을 때만
+    /// 지난번에 이 칸을 받은 사람(자격 쿠키 해시) — 같은 사람이 다시 부르면 지난 값을 둔 채 새로 받는다
+    private var loadedOwner: String?
+    /// 마지막으로 문의 답변 수를 물은 때 — 진입 때 load 와 문의 줄 onAppear 가 같은 숫자를 두 번 묻지 않게(12-15 반응 시간)
+    private var unreadAt: Date?
+    static let unreadGap: TimeInterval = 3
+
+    /// 저장본 자리(ScreenSnapshotStore, 주인별) — 계정 화면은 들어올 때마다 새로 만들어져 지난 값이 없다
+    static let talentsSnapshotKey = "account-talents"
+    static let subSnapshotKey = "account-subscription"
+    static let privacySnapshotKey = "account-privacy"
+
+    /// 계정 칸이 보일 때 — 문의 답변 수는 손님도(문의는 로그인 없이 남는다), 나머지는 로그인했을 때만.
+    /// 12-15 반응 시간: 진입마다 칸이 비었다 채워지던 것 — 같은 사람이면 지난 값을 두고, 처음이면 지난번 응답(저장본)을 먼저 그린 뒤 늘 서버 값으로 덮는다
     func load(loggedIn: Bool) async {
-        reset()
+        let owner = CommentaryStore.owner(origin: api.origin)
+        if loggedIn, owner != nil, owner == loadedOwner {
+            // 같은 사람 — 지난 값은 두고 다시 받는다. 진행 중이던 일의 늦은 답은 세대로 버린다
+            generation += 1
+            briefing = nil; failed = []; busy = nil; notice = nil; attendNotice = nil
+        } else {
+            reset()
+        }
+        loadedOwner = loggedIn ? owner : nil
         let stamp = generation
+        if loggedIn, let owner { showSnapshot(owner) }
+        unreadAt = Date()
         async let unreadResult = api.get("/api/report/unread")
         if loggedIn {
             async let t = api.get("/api/talents")
@@ -369,14 +391,30 @@ final class AccountExtrasModel: ObservableObject {
             if talents == nil { failed.insert("talents") }
             if sub == nil { failed.insert("subscription") }
             if privacy == nil { failed.insert("privacy") }
+            if let owner {
+                let store = ScreenSnapshotStore.shared
+                if talents != nil, let d = Self.data(tr) { store.put(owner: owner, key: Self.talentsSnapshotKey, data: d) }
+                if sub != nil, let d = Self.data(sr) { store.put(owner: owner, key: Self.subSnapshotKey, data: d) }
+                if privacy != nil, let d = Self.data(pr) { store.put(owner: owner, key: Self.privacySnapshotKey, data: d) }
+            }
         }
         let ur = await unreadResult
         guard stamp == generation else { return }
         unread = Self.data(ur).flatMap(AccountDecode.unread) ?? 0
     }
 
-    /// 문의 내역에서 돌아왔을 때 — 숫자만 다시
+    /// 비어 있는 칸만 지난번 응답으로 채운다 — 기다리는 동안 보일 그림일 뿐, 곧 서버 값으로 덮인다
+    private func showSnapshot(_ owner: String) {
+        let store = ScreenSnapshotStore.shared
+        if talents == nil { talents = store.get(owner: owner, key: Self.talentsSnapshotKey).flatMap(AccountDecode.talents) }
+        if sub == nil { sub = store.get(owner: owner, key: Self.subSnapshotKey).flatMap(AccountSubscriptionReply.parse) }
+        if privacy == nil { privacy = store.get(owner: owner, key: Self.privacySnapshotKey).flatMap(AccountDecode.privacy) }
+    }
+
+    /// 문의 내역에서 돌아왔을 때 — 숫자만 다시. 방금(3초 안) 물었으면 건너뛴다(진입 때 load 가 이미 물었다)
     func refreshUnread() async {
+        if let at = unreadAt, Date().timeIntervalSince(at) < Self.unreadGap { return }
+        unreadAt = Date()
         let stamp = generation
         let r = await api.get("/api/report/unread")
         guard stamp == generation, let n = Self.data(r).flatMap(AccountDecode.unread) else { return }
@@ -751,10 +789,13 @@ struct BriefingDisclosure: View {
                             HStack {
                                 Text(d.reference).foregroundStyle(Bq.body)
                                 Spacer()
-                                Text("물주기 →").font(.footnote.weight(.bold)).foregroundStyle(Bq.accent)
+                                Text("물주기").font(.footnote.weight(.bold)).foregroundStyle(Bq.accent)
+                                GoPill()
                             }
                             .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(GoRowButtonStyle())
                     }
                 }
                 if let sg = b.suggestion {

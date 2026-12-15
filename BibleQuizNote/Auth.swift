@@ -172,14 +172,37 @@ final class AuthModel: ObservableObject {
         return m
     }
 
-    func refresh() async {
-        if case .ok(_, let data) = await api.get("/api/auth/me"), let me = ApiClient.decode(MeResponse.self, data) {
-            let wasSignedIn = self.me?.user != nil
-            self.me = me
-            // 로그인 전·세션 만료(401)로 보류된 App Store 거래를 로그인 직후 다시 보낸다(2026-12-13 결제 검수 P2) — 다음 앱 실행까지 기다리지 않게
-            if !wasSignedIn && me.user != nil { StoreTransactions.resendUnfinished() }
+    /// 진행 중인 /api/auth/me — 화면 진입이 겹치면 한 번만 보낸다(12-15 반응 시간)
+    private var inflight: Task<Void, Never>?
+    /// 보낸 순서 — 먼저 나간 응답이 늦게 와도 뒤에 나간 응답을 덮지 않는다
+    private var refreshSeq = 0
+
+    /// 누가 로그인했는가를 다시 읽는다.
+    /// [shared] = 화면 진입처럼 읽기만 하는 부름 — 이미 나간 요청이 있으면 그 답을 같이 기다린다.
+    /// 로그인·닉네임 확정처럼 무언가를 바꾼 뒤의 부름은 기본값(false)으로 늘 새로 묻는다 — 바꾸기 전에 나간 답을 받지 않게.
+    func refresh(shared: Bool = false) async {
+        if shared, let running = inflight { await running.value; return }
+        refreshSeq += 1
+        let my = refreshSeq
+        let task = Task { [api] in
+            let result = await api.get("/api/auth/me")
+            guard my == self.refreshSeq else { return }
+            if case .ok(_, let data) = result, let me = ApiClient.decode(MeResponse.self, data) {
+                let wasSignedIn = self.me?.user != nil
+                self.me = me
+                // 로그인 전·세션 만료(401)로 보류된 App Store 거래를 로그인 직후 다시 보낸다(2026-12-13 결제 검수 P2) — 다음 앱 실행까지 기다리지 않게
+                if !wasSignedIn && me.user != nil { StoreTransactions.resendUnfinished() }
+            }
+            self.loaded = true
         }
-        loaded = true
+        inflight = task
+        await task.value
+        if my == refreshSeq {
+            inflight = nil
+        } else if let newer = inflight {
+            // 그 사이 새 요청이 나갔다 — 내 답은 버렸으니 새 답까지 기다린다(부른 쪽은 끝나면 최신 상태를 본다)
+            await newer.value
+        }
     }
 
     // MARK: 카카오·구글 — 브라우저(ASWebAuthenticationSession)로 공급자 로그인 → 봉인 코드 → 앱 호스트에서 교환

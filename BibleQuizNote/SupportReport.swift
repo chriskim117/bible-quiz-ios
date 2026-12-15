@@ -95,8 +95,16 @@ struct SupportReportCard: View {
     private var content: some View {
         Text("잘 안 되는 곳이나 이상한 내용을 알려주세요. 직접 읽고 고칩니다. 답변은 계정 화면의 ‘내 문의 내역 보기’에서 받아요.")
             .font(.body).foregroundStyle(Bq.muted)
-        Button("로그인 수단을 잃으셨다면 로그인 없이도 되는 고객지원에서 접수해 주세요 →") { go("/support") }
-            .font(.body).foregroundStyle(Bq.muted).buttonStyle(.plain).multilineTextAlignment(.leading)
+        Button { go("/support") } label: {
+            HStack(spacing: 12) {
+                Text("로그인 수단을 잃으셨다면 로그인 없이도 되는 고객지원에서 접수해 주세요")
+                    .font(.body).foregroundStyle(Bq.muted).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                GoPill()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GoRowButtonStyle())
         if let done = model.done {
             Text("보내주셔서 고맙습니다 🌿 확인하고 고쳐 나갈게요.").font(.body)
             if let r = done.reward, r > 0 { Text(ReportCopy.rewardLine(r)).font(.body.bold()).foregroundStyle(Bq.accentStrong) }
@@ -126,7 +134,15 @@ struct SupportReportCard: View {
             }
             if let e = model.error { Text(e).font(.body).foregroundStyle(Bq.amberFg) }
             if model.uncertain {
-                Button("내 문의 내역에서 접수 확인") { go("/settings/reports") }.font(.body).buttonStyle(.plain).foregroundStyle(Bq.accentStrong)
+                Button { go("/settings/reports") } label: {
+                    HStack(spacing: 12) {
+                        Text("내 문의 내역에서 접수 확인").font(.body).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        GoPill()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(GoRowButtonStyle())
                 Button("새 제보 작성") { model.reset() }.buttonStyle(SecondaryButtonStyle())
             }
             Text("문의 처리에 필요한 계정·주문 정보와 기기 종류를 함께 보관합니다. 카드번호·비밀번호·주민등록번호는 적지 마세요.")

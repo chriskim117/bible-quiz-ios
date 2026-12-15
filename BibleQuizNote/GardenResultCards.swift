@@ -192,10 +192,17 @@ struct DeeperCardView: View {
             main
             // 안드로이드 DeeperCard — 제보 뒤 「문의 내역에서 접수 확인」(문의 내역 화면을 연다)
             if model.report != nil {
-                Button(DeeperText.reportsLink) { reportsOpen = true }
-                    .font(.footnote).foregroundStyle(Bq.accentStrong)
+                Button { reportsOpen = true } label: {
+                    HStack(spacing: 12) {
+                        Text(DeeperText.reportsLink).font(.footnote).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        GoPill()
+                    }
                     .frame(minHeight: 44)
-                    .accessibilityIdentifier("deeper.reports")
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(GoRowButtonStyle())
+                .accessibilityIdentifier("deeper.reports")
             }
             if let e = model.error {
                 Text(e).font(.body).foregroundColor(GardenStyle.warn)

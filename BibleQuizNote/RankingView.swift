@@ -106,8 +106,10 @@ struct RankingView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 80)
             .bqCard()
+            // 숫자 칸 — 글자 없는 GO 동그라미만 오른쪽 위에(12-15 시안 6번)
+            .overlay(alignment: .topTrailing) { GoPill(compact: true).padding(6) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GoRowButtonStyle())
     }
 }
 

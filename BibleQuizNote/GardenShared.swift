@@ -260,15 +260,39 @@ enum GardenNet {
 struct GardenServerTime: Decodable { let now: Double }
 
 final class GardenClock {
-    private var offset: Double?
+    /// 이 실행에서 잰 서버 시각 차이 — 프로세스당 한 번만 잰다(12-15 반응 시간: 정원 탭에 돌아올 때마다 /api/server-time 을 불렀다).
+    /// 정원·목록이 같이 쓴다. 메인 스레드(화면 모델)에서만 읽고 쓴다
+    private static var measured: Double?
+    private var offset: Double? = GardenClock.measured
     func sync() async {
+        if let m = Self.measured { offset = m; return }
         let before = Date().timeIntervalSince1970 * 1000
         guard case .ok(_, let d) = await ApiClient.shared.get("/api/server-time"), let t = ApiClient.decode(GardenServerTime.self, d) else { return }
         let after = Date().timeIntervalSince1970 * 1000
-        offset = t.now - (before + after) / 2
+        let o = t.now - (before + after) / 2
+        offset = o
+        Self.measured = o
     }
     /** 서버 기준 지금(ms). 아직 못 쟀으면 0 */
     func now() -> Double { offset.map { Date().timeIntervalSince1970 * 1000 + $0 } ?? 0 }
+}
+
+/// 정원 탭 복귀 가드(12-15 반응 시간) — 마지막으로 받은 뒤 30초가 지났거나, 그 사이 정원을 바꾸는 일(채점)이 있었으면 다시 받는다
+enum GardenReturn {
+    /// 안드로이드 ReturnGap.BROWSE_MS 와 같은 30초
+    static let browseGap: TimeInterval = 30
+    static func due(loadedAt: Date?, changedAt: Date?, now: Date, gap: TimeInterval = GardenReturn.browseGap) -> Bool {
+        guard let loadedAt else { return true }
+        if let changedAt, changedAt >= loadedAt { return true }
+        return now.timeIntervalSince(loadedAt) >= gap
+    }
+}
+
+/// 정원을 바꾸는 일이 있었던 때 — 채점(QuizModel.submit)이 적는다. 정원 탭이 돌아올 때 30초 가드를 건너뛰고 바로 다시 받게
+@MainActor
+enum GardenChanges {
+    private(set) static var at: Date?
+    static func mark(_ now: Date = Date()) { at = now }
 }
 
 // MARK: - 작은 부품

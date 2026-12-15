@@ -319,6 +319,8 @@ final class QuizModel: ObservableObject {
         switch r {
         case .ok(_, let data):
             if let grade = ApiClient.decode(Grade.self, data) {
+                // 심기·물주기는 채점에서 일어난다 — 정원 탭이 돌아올 때 30초 가드를 건너뛰고 새로 받게(GardenReturn)
+                GardenChanges.mark()
                 refreshCommentaryOpened(grade.verseId)
                 // 채점이 끝난 암송의 초안은 지운다(웹·안드로이드와 같다)
                 if quiz.mode == "recite", draftOwnerKnown { drafts?.discard(user: draftOwner, verse: quiz.draftVerse) }

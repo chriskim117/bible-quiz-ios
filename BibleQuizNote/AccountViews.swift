@@ -401,10 +401,12 @@ struct AccountShortcutRow: View {
         Button(action: action) {
             HStack {
                 Text(title).foregroundStyle(Bq.body)
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Bq.muted).accessibilityHidden(true)
+                Spacer(minLength: 8)
+                GoPill()
             }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(GoRowButtonStyle())
         .accessibilityIdentifier(id)
     }
 }
