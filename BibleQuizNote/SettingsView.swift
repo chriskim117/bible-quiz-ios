@@ -42,7 +42,7 @@ struct SettingsView: View {
             List {
                 // 안드로이드 SettingsScreen 「계정과 약관」 — 계정 일은 따로 된 「내 계정」 화면에(손님이면 그 자리에 로그인 화면)
                 Section {
-                    Text("출석·달란트, 구독, 결제 내역, 문의 내역, 고객지원은 계정 화면에 있어요.")
+                    Text("출석·달란트, 구독, 문의 내역, 고객지원은 계정 화면에 있어요.")
                         .font(.footnote).foregroundStyle(Bq.muted)
                     NavigationLink(value: CommonRoute.account) {
                         HStack {

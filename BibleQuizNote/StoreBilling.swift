@@ -25,9 +25,24 @@ enum StoreCopy {
     static let note = "앱에서 바로 구독할 수 있어요. 결제와 해지는 App Store 에서 해요."
     static let noSale = "이 앱에서는 구매를 제공하지 않습니다. 이용권이 있는 계정으로 로그인하면 같은 혜택을 이용할 수 있어요."
     static let pick = "구독 기간을 골라 주세요"
-    static let pickNote = "언제든 App Store 에서 해지할 수 있어요. 해지해도 남은 기간은 그대로 써요."
+    static let pickNote = "기간이 끝나면 같은 가격으로 자동 갱신돼요. 언제든 App Store 에서 해지할 수 있고, 해지해도 남은 기간은 그대로 써요."
+    /// 기간 끝난 자동결제가 재시도 중 — 구매 카드 대신(2026-12-16 앱 QA P2-4). 계정 화면에 「자동 결제 끄기」가 있다
+    static let lapsedRetry = "자동결제가 결제에 실패해 다시 시도하고 있어 구독 기능이 잠겨 있어요. 계정 화면에서 그 자동결제를 확인하거나 끌 수 있어요."
+
+    /// 구매 오류 → 사람이 읽을 말(2026-12-16 앱 QA P2-8) — 연결 오류까지 「결제할 수 없어요」로 보이던 것
+    static func purchaseError(_ error: Error) -> String {
+        if let e = error as? StoreKitError {
+            if case .networkError = e { return network }
+            if case .notAvailableInStorefront = e { return unavailable }
+        }
+        if let e = error as? Product.PurchaseError, case .purchaseNotAllowed = e { return unavailable }
+        if error is URLError { return network }
+        return payClosed
+    }
     /// 서버가 거래를 확인했지만 지금 쓸 수 있는 구독이 없다(만료·환불된 옛 거래) — 「결제할 수 없어요」로 보이지 않게(R3 P2-3)
     static let inactive = "App Store 구매 기록은 확인했지만 지금 이용 중인 구독은 없어요."
+    /// 이 Apple ID 가 이미 다른 회원 계정으로 구독 중(2026-12-16 결제 검수 #3) — 사면 그 구독의 변경 예약이 되거나 다른 회원에게 붙을 수 있다
+    static let otherAccount = "이 Apple ID 는 다른 계정으로 구독 중이에요. 구독할 때 로그인했던 계정으로 로그인하거나, 아이폰 설정 › Apple 계정 › 구독에서 확인해 주세요."
     static let pending = "결제가 확인되면 구독이 열려요. 결제를 마친 뒤 앱을 다시 열어 주세요."
     static let verifyLater = "결제는 됐어요. 구독을 확인하는 중이에요 — 잠시 후 앱을 다시 열면 열려요."
     static let noProducts = "구독 상품을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
@@ -142,6 +157,12 @@ struct StoreSubscriptionStatus: Decodable, Equatable {
     var loggedIn: Bool?
     var subscription: Plan?
     var lapsedRetry: Lapsed?
+    /// App Store 결제 재시도(혜택 닫힘, 2026-12-16 앱 QA P2-4) — 있으면 가격 카드 대신 서버 문장 + 구독 관리
+    var appleRetrying: Notice?
+
+    struct Notice: Decodable, Equatable {
+        var message: String
+    }
 
     struct Plan: Decodable, Equatable {
         var label: String?
@@ -338,6 +359,18 @@ struct StoreOption: Identifiable {
     var id: String { product.id }
 }
 
+/// 구매 전 확인(2026-12-16 결제 검수 #3) — 순수 함수라 시험이 읽는다.
+enum StorePurchaseGuard {
+    /// 이 기기 Apple ID 의 살아 있는 우리 구독 중 하나라도 **다른** 회원의 appAccountToken 이 달려 있으면 true.
+    /// 표지가 없는 구독(App Store 구독 화면에서 바로 산 것)은 누구 것인지 몰라 막지 않는다 — 서버가 줄기 주인으로 가른다.
+    static func ownedByOtherAccount(entitled: [UUID?], mine: UUID) -> Bool {
+        entitled.contains { tok in
+            guard let tok else { return false }
+            return tok != mine
+        }
+    }
+}
+
 @MainActor
 final class StoreCheckout: ObservableObject {
     @Published private(set) var loading = true
@@ -395,6 +428,18 @@ final class StoreCheckout: ObservableObject {
         case .success(let u): token = u
         case .failure(let e): notice = e.text; return
         }
+        // 이 Apple ID 에 우리 상품 구독이 살아 있는데 다른 회원의 표지가 달려 있으면 사지 않는다(2026-12-16 결제 검수 #3).
+        // 서버 account-token 은 이 회원의 구독만 보므로 통과한다 — 같은 상품이면 Apple 이 「이미 구독 중」, 다른 기간이면 변경 예약이 된다.
+        var entitledTokens: [UUID?] = []
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let t) = result, StoreProducts.all.contains(t.productID), t.revocationDate == nil {
+                entitledTokens.append(t.appAccountToken)
+            }
+        }
+        if StorePurchaseGuard.ownedByOtherAccount(entitled: entitledTokens, mine: token) {
+            notice = StoreCopy.otherAccount
+            return
+        }
         do {
             let result = try await option.product.purchase(options: [.appAccountToken(token)])
             switch result {
@@ -410,7 +455,7 @@ final class StoreCheckout: ObservableObject {
                 notice = nil
             }
         } catch {
-            notice = StoreCopy.payClosed
+            notice = StoreCopy.purchaseError(error)
         }
     }
 

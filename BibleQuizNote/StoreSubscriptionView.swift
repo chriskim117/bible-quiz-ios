@@ -36,7 +36,14 @@ struct SubscriptionView: View {
                 statusLine
                 if let sub = store.status?.subscription { currentCard(sub) }
                 if store.iapOn && !store.loading && store.statusError == nil && store.status?.subscription == nil {
-                    buyCard
+                    // 재시도 중이면 새로 사지 않게 — 결제 수단을 고치면 같은 구독이 이어진다(2026-12-16 앱 QA P2-4). 서버도 막는다
+                    if let retry = store.status?.appleRetrying {
+                        retryCard(retry.message)
+                    } else if store.status?.lapsedRetry != nil {
+                        Text(StoreCopy.lapsedRetry).foregroundStyle(Bq.body)
+                    } else {
+                        buyCard
+                    }
                 }
                 if store.iapOn {
                     Button(store.busy ? StoreCopy.restoreBusy : StoreCopy.restore) { Task { await store.restore() } }
@@ -116,6 +123,15 @@ struct SubscriptionView: View {
         }
     }
 
+    /// App Store 결제 재시도 중(혜택 닫힘) — 서버 문장 + 구독 관리(2026-12-16 앱 QA P2-4)
+    private func retryCard(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message).foregroundStyle(Bq.body)
+            Button(StoreCopy.manageLabel) { Task { await store.manage() } }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
     /// 지금 구독 — App Store 로 산 구독이면 갱신일과 구독 관리 단추(PlayManage 대응).
     private func currentCard(_ sub: StoreSubscriptionStatus.Plan) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -123,8 +139,10 @@ struct SubscriptionView: View {
             Text(sub.label ?? "구독").foregroundStyle(Bq.title)
             if store.status?.isApple == true {
                 let renews = sub.status != "canceled"
-                term(renews ? "App Store 갱신일" : "이용 가능한 마지막 날", StoreCopy.date(sub.currentPeriodEnd))
-                Text(renews ? StoreCopy.renewingNote : "App Store 구독을 해지했어요. \(StoreCopy.canceledNote)")
+                // 결제 유예(past_due) — 날짜는 갱신일이 아니라 유예 마감이다(2026-12-16 앱 QA P2-3)
+                let retrying = sub.status == "past_due"
+                term(retrying ? "결제 재시도 마감" : renews ? "App Store 갱신일" : "이용 가능한 마지막 날", StoreCopy.date(sub.currentPeriodEnd))
+                Text(retrying ? AccountSubscriptionCopy.appleRetrying : renews ? StoreCopy.renewingNote : "App Store 구독을 해지했어요. \(StoreCopy.canceledNote)")
                     .foregroundStyle(Bq.muted)
                 Text(StoreCopy.ownOnly).foregroundStyle(Bq.muted)
                 Button(StoreCopy.manageLabel) { Task { await store.manage() } }

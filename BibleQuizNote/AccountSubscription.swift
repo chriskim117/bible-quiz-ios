@@ -186,6 +186,9 @@ enum AccountSubscriptionCopy {
         let end = date(s.currentPeriodEnd)
         if s.status == "past_due" && s.autoRenew == true { return "자동결제 켜짐 · 결제가 실패해 \(date(s.nextChargeAt ?? s.currentPeriodEnd))에 다시 시도해요" }
         if s.autoRenew == true { return "자동결제 켜짐 · \(end)에 같은 금액으로 결제 예정" }
+        // 스토어 결제 유예(past_due) — 「갱신해요」가 아니라 결제가 실패해 다시 시도 중이다(2026-12-16 앱 QA P2-3, 안드로이드와 같은 줄)
+        if s.source == "play" && s.status == "past_due" { return "Google Play 결제 실패 · \(end)까지 다시 시도해요 · 결제수단 확인" }
+        if s.source == "apple" && s.status == "past_due" { return "App Store 결제 실패 · \(end)까지 다시 시도해요 · 결제 수단 확인" }
         if playRenews(s) { return "Google Play 정기 결제 · \(end)에 Google Play 가 갱신해요" }
         if s.source == "play" { return "Google Play 정기 결제 해지됨 · \(end)까지 이용" }
         if s.source == "apple" { return appleLine(renews: appleRenews(s), end: end) }
@@ -197,9 +200,19 @@ enum AccountSubscriptionCopy {
         (sourceLine(s.source).map { "\($0) · " } ?? "") + ownOnly
     }
 
+    /// App Store 결제 재시도 중 — lib/payment/already-subscribed.ts APPLE_RETRYING_MESSAGE 와 글자까지 같다(시험이 잠근다)
+    static let appleRetrying = "App Store 결제가 되지 않아 Apple 이 다시 시도하고 있어요. 아이폰 설정 › Apple 계정 › 구독에서 결제 수단을 확인해 주세요."
+
+    /// Google Play 결제 재시도 중 — 안드로이드 PlayManage.RETRYING_NOTE 와 글자까지 같다(시험이 잠근다)
+    static let playRetrying = "결제가 되지 않아 Google Play 가 다시 시도하고 있어요. Google Play 에서 결제수단을 확인해 주세요. 그 전까지는 그대로 쓰실 수 있어요."
+
     /// 재시도 중(past_due) 빨간 상자
     static func pastDue(_ s: AccountSubscriptionReply.Info) -> String? {
         guard s.status == "past_due" else { return nil }
+        // App Store 유예·재시도(2026-12-16 결제 검수 #4) — 고칠 곳은 카드가 아니라 App Store 결제 수단이다(서버 APPLE_RETRYING_MESSAGE 와 같은 말)
+        if s.source == "apple" { return appleRetrying }
+        // Google Play 유예 — 웹 카드 문장(「카드 상태를 확인」)이 나오던 것(2026-12-16 앱 QA P2-3). 안드로이드 PlayManage.RETRYING_NOTE 와 같은 글자
+        if s.source == "play" { return playRetrying }
         let when = s.nextChargeAt.map { " · \(date($0))에 다시 시도해요" } ?? ""
         return "자동 결제가 실패했어요\(when). \(viaKakao(s) ? "카카오페이 잔액과 연결된 카드를" : "카드 상태(잔액·유효기간)를") 확인해 주세요."
     }
