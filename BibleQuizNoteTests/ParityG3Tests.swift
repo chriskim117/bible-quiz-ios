@@ -81,6 +81,10 @@ final class ParityG3Tests: XCTestCase {
         XCTAssertEqual(AccountSubscriptionCopy.toggleLine(off), "자동 결제 꺼짐 · 2026년 12월 27일까지 혜택 그대로")
         XCTAssertEqual(AccountSubscriptionCopy.toggleLine(info { $0.source = "one_time" }), "이 이용권은 자동으로 갱신되지 않아요. 2026년 12월 27일까지 쓰실 수 있어요.")
         XCTAssertEqual(AccountSubscriptionCopy.toggleLine(info { $0.source = "apple" }), AccountSubscriptionCopy.appleManage)
+        // Google Play 기간 끝 바꾸기 예약(2026-12-16) — 서버 문장을 덧붙인다
+        let playLine = AccountSubscriptionCopy.toggleLine(info { $0.source = "play"; $0.status = "active" })
+        let deferred = AccountSubscriptionCopy.toggleLine(info { $0.source = "play"; $0.status = "active"; $0.deferredChange = .init(plan: "basic_monthly", label: "월간", startsAt: "2027-01-10T00:00:00Z", message: "1월 10일부터 월간으로 바뀌어요.") })
+        XCTAssertEqual(deferred, playLine + " 1월 10일부터 월간으로 바뀌어요.")
         XCTAssertTrue(AccountSubscriptionCopy.canStop(on))
         XCTAssertFalse(AccountSubscriptionCopy.canStop(off))
         XCTAssertFalse(AccountSubscriptionCopy.canStop(info { $0.source = "apple"; $0.autoRenew = true }), "App Store 구독은 App Store 에서")

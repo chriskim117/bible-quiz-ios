@@ -30,6 +30,15 @@ struct AccountSubscriptionReply: Decodable, Equatable {
         var originCode: String?
         var plan: String?
         var upcomingPaid: StoreSubscriptionStatus.Upcoming?
+        /// Google Play 구독의 기간 끝 바꾸기 예약(월간↔연간, 2026-12-16) — 서버 lib/payment/play-deferred-change. message 를 그대로 보인다
+        var deferredChange: DeferredChange?
+    }
+
+    struct DeferredChange: Decodable, Equatable {
+        var plan: String?
+        var label: String?
+        var startsAt: String?
+        var message: String?
     }
 
     /// 기간은 끝났고 재시도가 남은 자동결제(서버 lib/payment/lapsed-retry) — subscription 은 null 로 온다
@@ -256,9 +265,12 @@ enum AccountSubscriptionCopy {
         let end = date(s.currentPeriodEnd)
         if s.source == "apple" { return appleManage }
         if s.source == "play" {
-            return playRenews(s)
+            let line = playRenews(s)
                 ? "Google Play 정기 결제 켜짐 · \(end)에 Google Play 가 갱신해요. \(playRenewingNote)"
                 : "Google Play 정기 결제를 해지했어요. \(end)까지 쓰실 수 있어요. \(playCanceledNote)"
+            // 기간 끝 바꾸기 예약이 있으면 서버 문장을 덧붙인다(안드로이드·웹과 같은 글자)
+            guard let deferred = s.deferredChange?.message?.trimmingCharacters(in: .whitespaces), !deferred.isEmpty else { return line }
+            return line + " " + deferred
         }
         if !hasAutoPay(s) { return "이 이용권은 자동으로 갱신되지 않아요. \(end)까지 쓰실 수 있어요." }
         if s.autoRenew == true { return "자동 결제 켜짐" + (s.paymentMethodSummary.map { " · \($0)" } ?? "") }
