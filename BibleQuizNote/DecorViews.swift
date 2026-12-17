@@ -9,6 +9,80 @@ struct SeasonInfo: Decodable, Equatable {
     var file: String? = nil
     var note: String? = nil
     var holy: Bool? = nil
+    /// 정원 대신 다른 장면 — 성탄 거실(lib/season.ts Season.room, /api/season?v=2 에만 실린다). 없으면 지금 정원 그대로
+    var room: SeasonRoom? = nil
+}
+/// 성탄 거실 배경 두 장 — 전구 줄이 걸리면 lit(웹 SeasonGarden)
+struct SeasonRoom: Decodable, Equatable {
+    var place: String? = nil
+    var dark: String? = nil
+    var lit: String? = nil
+
+    func background(lit on: Bool) -> String {
+        "/kick/" + ((on ? lit : dark) ?? (on ? XmasRoom.litFile : XmasRoom.darkFile))
+    }
+}
+
+/// 성탄 거실(2026-12-17) — lib/xmas-room.ts 를 옮겼다. 자리는 서버가 배정하고(findDecorPosition 의 xmas 갈래),
+/// 앱은 받은 x·y 를 그대로 그리며 남은 자리 수만 센다. 좌표·개수가 바뀌면 lib/xmas-room.ts 와 함께 고친다.
+enum XmasRoom {
+    static let place = "xmas"
+    static let lightsId = "xmas-lights"
+    static let darkFile = "season-xmas-dark.webp"
+    static let litFile = "season-xmas-lit.webp"
+
+    /// lib/xmas-room.ts XMAS_SLOTS — 아이템별 자리(16:9 그림 안 %). 개수가 곧 살 수 있는 수다
+    static let slots: [String: [(x: Double, y: Double)]] = [
+        "xmas-lights": [(50, 50)],
+        "xmas-star": [(49.5, 10.5)],
+        "xmas-ball-red": [(45, 26), (56, 40), (37, 54), (60, 66)],
+        "xmas-ball-blue": [(52, 18), (44, 44), (65, 53), (41, 70)],
+        "xmas-icicle": [(40, 36), (60, 28)],
+        "xmas-bell": [(50, 32), (53, 58)],
+        "xmas-snow": [(47, 62), (31, 62)],
+        "xmas-gift": [(36, 93), (63, 94)],
+        "xmas-stocking": [(80, 46), (92, 46)],
+        "xmas-candle": [(76, 16.8), (95, 16.8)],
+    ]
+
+    /// lib/xmas-room.ts XMAS_SPARKLES — 전구가 켜졌을 때 작게 깜빡이는 점(그림의 가운데 기준 %)
+    static let sparkles: [(x: Double, y: Double)] = [
+        (47, 12), (55, 20), (41, 24), (58, 31), (36, 38), (50, 42), (63, 45),
+        (33, 52), (46, 56), (57, 62), (39, 66), (66, 64), (50, 70), (29, 60),
+    ]
+
+    /// 카드 색 — 웹 SeasonGarden 의 거실 카드
+    static let cardColor = Bq.rgb(0x1D1713)
+    static let textColor = Bq.rgb(0xF3EADB)
+    static let gold = Bq.rgb(0xE2C27D)
+    static let ring = Bq.rgb(0x3A2F25)
+    static let frameColor = Bq.rgb(0x0E0B09)
+    static let captionColor = Bq.rgb(0xE9DCC6)
+    static let badgeText = Bq.rgb(0xF3DCA6)
+    static let badgeBackground = Bq.rgb(0x15110E)
+
+    /// 거실을 그릴 응답인가 — 아는 장소(xmas)일 때만. 모르는 장소면 정원으로 둔다
+    static func room(_ reply: SeasonReply?) -> SeasonRoom? {
+        guard let room = reply?.season?.room, room.place == place else { return nil }
+        return room
+    }
+
+    /// 전구 줄이 걸려 있으면 불이 켜진다(lib/xmas-room.ts xmasLightsOn)
+    static func lightsOn(_ placed: [DecorPlaced]) -> Bool { placed.contains { $0.itemId == lightsId } }
+
+    /// 그 아이템의 남은 자리 — 모르는 아이템은 0(웹 DecorPanel: XMAS_SLOTS[id]?.length ?? 0)
+    static func slotsLeft(_ itemId: String, placed: [DecorPlaced]) -> Int {
+        let total = slots[itemId]?.count ?? 0
+        let used = placed.filter { $0.itemId == itemId }.count
+        return max(0, total - used)
+    }
+
+    /// 그림 아래 한 줄 — 웹 SeasonGarden 과 같은 문구
+    static func caption(count: Int, lit: Bool, note: String?) -> String {
+        if count == 0 { return "벽난로 불빛만 비치는 고요한 밤이에요. 트리를 꾸며 보세요." }
+        if lit { return "기쁘다 구주 오셨네 — 트리에 불이 켜졌어요." }
+        return note ?? ""
+    }
 }
 struct NextSeason: Decodable, Equatable { let label: String; let days: Int }
 struct SeasonReply: Decodable, Equatable { var pro: Bool? = nil; var season: SeasonInfo? = nil; var next: NextSeason? = nil }
@@ -22,6 +96,8 @@ struct DecorItem: Decodable, Equatable, Identifiable {
     var size: Double? = nil
     var hint: String? = nil
     var proOnly: Bool? = nil
+    /// "lights" 면 그림을 그리지 않고 배경을 바꾼다(성탄 거실의 전구 줄, lib/meadow-decor.ts DecorItem.kind)
+    var kind: String? = nil
 }
 struct DecorPlaced: Decodable, Equatable, Identifiable { let id: String; let itemId: String; let x: Double; let y: Double }
 struct DecorReply: Decodable, Equatable {
@@ -41,9 +117,12 @@ struct DecorShareCreated: Decodable { let token: String; var path: String? = nil
 struct DecorOk: Decodable { var ok: Bool? = nil }
 
 enum DecorText {
-    static func title(_ place: String) -> String { place == "stones" ? "들판 꾸미기" : place == "meadow" ? "초장 꾸미기" : "정원 꾸미기" }
+    static func title(_ place: String) -> String {
+        place == XmasRoom.place ? "트리 꾸미기" : place == "stones" ? "들판 꾸미기" : place == "meadow" ? "초장 꾸미기" : "정원 꾸미기"
+    }
     static func hint(_ place: String) -> String {
         switch place {
+        case XmasRoom.place: return "달란트로 트리를 꾸며요. 전구 줄부터 걸면 불이 들어와요."
         case "stones": return "달란트로 들판에 풀과 꽃을 심을 수 있어요."
         case "meadow": return "출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요."
         default: return "달란트로 정원에 풀과 꽃을 심을 수 있어요."
@@ -57,6 +136,17 @@ enum DecorText {
         if cost - balance <= 50 { return "\(cost - balance) 더 · 출석 한 번이면 열려요" }
         return "\(cost - balance) 더 · 퀴즈 \((cost - balance + 9) / 10)문제"
     }
+    /** 아이템 칸의 상태 줄 — 성탄 거실(left 가 있음)은 자리가 다 차면 「다 걸었어요」(웹 DecorPanel) */
+    static func itemStatus(_ item: DecorItem, balance: Int, pro: Bool, left: Int?) -> String {
+        if let left, left <= 0 { return "다 걸었어요" }
+        return affordHint(item, balance: balance, pro: pro)
+    }
+    /** 성탄 거실 아이템의 남은 자리 줄 */
+    static func slotLine(_ left: Int) -> String { left > 0 ? "\(left)자리 남음" : "" }
+    /** 산 뒤 안내 — 거실에는 「걸었어요」(웹 DecorPanel) */
+    static func bought(_ item: DecorItem, place: String) -> String {
+        place == XmasRoom.place ? "\(item.label)을(를) 걸었어요" : "\(item.label) 장식을 놓았어요"
+    }
     /** 서버 tokenSchema(lib/decor-share/snapshot.ts)와 같다 — 아니면 부르지 않고 없는 공유로 본다 */
     static func validToken(_ token: String) -> Bool { token.range(of: "^[a-f0-9]{48}$", options: .regularExpression) != nil }
     static func artPath(_ file: String) -> String { "/api/meadow/decor/art?f=" + GardenNet.enc(file) }
@@ -64,7 +154,9 @@ enum DecorText {
 
 @MainActor
 final class DecorModel: ObservableObject {
-    let place: String
+    /// 만든 자리(정원·초장·들판). 정원은 성탄 기간에 거실(xmas)로 바뀔 수 있다 — 지금 그리는 자리는 place
+    let basePlace: String
+    @Published private(set) var place: String
     @Published var season: SeasonReply?
     @Published var decor: DecorReply?
     @Published var failed = false
@@ -77,7 +169,7 @@ final class DecorModel: ObservableObject {
     @Published var selected: String?
     private var epoch = 0
 
-    init(place: String = "garden") { self.place = place }
+    init(place: String = "garden") { self.basePlace = place; self.place = place }
 
     private func reset() {
         epoch += 1
@@ -86,21 +178,29 @@ final class DecorModel: ObservableObject {
     }
 
     /// 저장본 자리 — 자리(place)마다 따로, 절기는 하나
-    private var decorSnapshotKey: String { "decor-" + place }
+    private func decorSnapshotKey(_ place: String) -> String { "decor-" + place }
     private static let seasonSnapshotKey = "decor-season"
     private var snapshotOwner: String? { CommentaryStore.owner(origin: ApiClient.shared.origin) }
 
+    /// 절기 응답이 말하는 그릴 자리 — 정원만 성탄 거실로 바뀐다
+    private func target(for season: SeasonReply?) -> String {
+        guard basePlace == "garden", let room = XmasRoom.room(season), let p = room.place else { return basePlace }
+        return p
+    }
+
     /// 지난번에 받은 절기·장식을 먼저 그린다 — 처음 열 때 「불러오는 중」 한 줄에서 그림 카드로 커지며 아래가 밀리지 않게(12-15 반응 시간)
     private func showSnapshot() {
-        guard season == nil, decor == nil, let owner = snapshotOwner,
-              let dd = ScreenSnapshotStore.shared.get(owner: owner, key: decorSnapshotKey),
-              let v = ApiClient.decode(DecorReply.self, dd), v.place == place else { return }
+        guard season == nil, decor == nil, let owner = snapshotOwner else { return }
         var s: SeasonReply? = SeasonReply()
-        if place == "garden" {
+        if basePlace == "garden" {
             guard let sd = ScreenSnapshotStore.shared.get(owner: owner, key: Self.seasonSnapshotKey) else { return }
             s = ApiClient.decode(SeasonReply.self, sd)
             guard s != nil else { return }
         }
+        let want = target(for: s)
+        guard let dd = ScreenSnapshotStore.shared.get(owner: owner, key: decorSnapshotKey(want)),
+              let v = ApiClient.decode(DecorReply.self, dd), v.place == want else { return }
+        place = want
         season = s
         decor = v
     }
@@ -112,22 +212,30 @@ final class DecorModel: ObservableObject {
         let stamp = epoch
         failed = false; busy = false; message = nil
         showSnapshot()
-        let place = self.place
-        // 절기와 장식을 함께 보낸다(예전엔 /api/season 을 받은 뒤에야 장식을 물었다)
-        async let decorResult = ApiClient.shared.get("/api/meadow/decor?place=\(place)")
+        // 절기와 장식을 함께 보낸다(예전엔 /api/season 을 받은 뒤에야 장식을 물었다).
+        // 장식 자리는 지금 그리는 자리로 먼저 묻고, 절기가 다른 자리(성탄 거실 ↔ 정원)를 말하면 그 자리로 한 번 더 묻는다
+        let guess = self.place
+        async let decorResult = ApiClient.shared.get("/api/meadow/decor?place=\(guess)")
         var s: SeasonReply? = SeasonReply()
         var seasonData: Data?
-        if place == "garden" {
-            if case .ok(_, let d) = await ApiClient.shared.get("/api/season") { s = ApiClient.decode(SeasonReply.self, d); seasonData = d } else { s = nil }
+        if basePlace == "garden" {
+            // v=2 — 성탄 거실(season.room)을 그릴 줄 안다고 알린다(app/api/season/route.ts)
+            if case .ok(_, let d) = await ApiClient.shared.get("/api/season?v=2") { s = ApiClient.decode(SeasonReply.self, d); seasonData = d } else { s = nil }
         }
-        let r = await decorResult
+        var r = await decorResult
         guard stamp == epoch else { return }
         if s == nil { season = nil; decor = nil; failed = true; return }
-        if case .ok(_, let d) = r, let v = ApiClient.decode(DecorReply.self, d), v.place == place, (v.balance ?? 0) >= 0 {
+        let want = target(for: s)
+        if want != guess {
+            r = await ApiClient.shared.get("/api/meadow/decor?place=\(want)")
+            guard stamp == epoch else { return }
+        }
+        if case .ok(_, let d) = r, let v = ApiClient.decode(DecorReply.self, d), v.place == want, (v.balance ?? 0) >= 0 {
+            place = want
             season = s
             decor = v
             if let owner = snapshotOwner {
-                ScreenSnapshotStore.shared.put(owner: owner, key: decorSnapshotKey, data: d)
+                ScreenSnapshotStore.shared.put(owner: owner, key: decorSnapshotKey(want), data: d)
                 if let seasonData { ScreenSnapshotStore.shared.put(owner: owner, key: Self.seasonSnapshotKey, data: seasonData) }
             }
         } else {
@@ -152,7 +260,11 @@ final class DecorModel: ObservableObject {
             decor?.placed.append(v.placed)
             decor?.balance = v.balance
             busy = false
-            message = "\(item.label) 장식을 놓았어요"
+            message = DecorText.bought(item, place: place)
+        } else if place == XmasRoom.place, let r, (400..<500).contains(r.status), let text = r.error?.error, !text.isEmpty {
+            // 성탄 거실: 서버가 분명히 거절한 것(자리 다 참·달란트 모자람)은 그 문구 그대로 두고 화면은 지킨다
+            busy = false
+            message = text
         } else {
             uncertain(r?.error?.error ?? "놓은 결과를 확인하지 못했어요. 장식을 다시 불러와 주세요.")
         }
@@ -233,7 +345,8 @@ struct DecorLayer: View {
     var body: some View {
         let items = Dictionary((decor?.items ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         ForEach(decor?.placed ?? []) { p in
-            if let item = items[p.itemId] {
+            // 전구 줄은 그림이 아니라 배경을 바꾼다(성탄 거실, 웹 SeasonGarden Decoration)
+            if let item = items[p.itemId], item.kind != "lights" {
                 let side = width * CGFloat((item.size ?? 10) / 100)
                 DecorArt(item: item, side: side)
                     .position(x: width * CGFloat(p.x / 100), y: height * CGFloat(p.y / 100) - side / 2)
@@ -267,6 +380,19 @@ struct SeasonGardenCard: View {
     @StateObject private var model = DecorModel(place: "garden")
 
     var body: some View {
+        // 한 그릇에 .task 를 건다 — 정원 ↔ 거실로 갈래가 바뀌어도 다시 불러오지 않게
+        VStack(alignment: .leading, spacing: 0) {
+            if !model.failed, let season = model.season, season.pro == true, let decor = model.decor,
+               model.place == XmasRoom.place, let room = XmasRoom.room(season) {
+                XmasRoomCard(model: model, season: season.season ?? SeasonInfo(), room: room, decor: decor)
+            } else {
+                garden
+            }
+        }
+        .task { await model.load() }
+    }
+
+    private var garden: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.failed {
                 Text("정원 배경과 장식을 불러오지 못했어요. 심은 말씀과 물주기는 아래에서 계속 이용할 수 있어요.").font(.body).foregroundStyle(Bq.body)
@@ -293,7 +419,112 @@ struct SeasonGardenCard: View {
             }
         }
         .bqCard()
-        .task { await model.load() }
+    }
+}
+
+/// 성탄 거실 카드(2026-12-17 사용자 확정 시안) — 웹 SeasonGarden 의 room 갈래. 어두운 벽난로 거실의 큰 트리를
+/// 달란트로 꾸민다. 장식은 서버가 정한 자리에 걸리고, 전구 줄이 걸리면 불 켠 배경과 반짝임이 들어온다.
+/// 자리가 정해져 있어 「자동 정돈」이 없고, 자랑하기(공유)도 이 장소는 받지 않는다(웹과 같다).
+struct XmasRoomCard: View {
+    @ObservedObject var model: DecorModel
+    let season: SeasonInfo
+    let room: SeasonRoom
+    let decor: DecorReply
+
+    var body: some View {
+        let lit = XmasRoom.lightsOn(decor.placed)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("절기 정원 · \(season.label ?? "성탄절")")
+                .font(.body.weight(.bold)).foregroundStyle(XmasRoom.textColor)
+                .accessibilityAddTraits(.isHeader)
+            XmasRoomCanvas(room: room, decor: decor, lit: lit)
+            Text(XmasRoom.caption(count: decor.placed.count, lit: lit, note: season.note))
+                .font(.body).foregroundStyle(XmasRoom.captionColor)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 8) {
+                DecorPanel(model: model)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Bq.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(XmasRoom.cardColor, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(XmasRoom.ring, lineWidth: 1))
+    }
+}
+
+/// 16:9 거실 그림 위에 장식·반짝임·「꾸민 것 N개」
+struct XmasRoomCanvas: View {
+    let room: SeasonRoom
+    let decor: DecorReply
+    let lit: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                XmasRoom.frameColor
+                GardenRemoteImage(path: room.background(lit: lit), placeholder: false)
+                    .frame(width: geo.size.width, height: geo.size.height).clipped()
+                    .accessibilityLabel(lit ? "전구가 켜진 큰 트리와 벽난로가 있는 거실" : "벽난로 불빛만 비치는 거실과 장식 없는 큰 트리")
+                DecorLayer(decor: decor, width: geo.size.width, height: geo.size.height)
+                if lit {
+                    XmasSparkles(width: geo.size.width, height: geo.size.height)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .zIndex(99)
+                }
+                if !decor.placed.isEmpty {
+                    Text("꾸민 것 \(decor.placed.count)개")
+                        .font(.footnote.weight(.bold)).foregroundColor(XmasRoom.badgeText)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(XmasRoom.badgeBackground.opacity(0.75), in: Capsule())
+                        .overlay(Capsule().stroke(XmasRoom.gold.opacity(0.5), lineWidth: 1))
+                        .padding(10)
+                        .zIndex(100)
+                }
+            }
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// 전구가 켜졌을 때의 반짝임 — 그림이 아니라 효과(웹 .xmas-spark). 동작 줄이기를 켠 사람에게는 멈춘 빛으로
+struct XmasSparkles: View {
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<XmasRoom.sparkles.count, id: \.self) { i in
+                XmasSpark(delay: (Double(i) * 0.37).truncatingRemainder(dividingBy: 2.4))
+                    .frame(width: 8, height: 8)
+                    .position(x: width * CGFloat(XmasRoom.sparkles[i].x / 100), y: height * CGFloat(XmasRoom.sparkles[i].y / 100))
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+    }
+}
+
+struct XmasSpark: View {
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bright = false
+
+    var body: some View {
+        Circle()
+            .fill(RadialGradient(colors: [Bq.rgb(0xFFF8E0), Bq.rgb(0xFFDC96).opacity(0.9), Bq.rgb(0xFFC878).opacity(0)],
+                                 center: .center, startRadius: 0, endRadius: 4))
+            .opacity(reduceMotion ? 0.8 : (bright ? 1 : 0.15))
+            .scaleEffect(reduceMotion ? 1 : (bright ? 1.15 : 0.6))
+            .onAppear {
+                guard !reduceMotion else { return }
+                // 웹 xmas-twinkle 2.4s(0.15 → 1 → 0.15) — 한 번 오가는 데 2.4초
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true).delay(delay)) { bright = true }
+            }
     }
 }
 
@@ -336,7 +567,8 @@ struct DecorPanel: View {
     }
 
     private var locked: some View {
-        let preview: (String, String) = model.place == "meadow" ? ("meadow", "예시 화면: 양과 나무, 바위와 들꽃, 등불로 가득 꾸며진 초장")
+        let preview: (String, String) = model.place == XmasRoom.place ? ("xmas", "예시 화면: 성탄 거실의 큰 트리가 전구와 별, 방울, 양말, 촛불로 꾸며진 모습")
+            : model.place == "meadow" ? ("meadow", "예시 화면: 양과 나무, 바위와 들꽃, 등불로 가득 꾸며진 초장")
             : model.place == "stones" ? ("stones", "예시 화면: 다시 세운 돌 들판이 나무와 풀꽃으로 꾸며진 모습")
             : ("season", "예시 화면: 절기 정원이 제철 꽃과 장식으로 꾸며진 모습")
         return VStack(alignment: .leading, spacing: 6) {
@@ -360,25 +592,34 @@ struct DecorPanel: View {
         let cap = d.max ?? 40
         let affordable = d.items.filter { balance >= ($0.cost ?? 0) && ($0.proOnly != true || pro) }.count
         let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        // 성탄 거실은 자리가 정해져 있다 — 정돈이 없고, 아이템마다 남은 자리를 센다(웹 DecorPanel)
+        let xmas = model.place == XmasRoom.place
+        let placing = xmas ? "장식은 트리의 정해진 자리에 걸려요." : "새 장식은 크기와 간격에 맞춰 놓여요. 많이 놓으면 일부 겹칠 수 있어요."
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(DecorText.title(model.place)).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("달란트 \(balance.grouped) · 놓은 것 \(d.placed.count)/\(cap)").font(.callout).foregroundStyle(Bq.muted)
             }
-            Text("\(DecorText.hint(model.place)) 출석 +50 · 퀴즈 1문제 +10 — 보통 하루 150쯤 모여요. 지금 살 수 있는 것 \(affordable)개. 새 장식은 크기와 간격에 맞춰 놓여요. 많이 놓으면 일부 겹칠 수 있어요.")
+            Text("\(DecorText.hint(model.place)) 출석 +50 · 퀴즈 1문제 +10 — 보통 하루 150쯤 모여요. 지금 살 수 있는 것 \(affordable)개. \(placing)")
                 .font(.footnote).foregroundStyle(Bq.muted)
-            Button(model.busy ? "정돈 중…" : "자동 정돈 · 무료") { Task { await model.arrange() } }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(model.busy)
+            if !xmas {
+                Button(model.busy ? "정돈 중…" : "자동 정돈 · 무료") { Task { await model.arrange() } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(model.busy)
+            }
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(d.items) { item in
-                    let can = balance >= (item.cost ?? 0) && (item.proOnly != true || pro) && d.placed.count < cap
+                    let left: Int? = xmas ? XmasRoom.slotsLeft(item.id, placed: d.placed) : nil
+                    let can = balance >= (item.cost ?? 0) && (item.proOnly != true || pro) && d.placed.count < cap && (left ?? 1) > 0
                     Button { Task { await model.buy(item) } } label: {
                         VStack(spacing: 2) {
                             Text("\(item.fallback ?? "") \(item.label)").font(.callout).foregroundStyle(Bq.title)
                             Text("\(item.cost ?? 0) 달란트").font(.footnote).foregroundStyle(Bq.muted)
-                            Text(DecorText.affordHint(item, balance: balance, pro: pro)).font(.footnote).foregroundStyle(Bq.muted)
+                            Text(DecorText.itemStatus(item, balance: balance, pro: pro, left: left)).font(.footnote).foregroundStyle(Bq.muted)
+                            if let left, left > 0 {
+                                Text(DecorText.slotLine(left)).font(.footnote).foregroundStyle(Bq.muted)
+                            }
                         }
                         .multilineTextAlignment(.center)
                         .padding(8)

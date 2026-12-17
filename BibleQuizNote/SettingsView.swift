@@ -126,7 +126,7 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(Bq.muted)
                     soundToggle("성경 절 낭독", "성경 화면에서 절을 눌렀을 때 읽어 줘요", $bibleNarration, id: "settings.sound.bible")
                     soundToggle("말씀 자동 낭독", "켜면 채점이 끝난 뒤 구절을 소리로 읽어줘요", $tts, id: "settings.sound.tts")
-                    soundToggle("찬송가 배경 음악", "피아노 연주가 잔잔하게 흘러요", $bgmOn, id: "settings.sound.bgm")
+                    soundToggle("배경 음악", "성탄 캐롤 피아노 연주가 잔잔하게 흘러요", $bgmOn, id: "settings.sound.bgm")
                         .onChange(of: bgmOn) { on in bgm.sync(userAction: on) }
                     if bgmOn, let note = bgm.note {
                         Text(note).font(.footnote).foregroundStyle(Bq.muted)

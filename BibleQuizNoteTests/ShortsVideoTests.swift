@@ -242,10 +242,23 @@ final class ShortsVideoTests: XCTestCase {
     }
 
     func testSubscriberAndOldServerNeverLock() async {
-        let sub = ShortsVideoModel(net: ShortsNet(get: { [self] _ in withAccess([entry("d")], watched: ["a", "b", "c"], unlimited: true) }, like: { _, _ in .network(message: "x") }), loggedIn: { true })
+        let posts = Box<[String]>([])
+        var subNet = ShortsNet(get: { [self] _ in withAccess([entry("d")], watched: ["a", "b", "c"], unlimited: true) }, like: { _, _ in .network(message: "x") })
+        subNet.post = { _, body in
+            await MainActor.run { () -> ApiResult in
+                posts.value.append(body["id"] ?? "")
+                return .ok(status: 200, data: Data(#"{"unlimited":true,"watched":[],"remaining":null}"#.utf8))
+            }
+        }
+        let sub = ShortsVideoModel(net: subNet, loggedIn: { true })
         await sub.open()
         XCTAssertFalse(sub.locked("d"))
         XCTAssertNil(sub.freeLeft)
+        // 12-17: 구독자는 세지 않고 본 기록만 한 번 남긴다(「1회전씩」 순서)
+        await sub.claim("d")
+        await sub.claim("d")
+        XCTAssertEqual(posts.value, ["d"])
+        XCTAssertFalse(sub.locked("d"))
         let old = ShortsVideoModel(net: ShortsNet(get: { [self] _ in list([entry("d")]) }, like: { _, _ in .network(message: "x") }), loggedIn: { true })
         await old.open()
         XCTAssertNil(old.access)

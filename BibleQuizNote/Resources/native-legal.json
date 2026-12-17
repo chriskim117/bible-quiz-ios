@@ -19,7 +19,7 @@
     "lib/business-info.ts": "1eaee158b7d82f9cc73e0edfbe4ec7aa544c275f275541dfa9be953983098548",
     "lib/constants.ts": "0941d6520e34561097ab296c3f0901a7f97f9ce3174772a0e06007c809296aa6",
     "lib/distribution.ts": "e00255526f5fcf5a52e657c709ea535b398e09fa2e3f99ce9fff00eeeb3541da",
-    "lib/help-content.ts": "664a2d37d122dcb32c785033e6ad0530351d0bf2e31f2e08d835a2b20d2c8765",
+    "lib/help-content.ts": "5b96af7a116c9176f3de5752ba6e6fb32c2e174ffef5c4e5c90f79312ac55e61",
     "lib/page-metadata.ts": "147afec4977e69c6b976a7bfb35d8f808062aa6a3254b59357229cb263442c57",
     "lib/payment/annual-refund.ts": "36a9e7d40fb918a9fd93b20bf9d9d54892d3c0e6bef9f2e2bfe5d1bf979d60f5",
     "lib/payment/order-kind.ts": "b8c5cac5bb46be598c34fc0dd0e3a5a36b6e2780f6545c5ed917e25a7e37b32f",
@@ -5903,7 +5903,7 @@
           "tag": "li",
           "runs": [
             {
-              "text": "배경 음악(찬송가 연주)은 설정에서 끌 수 있어요."
+              "text": "배경 음악(성탄 캐롤 피아노 연주)은 설정에서 끌 수 있어요."
             }
           ]
         },
@@ -6411,7 +6411,7 @@
           "tag": "li",
           "runs": [
             {
-              "text": "소리는 성경 절 낭독, 말씀 자동 낭독, 찬송가 배경 음악, 채점 효과음을 각각 끄고 켤 수 있어요."
+              "text": "소리는 성경 절 낭독, 말씀 자동 낭독, 배경 음악, 채점 효과음을 각각 끄고 켤 수 있어요."
             }
           ]
         },

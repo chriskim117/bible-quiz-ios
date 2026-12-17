@@ -119,6 +119,72 @@ final class GardenTests: XCTestCase {
         XCTAssertFalse(DecorText.validToken("../x"))
     }
 
+    // MARK: 성탄 거실(2026-12-17, lib/xmas-room.ts · /api/season?v=2)
+
+    func testXmasRoomDecodesAndUnknownSeasonFallsBackToGarden() throws {
+        let room = """
+        {"pro":true,"season":{"id":"christmas","label":"성탄절","file":"season-xmas-dark.webp","note":"벽난로 곁에서 오신 주님을 기다려요","holy":true,
+         "room":{"place":"xmas","dark":"season-xmas-dark.webp","lit":"season-xmas-lit.webp"}},"next":null}
+        """
+        let r = try JSONDecoder().decode(SeasonReply.self, from: data(room))
+        XCTAssertEqual(r.season?.id, "christmas")
+        let found = try XCTUnwrap(XmasRoom.room(r))
+        XCTAssertEqual(found.background(lit: false), "/kick/season-xmas-dark.webp")
+        XCTAssertEqual(found.background(lit: true), "/kick/season-xmas-lit.webp")
+        XCTAssertEqual(SeasonRoom(place: "xmas").background(lit: true), "/kick/season-xmas-lit.webp", "그림 이름이 빠져도 기본 그림")
+
+        // room 이 없으면 지금 정원 그대로 — 옛 응답·다른 절기
+        let garden = #"{"pro":true,"season":{"id":"advent","label":"대림절","file":"season-advent.webp","note":"등을 하나씩 켜며 기다려요","holy":true},"next":null}"#
+        let g = try JSONDecoder().decode(SeasonReply.self, from: data(garden))
+        XCTAssertNil(g.season?.room)
+        XCTAssertNil(XmasRoom.room(g))
+        // 모르는 장소의 room 은 거실로 그리지 않는다
+        let other = #"{"pro":true,"season":{"id":"christmas","label":"성탄절","room":{"place":"barn"}}}"#
+        let o = try JSONDecoder().decode(SeasonReply.self, from: data(other))
+        XCTAssertNil(XmasRoom.room(o))
+        XCTAssertNil(XmasRoom.room(nil))
+    }
+
+    func testXmasLightsTurnRoomOnAndAreNotDrawn() throws {
+        let off = [DecorPlaced(id: "a", itemId: "xmas-star", x: 49.5, y: 10.5)]
+        XCTAssertFalse(XmasRoom.lightsOn(off))
+        XCTAssertFalse(XmasRoom.lightsOn([]))
+        XCTAssertTrue(XmasRoom.lightsOn(off + [DecorPlaced(id: "b", itemId: "xmas-lights", x: 50, y: 50)]))
+        let json = #"{"id":"xmas-lights","label":"전구 줄","cost":400,"file":"xmas-lights.png","fallback":"✨","size":6,"hint":"트리에 불이 들어와요","kind":"lights","xmas":true,"proOnly":false}"#
+        let item = try JSONDecoder().decode(DecorItem.self, from: data(json))
+        XCTAssertEqual(item.kind, "lights", "전구 줄은 그림 대신 배경을 바꾼다")
+        XCTAssertEqual(XmasRoom.sparkles.count, 14, "lib/xmas-room.ts XMAS_SPARKLES 와 같은 수")
+        XCTAssertEqual(XmasRoom.caption(count: 0, lit: false, note: "n"), "벽난로 불빛만 비치는 고요한 밤이에요. 트리를 꾸며 보세요.")
+        XCTAssertEqual(XmasRoom.caption(count: 2, lit: true, note: "n"), "기쁘다 구주 오셨네 — 트리에 불이 켜졌어요.")
+        XCTAssertEqual(XmasRoom.caption(count: 2, lit: false, note: "n"), "n")
+    }
+
+    func testXmasSlotsLeftAndFullItem() {
+        // lib/xmas-room.ts XMAS_SLOTS 의 자리 수
+        let counts = XmasRoom.slots.mapValues(\.count)
+        XCTAssertEqual(counts, ["xmas-lights": 1, "xmas-star": 1, "xmas-ball-red": 4, "xmas-ball-blue": 4, "xmas-icicle": 2,
+                                "xmas-bell": 2, "xmas-snow": 2, "xmas-gift": 2, "xmas-stocking": 2, "xmas-candle": 2])
+        let placed = [
+            DecorPlaced(id: "1", itemId: "xmas-ball-red", x: 45, y: 26),
+            DecorPlaced(id: "2", itemId: "xmas-ball-red", x: 56, y: 40),
+            DecorPlaced(id: "3", itemId: "xmas-star", x: 49.5, y: 10.5),
+        ]
+        XCTAssertEqual(XmasRoom.slotsLeft("xmas-ball-red", placed: placed), 2)
+        XCTAssertEqual(XmasRoom.slotsLeft("xmas-star", placed: placed), 0)
+        XCTAssertEqual(XmasRoom.slotsLeft("xmas-bell", placed: placed), 2)
+        XCTAssertEqual(XmasRoom.slotsLeft("grass", placed: placed), 0, "거실 밖 아이템은 자리가 없다")
+
+        let star = DecorItem(id: "xmas-star", label: "금빛 별", cost: 500)
+        XCTAssertEqual(DecorText.itemStatus(star, balance: 9999, pro: true, left: 0), "다 걸었어요")
+        XCTAssertEqual(DecorText.itemStatus(star, balance: 9999, pro: true, left: 1), "지금 살 수 있어요")
+        XCTAssertEqual(DecorText.itemStatus(star, balance: 9999, pro: true, left: nil), "지금 살 수 있어요", "다른 장소는 자리를 세지 않는다")
+        XCTAssertEqual(DecorText.slotLine(2), "2자리 남음")
+        XCTAssertEqual(DecorText.title("xmas"), "트리 꾸미기")
+        XCTAssertEqual(DecorText.hint("xmas"), "달란트로 트리를 꾸며요. 전구 줄부터 걸면 불이 들어와요.")
+        XCTAssertEqual(DecorText.bought(star, place: "xmas"), "금빛 별을(를) 걸었어요")
+        XCTAssertEqual(DecorText.bought(star, place: "garden"), "금빛 별 장식을 놓았어요")
+    }
+
     func testDecorShareDecodesAndNextPathIsLocal() throws {
         let s = try JSONDecoder().decode(DecorShareInfo.self, from: data(#"{"place":"garden","placeName":"말씀의 절기 정원"}"#))
         XCTAssertEqual(s.placeName, "말씀의 절기 정원")

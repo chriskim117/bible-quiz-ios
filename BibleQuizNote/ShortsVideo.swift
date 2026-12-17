@@ -290,6 +290,8 @@ final class ShortsVideoModel: ObservableObject {
     /// 서버가 402 로 거절한 영상
     @Published private(set) var refused: Set<String> = []
     private var claiming: Set<String> = []
+    /// 구독자가 이번에 화면을 연 동안 본 영상으로 이미 남긴 것(12-17)
+    private var seenSent: Set<String> = []
     /// 영상 순서를 섞는 씨앗 — 화면을 열 때마다 새로(12-14)
     let seed = UInt64.random(in: .min ... .max)
     @Published private(set) var liking: Set<Int> = []
@@ -358,8 +360,15 @@ final class ShortsVideoModel: ObservableObject {
         return max(0, a.freePerDay - a.watched.count)
     }
 
-    /// 새 영상이 자리 잡으면 오늘 몫으로 센다 — 402 면 잠근다. 이미 본 영상·구독자·옛 서버·잠긴 영상은 부르지 않는다
+    /// 새 영상이 자리 잡으면 오늘 몫으로 센다 — 402 면 잠근다. 이미 본 영상·옛 서버·잠긴 영상은 부르지 않는다(구독자는 본 기록만 한 번)
     func claim(_ id: String) async {
+        // 12-17 「1회전씩 랜덤」 — 구독자도 본 영상을 남긴다(세지 않음). 서버가 다음에 열 때 안 본 영상부터 준다. 화면을 연 동안 한 번만
+        if let a = access, a.unlimited {
+            guard !seenSent.contains(id) else { return }
+            seenSent.insert(id)
+            _ = await net.post(ShortsVideoCopy.viewPath, ["id": id])
+            return
+        }
         guard let a = access, !a.unlimited, !a.watched.contains(id), !blocked(id), !claiming.contains(id) else { return }
         claiming.insert(id)
         let r = await net.post(ShortsVideoCopy.viewPath, ["id": id])

@@ -431,6 +431,8 @@ enum BundledArt {
         "/kick/season-plain.webp": "kick_season_plain",
         "/kick/season-spring.webp": "kick_season_spring",
         "/kick/season-winter.webp": "kick_season_winter",
+        "/kick/season-xmas-dark.webp": "kick_season_xmas_dark",
+        "/kick/season-xmas-lit.webp": "kick_season_xmas_lit",
         "/kick/stone-field.webp": "kick_stone_field",
         "/kick/stone-mid.webp": "kick_stone_mid",
         "/kick/stone-small.webp": "kick_stone_small",
