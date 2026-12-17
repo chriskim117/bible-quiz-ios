@@ -10,7 +10,7 @@ final class AndroidGapTests: XCTestCase {
 
     /// 시험 호스트가 앱이라 Bundle.main 이 앱 번들이다(KakaoTalkLoginTests 도 Bundle.main 의 Info.plist 를 읽는다)
     func testBundledArtAllLoadFromAppBundle() {
-        XCTAssertEqual(BundledArt.files.count, 17, "목록이 바뀌면 이 숫자와 Resources/Art 를 같이 고친다")
+        XCTAssertEqual(BundledArt.files.count, 19, "목록이 바뀌면 이 숫자와 Resources/Art 를 같이 고친다")
         for (path, name) in BundledArt.files.sorted(by: { $0.key < $1.key }) {
             XCTAssertNotNil(BundledArt.image(path), "\(path) → \(name).webp 를 앱 번들에서 열지 못했다")
         }
