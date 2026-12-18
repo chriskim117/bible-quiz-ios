@@ -419,7 +419,7 @@ final class ShortsTests: XCTestCase {
         XCTAssertEqual(ShortsCopy.sourceLabel("start"), "고른 구절")
         XCTAssertNil(ShortsCopy.sourceLabel("fallback"))
         XCTAssertEqual(ShortsCopy.coverTitle, "말씀 쇼츠 보기")
-        XCTAssertEqual(ShortsCopy.coverBadge, "예수님과 함께 1분") // 12-18 시안 C — 안드로이드 COVER_BADGE 와 같은 글자
+        XCTAssertEqual(ShortsCopy.coverBadge, "재미있는 성경이야기") // 12-18 시안 C — 안드로이드 COVER_BADGE 와 같은 글자
         XCTAssertEqual(ShortsCopy.coverText, "짧은 영상과 말씀 구절을 쇼츠로 만나 보세요")
         XCTAssertEqual(ShortsCopy.close, "쇼츠 닫기")
     }

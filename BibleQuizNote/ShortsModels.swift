@@ -222,7 +222,7 @@ enum ShortsCopy {
     static let coverTitle = "말씀 쇼츠 보기"
     static let coverText = "짧은 영상과 말씀 구절을 쇼츠로 만나 보세요"
     /// 표지 카드 배지(12-18 사용자 시안 C) — 안드로이드 ShortsCopy.COVER_BADGE 와 같은 글자
-    static let coverBadge = "예수님과 함께 1분"
+    static let coverBadge = "재미있는 성경이야기"
     static let hintIcon = "🎬"
     static let hintTitle = "말씀 쇼츠는 한 장에 한 절씩 넘겨 읽는 곳이에요"
     static let hintBody = "위로 밀면 다음 말씀이 나와요. 마음에 닿은 구절은 오른쪽 ♡ 로 표시하고, 나눔과 해설도 그 옆 단추로 열어요."
