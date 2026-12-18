@@ -716,8 +716,7 @@ private struct ShortsSheetView: View {
     }
 }
 
-/// 홈 표지 카드 — 오늘 첫 구절의 그림 + 본문 첫 줄 + 「말씀 쇼츠 · 오늘 10절」 + 참조. 글 높이만큼만(최소 높이·위 여백 없음, 1.1.23).
-/// 그림을 못 쓰거나 피드를 못 받으면 그림 없는 카드. 쇼츠가 꺼진 배포(503 shorts_off)면 카드를 숨긴다.
+/// 홈 표지 카드 — 12-18 시안 C(아래 card). 피드는 미리 받아 둔다. 쇼츠가 꺼진 배포(503 shorts_off)면 카드를 숨긴다.
 struct ShortsCoverCard: View {
     let onOpen: () -> Void
     @State private var outcome: ShortsCover.Outcome?
@@ -740,43 +739,43 @@ struct ShortsCoverCard: View {
         }
     }
 
+    /// 12-18 사용자 시안 C — 선명한 하늘→청록 바탕, 왼쪽 끝 만화풍 예수님 사진 카드(노란 테두리·빨간 재생 점), 배지·제목·설명.
+    /// 그림은 앱에 든 한 장이라 기다림·깜박임이 없다. 대비 높이기·투명도 줄이기를 켠 기기는 짙은 파랑 한 색. 안드로이드 ShortsCoverStyle 과 같은 값
     private var card: some View {
-        let useBg = ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
-        let bg = verse.flatMap { useBg ? ShortsBackgrounds.name(forVerse: $0) : nil }
-        // 받는 중(outcome == nil)엔 🎬 카드 말고 그림 카드 모양의 어두운 자리 — 안드로이드에서 앱을 열 때마다
-        // 🎬 카드가 잠깐 보였다가 그림 카드로 바뀌었다(12-15 사용자 신고), 같은 구조라 같이 막는다
-        let dark = bg != nil || (outcome == nil && useBg)
-        let ink: Color = dark ? .white : Bq.title
-        let soft: Color = dark ? .white.opacity(0.88) : Bq.muted
+        let plain = contrast == .increased || reduceTransparency
+        let start = Color(red: 0x0A / 255.0, green: 0x6A / 255.0, blue: 0xE0 / 255.0)
+        let end = Color(red: 0x00 / 255.0, green: 0x97 / 255.0, blue: 0x7F / 255.0)
+        let deep = Color(red: 0x0B / 255.0, green: 0x3F / 255.0, blue: 0x8A / 255.0)
+        let yellow = Color(red: 0xFF / 255.0, green: 0xEC / 255.0, blue: 0x78 / 255.0)
+        let badgeInk = Color(red: 0x00 / 255.0, green: 0x5A / 255.0, blue: 0xA0 / 255.0)
         let label = ShortsCopy.coverTitle + " — " + ShortsCopy.coverText
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let photo = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button(action: onOpen) {
             HStack(spacing: 12) {
-                if !dark { Text("🎬").font(.system(size: 34)) }
-                VStack(alignment: .leading, spacing: 4) {
-                    // 12-14 사용자: 쇼츠가 「영상」으로 열려 특정 구절을 보이면 열리는 화면과 어긋난다 — 그림만 그 구절의 것을 쓴다
-                    Text(ShortsCopy.coverTitle)
-                        .font(Bq.display(19, relativeTo: .headline)).foregroundStyle(ink)
-                    Text(ShortsCopy.coverText).font(.body.weight(.medium)).foregroundStyle(soft)
+                Image("ShortsCoverJesus").resizable().scaledToFill()
+                    .frame(width: 72, height: 72)
+                    .clipShape(photo)
+                    .overlay(photo.stroke(yellow, lineWidth: 3))
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 22, height: 22).background(Circle().fill(Color(red: 1, green: 0x3B / 255.0, blue: 0x30 / 255.0)))
+                            .offset(x: 4, y: 4)
+                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ShortsCopy.coverBadge).font(.caption.weight(.bold)).foregroundStyle(badgeInk)
+                        .padding(.horizontal, 8).padding(.vertical, 1).background(Capsule().fill(yellow))
+                    Text(ShortsCopy.coverTitle).font(Bq.display(19, relativeTo: .headline)).foregroundStyle(.white)
+                    Text(ShortsCopy.coverText).font(.body.weight(.medium)).foregroundStyle(.white.opacity(0.95))
                 }
                 Spacer(minLength: 0)
-                Text("→").font(.body.weight(.bold)).foregroundStyle(soft)
+                Text("→").font(.body.weight(.bold)).foregroundStyle(start)
+                    .frame(width: 32, height: 32).background(Circle().fill(.white))
             }
-            // 그림이 있어도 글 높이만큼만 — 최소 높이로 글 위가 비지 않게(2026-11-30 사용자 지시, 안드로이드 1.1.23)
-            .padding(16)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if let n = bg {
-                    Image(n).resizable().scaledToFill()
-                        .overlay(LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.62)], startPoint: .top, endPoint: .bottom))
-                } else if dark {
-                    Color(red: 0x2B / 255.0, green: 0x2B / 255.0, blue: 0x33 / 255.0)
-                } else {
-                    Bq.card
-                }
-            }
+            .background(plain ? AnyShapeStyle(deep) : AnyShapeStyle(LinearGradient(colors: [start, end], startPoint: .leading, endPoint: .trailing)))
             .clipShape(shape)
-            .overlay(shape.stroke(Bq.line.opacity(dark ? 0 : 0.6), lineWidth: 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
