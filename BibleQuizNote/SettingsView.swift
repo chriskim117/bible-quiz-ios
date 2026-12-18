@@ -251,6 +251,9 @@ struct SettingsView: View {
 
 /// 설정 첫 화면 문장 — 안드로이드 SettingsScreen.kt 글자 그대로
 enum SettingsCopy {
+    /// 홈 화면 「오늘의 말씀」 위젯 안내(12-18, 안드로이드 설정 카드와 같은 첫 문장)
+    static let widgetLead = "날마다 한 구절을 홈 화면에서 만나요. 누르면 그 장이 열려요."
+    static let widgetHowTo = "홈 화면의 빈 곳을 길게 누르고 왼쪽 위 「편집」 › 「위젯 추가」에서 「성경 퀴즈 노트」를 찾아 추가해요."
     static let intro = "이 기기의 화면·소리와, 계정에 저장되는 알림을 정해요. 제보와 약관도 여기 있어요."
     /// 안드로이드 카드 제목 「알림과 오늘의 퀴즈」 — iOS 는 그 카드를 한 화면(PushSettingsView)으로 연다
     static let notifyRow = "알림과 오늘의 퀴즈"
@@ -293,8 +296,3 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
-/// 설정 화면 문구 — 시험이 같은 상수를 읽는다
-enum SettingsCopy {
-    static let widgetLead = "날마다 한 구절을 홈 화면에서 만나요. 누르면 그 장이 열려요."
-    static let widgetHowTo = "홈 화면의 빈 곳을 길게 누르고 왼쪽 위 「편집」 › 「위젯 추가」에서 「성경 퀴즈 노트」를 찾아 추가해요."
-}
