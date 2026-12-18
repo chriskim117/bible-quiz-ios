@@ -159,17 +159,27 @@ final class GardenTests: XCTestCase {
         XCTAssertEqual(XmasRoom.caption(count: 2, lit: false, note: "n"), "n")
     }
 
+    func testXmasViewCropsAroundTheTree() throws {
+        // lib/xmas-room.ts XMAS_ROOM.view 와 같은 기본값, 말이 안 되는 값은 기본값으로
+        XCTAssertEqual(XmasRoom.view(nil).x, 10); XCTAssertEqual(XmasRoom.view(nil).w, 80)
+        XCTAssertEqual(XmasRoom.view(SeasonRoom(place: "xmas", view: SeasonView(x: 5, w: 90))).w, 90)
+        XCTAssertEqual(XmasRoom.view(SeasonRoom(place: "xmas", view: SeasonView(x: 30, w: 80))).x, 10, "오른쪽이 그림 밖")
+        XCTAssertEqual(XmasRoom.view(SeasonRoom(place: "xmas", view: SeasonView(x: 0, w: 20))).w, 80, "너무 좁다")
+        let r = try JSONDecoder().decode(SeasonReply.self, from: Data(#"{"pro":true,"season":{"id":"christmas","room":{"place":"xmas","dark":"a","lit":"b","view":{"x":10,"w":80}}}}"#.utf8))
+        XCTAssertEqual(r.season?.room?.view, SeasonView(x: 10, w: 80))
+    }
+
     func testXmasSlotsLeftAndFullItem() {
-        // lib/xmas-room.ts XMAS_SLOTS 의 자리 수
+        // lib/xmas-room.ts XMAS_SLOTS 의 자리 수 — 12-18 개편: 6종·11자리
         let counts = XmasRoom.slots.mapValues(\.count)
-        XCTAssertEqual(counts, ["xmas-lights": 1, "xmas-star": 1, "xmas-ball-red": 4, "xmas-ball-blue": 4, "xmas-icicle": 2,
-                                "xmas-bell": 2, "xmas-snow": 2, "xmas-gift": 2, "xmas-stocking": 2, "xmas-candle": 2])
+        XCTAssertEqual(counts, ["xmas-lights": 1, "xmas-star": 1, "xmas-ball-red": 3,
+                                "xmas-bell": 2, "xmas-gift": 2, "xmas-stocking": 2])
         let placed = [
             DecorPlaced(id: "1", itemId: "xmas-ball-red", x: 45, y: 26),
             DecorPlaced(id: "2", itemId: "xmas-ball-red", x: 56, y: 40),
             DecorPlaced(id: "3", itemId: "xmas-star", x: 49.5, y: 10.5),
         ]
-        XCTAssertEqual(XmasRoom.slotsLeft("xmas-ball-red", placed: placed), 2)
+        XCTAssertEqual(XmasRoom.slotsLeft("xmas-ball-red", placed: placed), 1)
         XCTAssertEqual(XmasRoom.slotsLeft("xmas-star", placed: placed), 0)
         XCTAssertEqual(XmasRoom.slotsLeft("xmas-bell", placed: placed), 2)
         XCTAssertEqual(XmasRoom.slotsLeft("grass", placed: placed), 0, "거실 밖 아이템은 자리가 없다")

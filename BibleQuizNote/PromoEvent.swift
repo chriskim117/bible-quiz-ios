@@ -29,6 +29,8 @@ struct PromoEventUi: Equatable {
     var retryable = false
     var label: String?
     var endsAt: String?
+    /// 이번 수령에 함께 넣은 달란트(12-18, 서버 응답 talents — 실제 지급값). 0 이면 안내하지 않는다
+    var talents: Int = 0
 }
 
 /// 정답 응답 — 칸 하나가 망가져도 나머지는 읽는다
@@ -54,8 +56,9 @@ struct PromoClaimReply: Decodable {
     var endsAt: String?
     var error: String?
     var code: String?
+    var talents: Int?
 
-    enum CodingKeys: String, CodingKey { case ok, label, endsAt, error, code }
+    enum CodingKeys: String, CodingKey { case ok, label, endsAt, error, code, talents }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,6 +67,7 @@ struct PromoClaimReply: Decodable {
         endsAt = try? c.decodeIfPresent(String.self, forKey: .endsAt)
         error = try? c.decodeIfPresent(String.self, forKey: .error)
         code = try? c.decodeIfPresent(String.self, forKey: .code)
+        talents = try? c.decodeIfPresent(Int.self, forKey: .talents)
     }
 }
 
@@ -225,7 +229,7 @@ enum PromoRules {
         case .ok(_, let data):
             let reply = ApiClient.decode(PromoClaimReply.self, data)
             if reply?.ok == true {
-                return PromoEventUi(phase: .claimed, label: clean(reply?.label) ?? defaultLabel, endsAt: clean(reply?.endsAt))
+                return PromoEventUi(phase: .claimed, label: clean(reply?.label) ?? defaultLabel, endsAt: clean(reply?.endsAt), talents: max(0, reply?.talents ?? 0))
             }
             return claimError(ui, status: 200, message: clean(reply?.error), code: clean(reply?.code))
         case .http(let status, let err):
@@ -285,6 +289,13 @@ enum PromoRules {
         let c = cal.dateComponents([.month, .day], from: d)
         guard let m = c.month, let dd = c.day else { return nil }
         return "\(m)월 \(dd)일"
+    }
+
+    /// 수령과 함께 넣은 달란트 안내(12-18, 안드로이드 talentsLine) — 0 이면 nil
+    static func talentsLine(_ talents: Int) -> String? {
+        guard talents > 0 else { return nil }
+        let f = NumberFormatter(); f.numberStyle = .decimal; f.locale = Locale(identifier: "en_US")
+        return "달란트 \(f.string(from: NSNumber(value: talents)) ?? String(talents))도 넣어 드렸어요. 정원 꾸미기에 써 보세요."
     }
 
     /// 받은 문장 — 「오픈 이벤트 월간이 적용됐어요 · 1월 12일까지」(안드로이드 claimedLine, 조사는 받침으로)
@@ -461,6 +472,7 @@ struct PromoEventQuizView: View {
     @ViewBuilder
     private func claimedView(_ ui: PromoEventUi) -> some View {
         status("🎉 " + PromoRules.claimedLine(label: ui.label ?? PromoRules.defaultLabel, endsAt: ui.endsAt), bold: true)
+        if let t = PromoRules.talentsLine(ui.talents) { status("🪙 " + t, muted: true) }
         if let start {
             Button(PromoRules.start, action: start)
                 .buttonStyle(PrimaryButtonStyle())

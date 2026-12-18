@@ -45,6 +45,8 @@ struct AccountScreen: View {
     /// 조원 카드 「내 정보 공개 설정」에서 왔다 — 공개 스위치로 내려가 잠깐 강조
     var focusPrivacy = false
     @ObservedObject private var auth = AuthModel.shared
+    /// 로그인을 마치면 열 경로(/login?next=) — 묵상 기록·코스 체험에서 로그인하러 왔을 때 그 화면으로 돌아간다
+    var next: String? = nil
     /// 이 화면에서 탈퇴를 마쳤다 — 로그인 화면에 복구 안내를 띄운다
     @State private var withdrawn = false
 
@@ -57,6 +59,10 @@ struct AccountScreen: View {
             }
         }
         .task { await auth.refresh(shared: true) }
+        // 로그인 전 → 후로 바뀐 순간 한 번만(이미 로그인된 채 열렸으면 계정 화면 그대로)
+        .onChange(of: auth.user != nil) { loggedIn in
+            if loggedIn, let next { PushRouter.shared.open(url: next) }
+        }
     }
 }
 

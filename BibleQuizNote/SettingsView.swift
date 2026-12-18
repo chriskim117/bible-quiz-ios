@@ -19,7 +19,6 @@ struct SettingsView: View {
     @AppStorage(SoundPrefs.bgmKey) private var bgmOn = false
     @AppStorage(SoundPrefs.sfxKey) private var sfx = false
     @AppStorage(SoundPrefs.shortsVideoKey) private var shortsVideo = false
-    @AppStorage(SoundPrefs.stopOnLeaveKey) private var stopOnLeave = true
     @ObservedObject var auth: AuthModel = .shared
     @ObservedObject private var bgm = Bgm.shared
     @State private var path = NavigationPath()
@@ -140,9 +139,24 @@ struct SettingsView: View {
                     soundToggle(ShortsVideoCopy.settingTitle, ShortsVideoCopy.settingHint, $shortsVideo, id: "settings.sound.shortsVideo")
                     // 웹 LeaveAudioRow·안드로이드 SettingsScreen 「앱을 떠나면 소리 멈추기」 — 기본 켜짐(안드로이드와 같다).
                     // 끄면 낭독이 화면을 꺼도 이어진다(잠금 화면에서 멈춤). 배경 음악은 어느 쪽이든 앱을 떠나면 멈춘다(Bgm)
-                    soundToggle(SoundPrefs.stopOnLeaveTitle, SoundPrefs.stopOnLeaveHint(stopOnLeave), $stopOnLeave, id: "settings.sound.stopOnLeave")
+                    // 12-18 사용자 결정: 안드로이드처럼 켜진 채 비활성 — 고를 수 없는 값을 스위치처럼 두지 않고 사실을 적는다
+                    soundToggle(SoundPrefs.stopOnLeaveTitle, SoundPrefs.stopOnLeaveHint(true), .constant(true), id: "settings.sound.stopOnLeave")
+                        .disabled(true)
                 } header: {
                     Text("소리 · 이 기기")
+                }
+
+                // 홈 화면 「오늘의 말씀」 위젯 안내 — 안드로이드 설정의 「홈 화면 위젯」 카드(12-18 iOS 동등 검수).
+                // iOS 는 앱이 위젯을 대신 붙일 수 없어 붙이는 방법만 적는다
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(SettingsCopy.widgetLead).foregroundStyle(Bq.body)
+                        Text(SettingsCopy.widgetHowTo).font(.footnote).foregroundStyle(Bq.muted)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings.widget")
+                } header: {
+                    Text("홈 화면 위젯 · 이 기기")
                 }
 
                 Section {
@@ -277,4 +291,10 @@ struct SafariView: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+/// 설정 화면 문구 — 시험이 같은 상수를 읽는다
+enum SettingsCopy {
+    static let widgetLead = "날마다 한 구절을 홈 화면에서 만나요. 누르면 그 장이 열려요."
+    static let widgetHowTo = "홈 화면의 빈 곳을 길게 누르고 왼쪽 위 「편집」 › 「위젯 추가」에서 「성경 퀴즈 노트」를 찾아 추가해요."
 }

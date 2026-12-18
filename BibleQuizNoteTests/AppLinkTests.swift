@@ -69,7 +69,7 @@ final class AppLinkTests: XCTestCase {
         // 내 계정·로그인은 따로 된 화면(2026-12-09, 안드로이드 /account·/login) — 설정 탭 안에 그 화면까지 연다
         let accountScreens: [(String, CommonRoute)] = [
             ("/login", .login(deleted: false)),
-            ("/login?next=%2Flibrary", .login(deleted: false)),
+            ("/login?next=%2Flibrary", .login(deleted: false, next: "/library")),
             ("/login?deleted=1", .login(deleted: true)),
             ("/account", .account),
         ]

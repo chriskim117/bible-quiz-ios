@@ -20,7 +20,8 @@ enum CommonRoute: Hashable {
     /// 내 계정, 「조원에게 마지막 접속일 보이기」 스위치로 바로 내려가 잠깐 강조(/account?focus=privacy — 조원 카드 「내 정보 공개 설정」, 12-14)
     case accountPrivacy
     /// 로그인(안드로이드 Login.kt /login) — deleted: 탈퇴 직후(/login?deleted=1)면 30일 복구 안내. 로그인돼 있으면 내 계정을 그린다
-    case login(deleted: Bool)
+    /// next — 로그인을 마치면 열 앱 안 경로(안드로이드 LoginScreen 의 next). 안전한 경로만(LoginNext.safe)
+    case login(deleted: Bool, next: String? = nil)
 
     static let legalDocuments: Set<String> = ["terms", "privacy", "refund-policy", "licenses"]
 
@@ -43,7 +44,8 @@ enum CommonRoute: Hashable {
         case "/login":
             let query = parts[0].split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
             let items = URLComponents(string: "?" + query)?.queryItems ?? []
-            self = .login(deleted: items.contains { $0.name == "deleted" && $0.value == "1" })
+            self = .login(deleted: items.contains { $0.name == "deleted" && $0.value == "1" },
+                          next: LoginNext.safe(items.first { $0.name == "next" }?.value))
         case "/offline/help.html": self = .legal(document: "offline-help", anchor: anchor)
         case "/offline/policies.html": self = .legal(document: "offline-policies", anchor: anchor)
         case "/licenses/OFL-NotoSansKR.txt", "/licenses/OFL-GowunDodum.txt":
@@ -99,7 +101,7 @@ struct CommonDestinationView: View {
         case .subscription: SubscriptionView().navigationTitle("내 이용권")
         case .account: AccountScreen()
         case .accountPrivacy: AccountScreen(focusPrivacy: true)
-        case .login(let deleted): AccountScreen(deleted: deleted)
+        case .login(let deleted, let next): AccountScreen(deleted: deleted, next: next)
         }
     }
 }
@@ -168,5 +170,16 @@ enum CommonApi {
 
     static func appVersion() -> String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+}
+
+/// 로그인 뒤 돌아갈 경로(12-18 iOS 동등 검수) — 안드로이드는 서버(lib/auth/next-path)가 검증해 돌려보내고,
+/// iOS 는 로그인을 앱 안에서 끝내므로 앱이 연다. 앱 안 경로만: 「/」로 시작, 다른 호스트(//·/\\)·로그인 자신·API 는 거른다
+enum LoginNext {
+    static func safe(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty, raw.count <= 300, raw.hasPrefix("/"), !raw.hasPrefix("//"), !raw.hasPrefix("/\\") else { return nil }
+        let path = raw.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? raw
+        if path == "/login" || path.hasPrefix("/login/") || path.hasPrefix("/api/") || path == "/" { return nil }
+        return raw
     }
 }

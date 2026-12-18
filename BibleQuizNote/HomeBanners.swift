@@ -265,6 +265,11 @@ protocol BannerStore: AnyObject {
     func resumeCode(now: Date) -> String?
     func saveResume(_ code: String, now: Date)
     func clearResume()
+    /// 「조용한 이어서 받기」 표(12-18) — 손님에게 이벤트 전체 화면이 열린 순간 남긴다. 「가입하고 받기」가 아닌 다른 길로 가입해도
+    /// 30분 안이면 전체 화면을 한 번 더 연다. 받을 수 있는 이벤트가 아니면 아무 말 없이 지운다(안드로이드 BannerStore.softResume)
+    func softResumeCode(now: Date) -> String?
+    func saveSoftResume(_ code: String, now: Date)
+    func clearSoftResume()
 }
 
 final class DefaultsBannerStore: BannerStore {
@@ -272,6 +277,7 @@ final class DefaultsBannerStore: BannerStore {
     static let popupSeenKey = "banners.popupSeen"
     static let claimedKey = "banners.promoClaimed"
     static let resumeKey = "banners.promoResume"
+    static let softResumeKey = "banners.promoSoftResume"
     static func ticketKey(_ code: String) -> String { "banners.promoTicket.\(code)" }
     private let defaults: UserDefaults
 
@@ -301,6 +307,11 @@ final class DefaultsBannerStore: BannerStore {
     }
     func saveResume(_ code: String, now: Date) { defaults.set(PromoRules.stamped(code, at: now), forKey: Self.resumeKey) }
     func clearResume() { defaults.removeObject(forKey: Self.resumeKey) }
+    func softResumeCode(now: Date) -> String? {
+        PromoRules.readStamped(defaults.string(forKey: Self.softResumeKey), now: now, ttl: PromoRules.resumeTTL).flatMap { PromoRules.validCode($0) ? $0 : nil }
+    }
+    func saveSoftResume(_ code: String, now: Date) { defaults.set(PromoRules.stamped(code, at: now), forKey: Self.softResumeKey) }
+    func clearSoftResume() { defaults.removeObject(forKey: Self.softResumeKey) }
 }
 
 /// 이 실행(프로세스) 동안만 — [닫기] 와 팝업 「실행당 1번」(이벤트 전체 화면도 이 한 번에 든다)
@@ -423,6 +434,8 @@ final class HomeBannersModel: ObservableObject {
               !store.popupSeen().contains(BannerRules.key(b)) else { return }
         BannerSession.popupShown = true
         store.addPopupSeen(BannerRules.key(b))
+        // 손님에게 열린 순간 조용한 표 — 「나중에」로 닫고 다른 길로 가입해도 돌아와 한 번 더 연다(12-18 안드로이드 실측과 같은 구조)
+        if !loggedIn, let code = b.event?.code, PromoRules.validCode(code) { store.saveSoftResume(code, now: now()) }
         shownEvent = b
         eventOpen = true
     }
@@ -446,12 +459,15 @@ final class HomeBannersModel: ObservableObject {
     /// 로그인 뒤(§11-2 ③) — 이어서 받기 표가 있으면 배너를 다시 읽고, 같은 code 의 팝업 이벤트가 오면 다시 열 준비를 한다.
     /// 한 번 보인 팝업·이번 실행에 닫은 것이어도 연다. 안 오면 표만 지운다. 열 것이 있으면 true(화면이 openResumed 를 부른다)
     func prepareResume() async -> Bool {
-        guard let code = store.resumeCode(now: now()) else { store.clearResume(); return false }
+        let hard = store.resumeCode(now: now())
+        // 가입 단추를 누른 표가 먼저, 없으면 조용한 표(12-18) — 조용한 표는 받을 수 있는 이벤트일 때만 연다
+        guard let code = hard ?? store.softResumeCode(now: now()) else { store.clearResume(); store.clearSoftResume(); return false }
         resuming = true
         await load()
-        store.clearResume()
+        store.clearResume(); store.clearSoftResume()
         guard !eventOpen, !popupOpen,
-              let b = PromoRules.resumeTarget(popups, code: code, claimed: store.claimedCodes()) else { resuming = false; return false }
+              let b = PromoRules.resumeTarget(popups, code: code, claimed: store.claimedCodes()),
+              hard != nil || b.event?.claimable == true else { resuming = false; return false }
         resumeBanner = b
         eventPopup = b
         if let e = b.event { seedEvent(e) }

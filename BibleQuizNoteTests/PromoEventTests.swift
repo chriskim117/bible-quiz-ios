@@ -410,6 +410,48 @@ final class PromoEventTests: XCTestCase {
         BannerSession.resetForTesting()
     }
 
+    /// 12-18 안드로이드 실측과 같은 구조 — 손님이 전체 화면을 「나중에」로 닫고 다른 길로 가입해도 30분 안이면 한 번 더 연다.
+    /// 받을 수 없는 이벤트면(기존 회원) 아무 말 없이 표만 지운다
+    @MainActor
+    func testGuestDismissThenOtherLoginReopensOnlyWhenClaimable() async {
+        BannerSession.resetForTesting()
+        let rec = Recorder()
+        rec.popupJSON = popupJSON
+        let store = DefaultsBannerStore(defaults: defaults())
+        let m = model(rec, store: store)
+        await m.load()
+        m.openEvent(loggedIn: false)
+        XCTAssertTrue(m.eventOpen)
+        XCTAssertEqual(store.softResumeCode(now: Date()), "OPEN", "손님에게 열린 순간 조용한 표")
+        m.closeEvent()
+        XCTAssertNil(store.resumeCode(now: Date()), "가입 단추를 누른 표는 없다")
+        let found = await m.prepareResume()
+        XCTAssertTrue(found)
+        m.openResumed()
+        XCTAssertTrue(m.eventOpen)
+        XCTAssertNil(store.softResumeCode(now: Date()), "표는 한 번 쓰고 지운다")
+
+        BannerSession.resetForTesting()
+        let rec2 = Recorder()
+        rec2.popupJSON = popupJSON.replacingOccurrences(of: #""claimable":true"#, with: #""claimable":false,"reason":"NOT_NEW_MEMBER""#)
+        let store2 = DefaultsBannerStore(defaults: defaults())
+        store2.saveSoftResume("OPEN", now: Date())
+        let m2 = model(rec2, store: store2)
+        let found2 = await m2.prepareResume()
+        XCTAssertFalse(found2, "받을 수 없는 이벤트는 조용한 표로 열지 않는다")
+        XCTAssertNil(store2.softResumeCode(now: Date()))
+        BannerSession.resetForTesting()
+    }
+
+    func testClaimShowsTalentsOnlyWhenGranted() {
+        let ok = PromoRules.afterClaim(PromoEventUi(phase: .claiming), .ok(status: 200, data: Data(#"{"ok":true,"label":"오픈 이벤트 월간","endsAt":"2026-12-29T14:59:59.000Z","talents":3000}"#.utf8)))
+        XCTAssertEqual(ok.talents, 3000)
+        XCTAssertEqual(PromoRules.talentsLine(ok.talents), "달란트 3,000도 넣어 드렸어요. 정원 꾸미기에 써 보세요.")
+        let old = PromoRules.afterClaim(PromoEventUi(phase: .claiming), .ok(status: 200, data: Data(#"{"ok":true,"label":"오픈 이벤트 월간"}"#.utf8)))
+        XCTAssertEqual(old.talents, 0)
+        XCTAssertNil(PromoRules.talentsLine(old.talents))
+    }
+
     @MainActor
     func testSignupLeavesResumeMarkAndReopensAfterLogin() async {
         BannerSession.resetForTesting()

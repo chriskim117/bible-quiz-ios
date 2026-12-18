@@ -160,7 +160,7 @@ final class AndroidStructureTests: XCTestCase {
         XCTAssertEqual(LastActiveCopy.title, "조원에게 마지막 접속일 보이기")
         XCTAssertEqual(CommonRoute(path: "/login"), .login(deleted: false))
         XCTAssertEqual(CommonRoute(path: "/login?deleted=1"), .login(deleted: true))
-        XCTAssertEqual(CommonRoute(path: "/login?next=%2Faccount&deleted=1"), .login(deleted: true))
+        XCTAssertEqual(CommonRoute(path: "/login?next=%2Faccount&deleted=1"), .login(deleted: true, next: "/account"))
         XCTAssertNil(CommonRoute(path: "/account/journal"), "묵상 기록은 정원 스택")
         XCTAssertEqual(AppRoute.of("/account"), .settings("/account"))
         XCTAssertEqual(AppRoute.of("/login?deleted=1"), .settings("/login?deleted=1"))

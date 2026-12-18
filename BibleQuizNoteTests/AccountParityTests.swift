@@ -67,7 +67,7 @@ final class AccountParityTests: XCTestCase {
         d.removeObject(forKey: SoundPrefs.stopOnLeaveKey)
         XCTAssertTrue(SoundPrefs.stopOnLeave, "기본 켜짐 — 안드로이드는 늘 멈춘다")
         d.set(false, forKey: SoundPrefs.stopOnLeaveKey)
-        XCTAssertFalse(SoundPrefs.stopOnLeave)
+        XCTAssertTrue(SoundPrefs.stopOnLeave, "12-18 사용자 결정 — 예전에 끈 저장값이 있어도 늘 켜짐(안드로이드와 같다)")
         XCTAssertEqual(SoundPrefs.stopOnLeaveTitle, "앱을 떠나면 소리 멈추기")
         XCTAssertEqual(SoundPrefs.stopOnLeaveHint(true), "홈으로 나가거나 화면을 끄면 낭독·배경 음악을 멈춰요")
         XCTAssertNotEqual(SoundPrefs.stopOnLeaveHint(false), SoundPrefs.stopOnLeaveHint(true))
@@ -137,5 +137,21 @@ final class AccountParityTests: XCTestCase {
         // 아래 두 링크는 앱에 든 문서로 열린다(연결 없이)
         XCTAssertEqual(CommonRoute(path: OfflineCopy.helpPath), .legal(document: "offline-help", anchor: nil))
         XCTAssertEqual(CommonRoute(path: OfflineCopy.policiesPath), .legal(document: "offline-policies", anchor: nil))
+    }
+
+    // 12-18 iOS 동등 검수 — 로그인 뒤 돌아갈 경로는 앱 안 경로만
+    func testLoginNextOnlyInAppPaths() {
+        XCTAssertEqual(LoginNext.safe("/account/journal"), "/account/journal")
+        XCTAssertEqual(LoginNext.safe("/library?course=3"), "/library?course=3")
+        XCTAssertNil(LoginNext.safe("//evil.example"))
+        XCTAssertNil(LoginNext.safe("https://evil.example"))
+        XCTAssertNil(LoginNext.safe("/login?next=%2Faccount"), "로그인으로 다시 돌지 않는다")
+        XCTAssertNil(LoginNext.safe("/api/auth/kakao"))
+        XCTAssertNil(LoginNext.safe("/"), "홈은 돌아갈 곳이 아니다")
+        XCTAssertNil(LoginNext.safe(nil))
+    }
+
+    func testWidgetGuideCopyMatchesAndroid() {
+        XCTAssertEqual(SettingsCopy.widgetLead, "날마다 한 구절을 홈 화면에서 만나요. 누르면 그 장이 열려요.")
     }
 }

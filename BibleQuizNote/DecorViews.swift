@@ -17,11 +17,15 @@ struct SeasonRoom: Decodable, Equatable {
     var place: String? = nil
     var dark: String? = nil
     var lit: String? = nil
+    /// 화면에 보일 가로 범위(그림 폭의 %) — 12-18 「그림을 더 크게」(lib/xmas-room.ts XMAS_ROOM.view). 없으면 XmasRoom.defaultView
+    var view: SeasonView? = nil
 
     func background(lit on: Bool) -> String {
         "/kick/" + ((on ? lit : dark) ?? (on ? XmasRoom.litFile : XmasRoom.darkFile))
     }
 }
+
+struct SeasonView: Decodable, Equatable { var x: Double; var w: Double }
 
 /// 성탄 거실(2026-12-17) — lib/xmas-room.ts 를 옮겼다. 자리는 서버가 배정하고(findDecorPosition 의 xmas 갈래),
 /// 앱은 받은 x·y 를 그대로 그리며 남은 자리 수만 센다. 좌표·개수가 바뀌면 lib/xmas-room.ts 와 함께 고친다.
@@ -31,19 +35,27 @@ enum XmasRoom {
     static let darkFile = "season-xmas-dark.webp"
     static let litFile = "season-xmas-lit.webp"
 
-    /// lib/xmas-room.ts XMAS_SLOTS — 아이템별 자리(16:9 그림 안 %). 개수가 곧 살 수 있는 수다
+    /// lib/xmas-room.ts XMAS_SLOTS(12-18 개편: 6종·11자리) — 아이템별 자리(그림 전체 안 %). 개수가 곧 살 수 있는 수다.
+    /// 실제 자리는 서버가 x·y 로 내려 준다 — 이 표는 남은 자리 표시와 보내기 전 막기에만 쓴다
     static let slots: [String: [(x: Double, y: Double)]] = [
         "xmas-lights": [(50, 50)],
-        "xmas-star": [(49.5, 10.5)],
-        "xmas-ball-red": [(45, 26), (56, 40), (37, 54), (60, 66)],
-        "xmas-ball-blue": [(52, 18), (44, 44), (65, 53), (41, 70)],
-        "xmas-icicle": [(40, 36), (60, 28)],
-        "xmas-bell": [(50, 32), (53, 58)],
-        "xmas-snow": [(47, 62), (31, 62)],
-        "xmas-gift": [(36, 93), (63, 94)],
-        "xmas-stocking": [(80, 46), (92, 46)],
-        "xmas-candle": [(76, 16.8), (95, 16.8)],
+        "xmas-star": [(50.5, 18)],
+        "xmas-ball-red": [(43, 34), (60, 50), (41, 70)],
+        "xmas-bell": [(57, 31), (50, 61)],
+        "xmas-stocking": [(79, 50), (86, 50)],
+        "xmas-gift": [(33.5, 96), (66.5, 97)],
     ]
+
+    /// 거실 그림 가로/세로(1280×714) — lib/xmas-room.ts XMAS_IMAGE_RATIO
+    static let imageRatio = 1280.0 / 714.0
+    /// 서버가 view 를 주지 않을 때 — lib/xmas-room.ts XMAS_ROOM.view 와 같은 값
+    static let defaultView = (x: 10.0, w: 80.0)
+
+    /// 화면에 보일 가로 범위(시작 %, 폭 %) — 말이 안 되는 값이면 기본값. 폭 40% 미만은 트리가 잘려 받지 않는다
+    static func view(_ room: SeasonRoom?) -> (x: Double, w: Double) {
+        guard let v = room?.view, (40...100).contains(v.w), v.x >= 0, v.x + v.w <= 100 else { return defaultView }
+        return (v.x, v.w)
+    }
 
     /// lib/xmas-room.ts XMAS_SPARKLES — 전구가 켜졌을 때 작게 깜빡이는 점(그림의 가운데 기준 %)
     static let sparkles: [(x: Double, y: Double)] = [
@@ -167,6 +179,8 @@ final class DecorModel: ObservableObject {
     @Published var sharesFailed = false
     @Published var loggedOut = false
     @Published var selected: String?
+    /// 방금 건 장식의 id — 성탄 거실에서 그 장식만 튀어나오며 빛난다(12-18)
+    @Published var fresh: String?
     private var epoch = 0
 
     init(place: String = "garden") { self.basePlace = place; self.place = place }
@@ -259,6 +273,7 @@ final class DecorModel: ObservableObject {
         if let r, r.ok, let v = r.decode(DecorBuyReply.self), v.placed.itemId == item.id, (v.balance ?? 0) >= 0 {
             decor?.placed.append(v.placed)
             decor?.balance = v.balance
+            fresh = v.placed.id
             busy = false
             message = DecorText.bought(item, place: place)
         } else if place == XmasRoom.place, let r, (400..<500).contains(r.status), let text = r.error?.error, !text.isEmpty {
@@ -341,6 +356,8 @@ struct DecorLayer: View {
     let decor: DecorReply?
     let width: CGFloat
     let height: CGFloat
+    /// 방금 건 장식 — 성탄 거실에서만 넘긴다(XmasPop)
+    var fresh: String? = nil
 
     var body: some View {
         let items = Dictionary((decor?.items ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -349,6 +366,7 @@ struct DecorLayer: View {
             if let item = items[p.itemId], item.kind != "lights" {
                 let side = width * CGFloat((item.size ?? 10) / 100)
                 DecorArt(item: item, side: side)
+                    .modifier(XmasPop(active: p.id == fresh))
                     .position(x: width * CGFloat(p.x / 100), y: height * CGFloat(p.y / 100) - side / 2)
                     .zIndex(p.y)
                     .accessibilityLabel("\(item.label) 장식")
@@ -437,7 +455,7 @@ struct XmasRoomCard: View {
             Text("절기 정원 · \(season.label ?? "성탄절")")
                 .font(.body.weight(.bold)).foregroundStyle(XmasRoom.textColor)
                 .accessibilityAddTraits(.isHeader)
-            XmasRoomCanvas(room: room, decor: decor, lit: lit)
+            XmasRoomCanvas(room: room, decor: decor, lit: lit, fresh: model.fresh)
             Text(XmasRoom.caption(count: decor.placed.count, lit: lit, note: season.note))
                 .font(.body).foregroundStyle(XmasRoom.captionColor)
                 .multilineTextAlignment(.center)
@@ -456,26 +474,38 @@ struct XmasRoomCard: View {
     }
 }
 
-/// 16:9 거실 그림 위에 장식·반짝임·「꾸민 것 N개」
+/// 거실 그림 위에 장식·반짝임·「꾸민 것 N개」 — 12-18: 서버 room.view 만큼 가운데를 잘라 트리를 크게 보인다.
+/// 안쪽 판은 그림 전체 크기라 장식 좌표·크기는 그림 전체 기준 그대로이고, 잘린 만큼 왼쪽으로 민다.
 struct XmasRoomCanvas: View {
     let room: SeasonRoom
     let decor: DecorReply
     let lit: Bool
+    var fresh: String? = nil
 
     var body: some View {
+        let v = XmasRoom.view(room)
         GeometryReader { geo in
+            let imgW = geo.size.width * CGFloat(100 / v.w)
+            let imgH = geo.size.height
             ZStack(alignment: .topLeading) {
                 XmasRoom.frameColor
-                GardenRemoteImage(path: room.background(lit: lit), placeholder: false)
-                    .frame(width: geo.size.width, height: geo.size.height).clipped()
-                    .accessibilityLabel(lit ? "전구가 켜진 큰 트리와 벽난로가 있는 거실" : "벽난로 불빛만 비치는 거실과 장식 없는 큰 트리")
-                DecorLayer(decor: decor, width: geo.size.width, height: geo.size.height)
-                if lit {
-                    XmasSparkles(width: geo.size.width, height: geo.size.height)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .zIndex(99)
+                ZStack(alignment: .topLeading) {
+                    GardenRemoteImage(path: room.background(lit: lit), placeholder: false)
+                        .frame(width: imgW, height: imgH).clipped()
+                        .accessibilityLabel(lit ? "전구가 켜진 큰 트리와 벽난로가 있는 거실" : "벽난로 불빛만 비치는 거실과 장식 없는 큰 트리")
+                    DecorLayer(decor: decor, width: imgW, height: imgH, fresh: fresh)
+                    if lit {
+                        XmasSparkles(width: imgW, height: imgH)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .zIndex(99)
+                    }
+                    if let fresh, decor.placed.contains(where: { $0.id == fresh && $0.itemId == XmasRoom.lightsId }) {
+                        XmasFlash().id(fresh).frame(width: imgW, height: imgH).allowsHitTesting(false).accessibilityHidden(true).zIndex(90)
+                    }
                 }
+                .frame(width: imgW, height: imgH, alignment: .topLeading)
+                .offset(x: -imgW * CGFloat(v.x / 100))
                 if !decor.placed.isEmpty {
                     Text("꾸민 것 \(decor.placed.count)개")
                         .font(.footnote.weight(.bold)).foregroundColor(XmasRoom.badgeText)
@@ -486,9 +516,48 @@ struct XmasRoomCanvas: View {
                         .zIndex(100)
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
         }
-        .aspectRatio(16 / 9, contentMode: .fit)
+        .aspectRatio(CGFloat(v.w / 100 * XmasRoom.imageRatio), contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// 전구를 방금 걸었을 때 거실 전체가 한 번 환해진다(웹 .xmas-flash) — 동작 줄이기를 켠 사람에게는 보이지 않는다
+struct XmasFlash: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var alpha = 0.0
+
+    var body: some View {
+        RadialGradient(colors: [Bq.rgb(0xFFECAA).opacity(0.95), Bq.rgb(0xFFD278).opacity(0.45), Bq.rgb(0xFFC878).opacity(0)],
+                       center: UnitPoint(x: 0.5, y: 0.45), startRadius: 0, endRadius: 420)
+            .opacity(alpha)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeOut(duration: 0.32)) { alpha = 0.85 }
+                withAnimation(.easeOut(duration: 1.28).delay(0.32)) { alpha = 0 }
+            }
+    }
+}
+
+/// 방금 건 장식 — 0.2 에서 1.35 로 튀었다가 1 로, 금빛으로 한 번 빛난다(웹 .xmas-pop, 0.9초)
+struct XmasPop: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scale: CGFloat = 1
+    @State private var glow = 0.0
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: Bq.rgb(0xFFD678).opacity(glow), radius: 12)
+            .scaleEffect(scale, anchor: .bottom)
+            .onAppear {
+                guard active, !reduceMotion else { return }
+                scale = 0.2; glow = 0
+                withAnimation(.easeOut(duration: 0.48)) { scale = 1.35; glow = 0.95 }
+                withAnimation(.easeInOut(duration: 0.42).delay(0.48)) { scale = 1; glow = 0.35 }
+            }
     }
 }
 

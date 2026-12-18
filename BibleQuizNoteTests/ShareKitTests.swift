@@ -83,6 +83,10 @@ final class ShareKitTests: XCTestCase {
         XCTAssertEqual(ShareKit.kakaoSpec(s, allowedHosts: hosts).buttons[0].execParams, ["path": "/v/yyu-MD8CUBU8"])
         XCTAssertEqual(KakaoLinkIn.sharedPath("/v/yyu-MD8CUBU8"), "/v/yyu-MD8CUBU8", "앱에서 열기로 받은 짧은 주소")
         XCTAssertNil(KakaoLinkIn.sharedPath("/v/!!"))
+        // 12-18 검수: 안드로이드 허용 목록과 맞춤 — 영상 쇼츠·공유된 구절
+        XCTAssertEqual(KakaoLinkIn.sharedPath("/shorts?video=v-abc&ref=AB12CD34"), "/shorts?video=v-abc&ref=AB12CD34")
+        XCTAssertEqual(KakaoLinkIn.sharedPath("/?verse=45318"), "/?verse=45318")
+        XCTAssertNil(KakaoLinkIn.sharedPath("/?verse="), "빈 구절은 홈이라 열 것이 없다")
     }
 
     func testKakaoLinkInOpensOnlySharedScreens() {

@@ -189,7 +189,7 @@ enum KakaoLinkIn {
 
     private static func matches(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
 
-    /// 바깥에서 받은 앱 경로를 **공유 화면만** 열도록 거른다 — join·gift·decor-share·goldenbell·/?ref·bible·group
+    /// 바깥에서 받은 앱 경로를 **공유 화면만** 열도록 거른다 — join·gift·decor-share·goldenbell·/?ref·/?verse·bible·group·shorts
     /// (gift-pass 는 2026-12-06 부터 받지 않는다 — 선물권 등록은 웹에서, App Store 3.1.1)
     static func sharedPath(_ raw: String?) -> String? {
         guard let raw, raw.count <= 300, raw.hasPrefix("/"), !raw.hasPrefix("//"), !raw.hasPrefix("/\\") else { return nil }
@@ -198,8 +198,10 @@ enum KakaoLinkIn {
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         let ok: Bool
         switch path {
-        case "/": ok = !(q["ref"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty // 홈은 초대 코드가 있을 때만
-        case "/goldenbell", "/group", "/bible": ok = true
+        // 홈은 초대 코드(ref)나 공유된 구절(verse — 그 절 빈칸 퀴즈)이 있을 때만. 안드로이드 InstallReferralLink 와 같다(12-18 검수)
+        case "/": ok = ["ref", "verse"].contains { !(q[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        // 영상 쇼츠 공유(/shorts?video=…) — 12-18 전에는 빠져 있어 「앱에서 열기」가 그 영상으로 가지 않았다
+        case "/goldenbell", "/group", "/bible", "/shorts": ok = true
         default:
             ok = matches(path, #"^/join/[A-Za-z0-9]{1,32}$"#)
                 || matches(path, #"^/gift/[A-Za-z0-9]{1,32}$"#)
