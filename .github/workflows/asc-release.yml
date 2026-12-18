@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "status | prepare | submit"
+        description: "status | prepare | submit | cancel"
         required: true
         default: status
       version:

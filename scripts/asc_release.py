@@ -7,6 +7,7 @@ MODE=prepare  VERSION(예 1.1.33)의 iOS 버전을 찾거나 만들고(수정 �
               KEYWORDS(ko 키워드, 쉼표 구분 100자 이하)·APP_NAME(ko 앱 이름 30자 이하)도 주면 같이 넣는다(2026-12-15)
               STORE_LISTING=yes 면 store/ko/ 의 설명(description.txt)·프로모션 텍스트(promotional.txt)·
               6.9인치 스크린샷(screenshots/*.jpg, 이름순)으로 바꾼다 — 스크린샷은 기존 것을 지우고 순서대로 다시 올린다(2026-12-15)
+MODE=cancel   심사에 낸 묶음(WAITING_FOR_REVIEW)을 거둔다 — 새 빌드로 다시 내기 전(버전은 DEVELOPER_REJECTED 로 고칠 수 있게 된다, 12-18)
 MODE=submit   그 버전을 심사에 제출한다(심사 제출 묶음 → 항목 → submitted=true). 이미 심사 중이면 아무것도 안 한다
 """
 import glob, hashlib, json, os, sys, time, urllib.request, urllib.error
@@ -285,5 +286,24 @@ def submit():
     status()
 
 
+def cancel():
+    # 아직 심사가 시작되지 않은 묶음만 거둔다 — 심사 중(IN_REVIEW)이면 Apple 이 거부할 수 있다
+    s = call("GET", f"/v1/reviewSubmissions?filter[app]={APP_ID}&filter[platform]=IOS&limit=10", ok_missing=True)
+    open_ = [d for d in (s or {}).get("data", []) if d["attributes"].get("state") in ("WAITING_FOR_REVIEW", "IN_REVIEW", "READY_FOR_REVIEW")]
+    if not open_:
+        print("거둘 심사 묶음 없음"); status(); return
+    for d in open_:
+        call("PATCH", f"/v1/reviewSubmissions/{d['id']}", {"data": {"type": "reviewSubmissions", "id": d["id"], "attributes": {"canceled": True}}})
+        print(f"심사 거둠: 묶음 {d['id']}({d['attributes'].get('state')})")
+    # 버전 상태가 고칠 수 있는 값으로 바뀔 때까지 기다린다(보통 수십 초)
+    import time
+    for _ in range(30):
+        v = version_for(create=False)
+        if v and v["상태"] in EDITABLE:
+            print(f"버전 {VERSION} 상태 {v['상태']} — 다시 prepare 가능"); break
+        time.sleep(10)
+    status()
+
+
 if __name__ == "__main__":
-    {"status": status, "prepare": prepare, "submit": submit}[MODE]()
+    {"status": status, "prepare": prepare, "submit": submit, "cancel": cancel}[MODE]()
