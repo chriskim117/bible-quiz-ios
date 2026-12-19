@@ -116,7 +116,7 @@ final class ParityG2Tests: XCTestCase {
     private func newsModel(_ f: NewsFake, _ suite: String) -> GroupNewsModel {
         let d = UserDefaults(suiteName: suite)!
         d.removePersistentDomain(forName: suite)
-        return GroupNewsModel(client: f.client, prefs: GroupBoardPrefs(defaults: d))
+        return GroupNewsModel(client: f.client)
     }
 
     func testNewsFallbackCopyMatchesAndroid() {
@@ -186,7 +186,7 @@ final class ParityG2Tests: XCTestCase {
         await m.load()
         await m.block("n1", authorCode: "CD34")
         XCTAssertEqual(m.notice, "차단하려면 로그인이 필요해요")
-        XCTAssertTrue(m.hiddenAuthors.isEmpty, "안드로이드 공유 게시판은 실패해도 이 기기에서 가리지 않는다")
+        XCTAssertEqual(m.items.map(\.id), ["n1"], "안드로이드 공유 게시판은 실패해도 이 기기에서 가리지 않는다")
         f.replies["POST /api/blocks"] = ok(#"{"ok":true}"#)
         let before = f.calls.filter { $0.method == "GET" }.count
         await m.block("n1", authorCode: "CD34")
@@ -230,7 +230,7 @@ final class ParityG2Tests: XCTestCase {
                                          refresh: {}, defaults: d)
         prompt.present = { model in Task { await model.keep() } }
         prompt.dismiss = {}
-        let m = GroupNewsModel(client: client, prefs: GroupBoardPrefs(defaults: d), nicknamePrompt: prompt)
+        let m = GroupNewsModel(client: client, nicknamePrompt: prompt)
         await m.load()
         let sent = await m.post("새 글")
         XCTAssertTrue(sent, "닉네임을 정한 뒤 다시 보낸 글이 올라간다")

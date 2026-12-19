@@ -223,12 +223,16 @@ final class LibraryCourseModel: ObservableObject {
 
     init(id: String) { self.id = id }
 
-    /// 같은 서가 목록에서 이 책 다음의 덜 심은 책 — 뒤에 없으면 앞에서 찾는다
+    /// 같은 서가 목록에서 이 책 다음 책 — 덜 심은 책이 먼저, 없으면 그다음 책. 이 책뿐이면 nil(안드로이드 Loop.kt CourseNext.pick)
     static func nextCourse(after id: String, in courses: [LibraryCourse]) -> String? {
-        guard let i = courses.firstIndex(where: { $0.id == id }) else { return courses.first { $0.done != true && $0.id != id }?.id }
-        let rest = courses[(i + 1)...] + courses[..<i]
-        return rest.first { $0.done != true }?.id
+        let after: [LibraryCourse]
+        if let i = courses.firstIndex(where: { $0.id == id }) { after = Array(courses[(i + 1)...] + courses[..<i]) } else { after = courses }
+        let others = after.filter { $0.id != id }
+        return (others.first { $0.done != true } ?? others.first)?.id
     }
+
+    /// 코스 → 퀴즈 — 결과 「← 코스로 돌아가기」가 이 코스로 오게 back 을 붙인다(안드로이드 Library.kt LoopReturn.suffix("library", c.id))
+    static func quizPath(_ verseId: Int, course: String) -> String { "/?retry=\(verseId)" + LoopReturn.suffix("library", back: course) }
 
     func loadNext(shelf: String?) async {
         let q = shelf.map { "?shelf=" + GardenNet.enc($0) } ?? ""
@@ -307,12 +311,16 @@ struct LibraryCourseView: View {
                     // 코스 완주 → 암송 인증·다음 코스(말씀 순환 1-5)
                     Button(LoopCopy.courseDoneCert) { go("/cert") }.buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("library.done.cert")
-                    Button(LoopCopy.courseDoneNext) { go(model.nextCourse.map { "/library/\($0)" } ?? "/library?shelf=\(c.shelf ?? "")") }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("library.done.next")
-                        .task(id: c.id) { await model.loadNext(shelf: c.shelf) }
+                        // 다음 코스를 묻는다 — 단추가 아니라 위 단추에 붙여 둔다(다음 책이 없으면 「다음 코스 →」를 그리지 않는다)
+                        .task(id: c.id) { if let shelf = c.shelf, !shelf.isEmpty { await model.loadNext(shelf: shelf) } }
+                    // 같은 서가에 다음 책이 있을 때만(안드로이드 Library.kt next?.let)
+                    if let next = model.nextCourse {
+                        Button(LoopCopy.courseDoneNext) { go("/library/\(next)") }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("library.done.next")
+                    }
                 } else if let next = p.nextVerseId {
-                    Button(planted == 0 ? "이 책 시작하기" : "이어서 풀기") { go("/?retry=\(next)&from=library") }.buttonStyle(PrimaryButtonStyle())
+                    Button(planted == 0 ? "이 책 시작하기" : "이어서 풀기") { go(LibraryCourseModel.quizPath(next, course: c.id)) }.buttonStyle(PrimaryButtonStyle())
                 }
                 Text("퀴즈에서 맞힌 구절이 정원에 심겨요. 심긴 구절이 곧 이 책의 진도예요.").font(.callout).foregroundStyle(Bq.muted)
             }
@@ -333,7 +341,7 @@ struct LibraryCourseView: View {
             HStack {
                 Text((v.planted == true ? "🌱 " : "") + v.reference).font(.body.weight(.bold)).foregroundStyle(Bq.title)
                 Spacer()
-                Button("풀기") { go("/?retry=\(v.id)&from=library") }.buttonStyle(SecondaryButtonStyle()).frame(width: 80)
+                Button("풀기") { go(LibraryCourseModel.quizPath(v.id, course: model.id)) }.buttonStyle(SecondaryButtonStyle()).frame(width: 80)
             }
             Text(v.text).font(Bq.display(17.5, relativeTo: .body)).foregroundStyle(Bq.body).lineSpacing(8)
             if !notes.isEmpty {

@@ -86,6 +86,9 @@ final class HomeModel: ObservableObject {
 
     init(api: ApiClient = .shared) { self.api = api }
 
+    /// 절기 줄 — 서버가 준 만큼 그린다(안드로이드 SeasonSlotsRow 는 slots 를 자르지 않는다. 예전 iOS 는 두 줄로 잘랐다)
+    nonisolated static func seasonRows(_ reply: SeasonSlots) -> [SeasonSlot] { reply.slots }
+
     func load() async {
         let api = self.api
         async let s = api.get("/api/seasons")
@@ -93,7 +96,7 @@ final class HomeModel: ObservableObject {
         await FeatureFlags.shared.refresh()
         // 절기·물 줄 말씀 칸은 덤이다 — 못 불러오면 칸을 숨길 뿐 홈은 그대로 쓴다.
         if case .ok(_, let data) = await s, let slots = ApiClient.decode(SeasonSlots.self, data) {
-            seasons = Array(slots.slots.prefix(2))
+            seasons = Self.seasonRows(slots)
         }
         if case .ok(_, let data) = await d { due = ApiClient.decode(GardenDue.self, data)?.due ?? 0 }
     }
@@ -131,6 +134,8 @@ struct HomeView: View {
     @ObservedObject private var onboarding = Onboarding.shared
     /// 닉네임 확정 창(NicknamePrompt.swift) — 환영 안내 뒤, 홈 팝업 앞
     @ObservedObject private var nicknamePrompt = NicknamePromptModel.shared
+    /// 로그인 직후·초대 착륙 상자(HomeLanding.swift) — 안드로이드 HomeTopSection 맨 위
+    @ObservedObject private var landing = HomeLandingModel.shared
     @State private var path = NavigationPath()
     /// 다시 보일 때 새로 읽기(안드로이드 OnReturn) — 첫 등장은 .task 가 읽는다
     @State private var appeared = false
@@ -174,11 +179,14 @@ struct HomeView: View {
                 await n
             }
             .onAppear {
+                // 한 번 보인 로그인·초대 상자는 다시 돌아오면 걷는다
+                landing.homeAppeared()
                 lastCourse = LibraryLastCourse.read()
                 // 다른 화면·탭에서 돌아오면 로그인·물 줄 말씀·스위치를 다시 읽는다 — 퀴즈에서 물을 주고 오면 줄이 바로 바뀌어야 한다(안드로이드 HomeScreen OnReturn(vm::refresh))
                 if appeared { Task { await refreshOnReturn() } }
                 appeared = true
             }
+            .onDisappear { landing.homeDisappeared() }
             .onChange(of: scenePhase) { p in
                 if p == .active, appeared { Task { await refreshOnReturn() } }
             }
@@ -194,7 +202,7 @@ struct HomeView: View {
             .onChange(of: auth.user?.userCode) { code in
                 // 신년 말씀은 사람 것 — 로그인·로그아웃·계정 바꿈이면 다시 묻는다
                 if newYearWord.userChanged(code) { Task { await newYearWord.load() } }
-                guard code != nil else { return }
+                guard code != nil else { landing.signedOut(); return }
                 Task { await resumeEventAfterLogin() }
             }
             // 2027 신년 말씀 뽑기 화면(③) — 이벤트 전체 화면과 다른 칸에 붙인다(한 칸에 둘을 붙이면 하나가 안 뜬다)
@@ -253,6 +261,13 @@ struct HomeView: View {
                                      close: { banners.closeEvent() })
                     .bqAppearance()
             }
+        }
+        // 로그인 뒤 「이어서 받기」 대상이 아니었다 — 한 번 안내하고 「확인」으로 닫는다(안드로이드 ResumeNotice). 이벤트 화면이 떠 있지 않을 때만
+        .alert(PromoRules.resumeNoticeTitle, isPresented: Binding(get: { banners.resumeNotice != nil && !banners.eventOpen },
+                                                               set: { if !$0 { banners.clearResumeNotice() } })) {
+            Button(PromoRules.resumeNoticeOk, role: .cancel) { banners.clearResumeNotice() }
+        } message: {
+            Text(banners.resumeNotice ?? "")
         }
         // 이벤트 전체 화면은 환영 안내를 기다리지 않는다 — 로그인 상태(손님·회원)를 읽은 뒤, 닉네임 창이 떠 있지 않을 때
         .task(id: eventTrigger) {
@@ -363,9 +378,10 @@ struct HomeView: View {
         }
     }
 
-    /// 퀴즈 위 — 계정 줄·쇼츠 카드
+    /// 퀴즈 위 — (로그인 직후·초대 착륙 상자) · 계정 줄·쇼츠 카드. 상자는 방금 한 일의 답이라 머리줄 바로 아래(안드로이드 HomeTopSection)
     private var topSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HomeLandingBoxes(model: landing, nickname: auth.user?.nickname)
             ForEach(HomeSection.top, id: \.self) { section($0) }
         }
     }
@@ -510,16 +526,11 @@ struct HomeView: View {
     /// 해설은 퀴즈 결과·구절 카드에서 연다
     @ViewBuilder private var deeperCard: some View {
         if HomeDeeper.hasOpened() {
+            // 안드로이드 OpenedCommentaryLink — 굵은 밑줄 글자 링크(BqTextLink strong). 상자·「→」 없이 왼쪽 끝을 본문에 맞춘다
             Button { if let s = openSolved { s() } else { go(HomeDeeper.path) } } label: {
-                HStack {
-                    Text(HomeDeeper.label).font(.body.weight(.semibold))
-                    Spacer()
-                    Text("→")
-                }
-                .foregroundStyle(Bq.accentStrong)
-                .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 48)
-                .background(Bq.card.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Bq.line.opacity(0.7), lineWidth: 1))
+                Text(HomeDeeper.label).font(.body.weight(.semibold)).underline()
+                    .foregroundStyle(Bq.accentStrong)
+                    .frame(minHeight: 48, alignment: .leading)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("home.deeper")

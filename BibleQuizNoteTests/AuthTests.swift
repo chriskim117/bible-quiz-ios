@@ -30,7 +30,8 @@ final class AuthTests: XCTestCase {
     func testLoginOutcomeReadsServerMarkers() {
         XCTAssertEqual(LoginOutcome.message(for: "/?login=ok").ok, true)
         XCTAssertEqual(LoginOutcome.message(for: "/?login=ok&moved=3").text, "로그인했어요.")
-        XCTAssertTrue(LoginOutcome.message(for: "/?login=ok&restored=1").text.contains("되살렸어요"))
+        XCTAssertEqual(LoginOutcome.message(for: "/?login=ok&restored=1").text, "탈퇴가 취소됐어요. 자동결제·알림은 꺼진 채라 필요하면 다시 켜 주세요.",
+                       "안드로이드 LoginLanding.RESTORED 와 같은 글")
         XCTAssertEqual(LoginOutcome.message(for: "/login?error=blocked").ok, false)
         XCTAssertTrue(LoginOutcome.message(for: "/login?error=blocked").text.contains("제한"))
     }

@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// 「내 이용권」 — 안드로이드 NativeAccessScreen(이용권 상태·구독 혜택·구독하기)과 NativeBillingScreen 의 「지금 구독」 카드(Play 구독 관리)를 합친 화면.
-/// 구매는 서버 /api/features 의 appleIap 이 켜졌을 때만 연다. 꺼져 있으면 「구매를 제공하지 않습니다」 한 줄만(웹 결제 안내·링크 없음).
+/// 「내 이용권」 — 안드로이드 NativeAccessScreen(이용권 상태·구독 혜택·구독하기·선물권·초대권 코드 등록·아래 링크 넷)에
+/// App Store 구독의 「지금 구독」 카드(구독 관리)를 더한 화면. 결제 내역·영수증·환불은 따로 된 화면(BillingHistoryView, /settings/billing).
+/// 구매는 서버 /api/features 의 appleIap 이 켜졌을 때만 연다. 꺼져 있으면 「구매를 제공하지 않습니다」 한 줄(웹 결제 주소·링크 없음).
+/// 코드 등록 칸·결제 내역 입구는 2026-12-19 사용자 결정으로 되살렸다(12-06 의 App Store 3.1.1 제외는 사용자 결정이 아니었다).
 /// 「지금 로그인한 계정」 글자 — 안드로이드 NativeBilling.kt AccessAccount 와 같은 모양. iOS 는 Apple 로그인도 있어 수단에 Apple 을 더한다
 enum AccessAccount {
     static func name(nickname: String?, userCode: String?) -> String {
@@ -23,6 +25,7 @@ struct SubscriptionView: View {
     @State private var legal: LegalSheet?
     @State private var loginOpen = false
     @ObservedObject private var auth = AuthModel.shared
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -35,7 +38,8 @@ struct SubscriptionView: View {
                 accountBox
                 statusLine
                 if let sub = store.status?.subscription { currentCard(sub) }
-                if store.iapOn && !store.loading && store.statusError == nil && store.status?.subscription == nil {
+                // Play 보류·일시중지면 새로 사지 않게 가격 카드를 숨긴다(안드로이드 NativeAccessScreen — 서버 prepare 도 막는다)
+                if store.iapOn && !store.loading && store.statusError == nil && store.status?.subscription == nil && store.status?.hold == nil {
                     // 재시도 중이면 새로 사지 않게 — 결제 수단을 고치면 같은 구독이 이어진다(2026-12-16 앱 QA P2-4). 서버도 막는다
                     if let retry = store.status?.appleRetrying {
                         retryCard(retry.message)
@@ -55,6 +59,9 @@ struct SubscriptionView: View {
                         .accessibilityAddTraits(.updatesFrequently)
                 }
                 if store.iapOn { terms }
+                // 받은 코드를 넣는 칸(웹 id=redeem, 안드로이드 「🎟️ 선물권·초대권 코드 등록」) — 등록하면 이용권을 다시 읽는다
+                GardenRedeemFields { Task { await store.load() } }
+                accessLinks
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 32)
@@ -103,7 +110,10 @@ struct SubscriptionView: View {
                     .foregroundStyle(Bq.accent)
             }
         } else if store.status?.subscription == nil && store.status?.lapsedRetry != nil {
-            Text("결제가 안 돼 구독 기능이 잠겨 있어요. 결제수단을 확인해 주세요.").foregroundStyle(Bq.body)
+            Text(StoreCopy.lapsedAccess).foregroundStyle(Bq.body)
+        } else if let hold = store.status?.hold {
+            // Play 보류·일시중지 — 구독 권유 대신 서버 문장(안드로이드는 Play 관리 단추를 더하지만 아이폰에서는 Google Play 를 열 수 없다)
+            Text(hold.message ?? "").foregroundStyle(Bq.body).accessibilityIdentifier("store.playHold")
         } else if let sub = store.status?.subscription {
             VStack(alignment: .leading, spacing: 6) {
                 Text("이용 만료일: \(StoreCopy.date(sub.currentPeriodEnd))").foregroundStyle(Bq.body)
@@ -121,6 +131,25 @@ struct SubscriptionView: View {
         } else {
             Text("로그인 후 이용권을 확인할 수 있어요.").foregroundStyle(Bq.body)
         }
+    }
+
+    /// 안드로이드 NativeAccessScreen 맨 아래 밑줄 링크 넷 — 로그인·결제 내역·고객지원은 쌓고, 퀴즈는 홈으로
+    private var accessLinks: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(StoreCopy.accessLinks, id: \.1) { label, path in
+                if let route = CommonRoute(path: path) {
+                    NavigationLink(value: route) {
+                        Text(label).font(.body).foregroundStyle(Bq.accentStrong).underline()
+                    }
+                } else {
+                    Button { dismiss(); PushRouter.shared.open(url: path) } label: {
+                        Text(label).font(.body).foregroundStyle(Bq.accentStrong).underline()
+                    }
+                }
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("access.links")
     }
 
     /// App Store 결제 재시도 중(혜택 닫힘) — 서버 문장 + 구독 관리(2026-12-16 앱 QA P2-4)

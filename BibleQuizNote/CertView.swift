@@ -442,13 +442,17 @@ struct CertView: View {
                             .background(Bq.amberBg, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     if let t = toast { Text(t).font(.callout).foregroundStyle(Bq.accentStrong).frame(maxWidth: .infinity) }
-                    if model.ready { readyContent } else {
+                    if model.ready {
+                        readyContent
+                        certList.id("certs")
+                        GardenTextLink(title: "← 정원으로") { go("/garden") }.frame(maxWidth: .infinity)
+                        CopyrightFooter()
+                    } else {
+                        // 안드로이드 Cert.kt `!s.ready` — 문구와 「다시 확인하기」 뒤 화면을 끝낸다(인증서 목록·꼬리말을 그리지 않는다)
                         Text(model.busy ? "시험 정보를 확인하고 있어요…" : "시험 정보를 다시 확인해 주세요.").font(.body).foregroundStyle(Bq.body)
                         Button("다시 확인하기") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle()).disabled(model.busy)
+                            .accessibilityIdentifier("cert.retry")
                     }
-                    certList.id("certs")
-                    GardenTextLink(title: "← 정원으로") { go("/garden") }.frame(maxWidth: .infinity)
-                    CopyrightFooter()
                 }
                 .padding(.horizontal, 16).padding(.vertical, 24)
             }

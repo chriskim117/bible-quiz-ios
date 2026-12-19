@@ -25,6 +25,9 @@ enum GroupNewsText {
     static let failed = "공유 게시판을 불러오지 못했어요"
     static let retry = "다시 시도"
     static let tooLong = "1000자까지 쓸 수 있어요"
+    /// 빈 글 — 안드로이드 GroupNewsText.BLANK
+    static let blank = "내용을 적어 주세요"
+    static let loading = "불러오는 중…"
     /// 실패 대체 문구 — 안드로이드 GroupNewsController(post·edit·remove)와 글자 그대로
     static let postFailed = "올리지 못했어요. 잠시 후 다시 시도해 주세요."
     static let editFailed = "고치지 못했어요. 잠시 후 다시 시도해 주세요."
@@ -53,8 +56,8 @@ enum GroupNewsText {
         }
     }
 
-    /// 글자 수 「N/1000」 — 서버와 같이 앞뒤 공백을 뺀 길이
-    static func counter(_ text: String) -> String { "\(GroupNewsRules.clean(text).count)/\(GroupNewsRules.max)" }
+    /// 글자 수 「N/1000」 — 안드로이드 GroupNewsText.counter 와 같이 적은 그대로(공백 포함) 센다
+    static func counter(_ text: String) -> String { "\(text.count)/\(GroupNewsRules.max)" }
 
     /// 서버 오류 문구에 「소식」이 들어가면 「글」로(계약 문구 절)
     static func serverMessage(_ s: String) -> String { s.replacingOccurrences(of: "소식", with: "글") }
@@ -68,6 +71,17 @@ enum GroupNewsRules {
 
     /// 올릴 수 있는가 — 공백 정리 뒤 1~1000자
     static func valid(_ text: String) -> Bool { (1...max).contains(clean(text).count) }
+
+    /// 서버에 보내기 전 문장 — 안드로이드 GroupNewsText.invalid(빈 글·1000자 넘음). 올릴 수 있으면 nil
+    static func invalid(_ text: String) -> String? {
+        let t = clean(text)
+        if t.isEmpty { return GroupNewsText.blank }
+        if t.count > max { return GroupNewsText.tooLong }
+        return nil
+    }
+
+    /// 「올리기」를 누를 수 있는가 — 안드로이드 `!busy && content.isNotBlank()`
+    static func canSubmit(_ text: String, busy: Bool) -> Bool { !busy && !clean(text).isEmpty }
 
     static func canBlock(_ item: GroupNewsItem) -> Bool { item.mine != true }
     static func canReport(_ item: GroupNewsItem) -> Bool { item.mine != true }
@@ -142,7 +156,11 @@ struct GroupNewsClient {
 final class GroupNewsModel: ObservableObject {
     @Published private(set) var items: [GroupNewsItem] = []
     @Published private(set) var loaded = false
+    /// 첫 쪽을 한 번이라도 받았는가 — 못 받았으면 글쓰기 칸 없이 실패 안내만(안드로이드 items == null)
+    @Published private(set) var received = false
     @Published private(set) var failed = false
+    /// 다른 쪽을 받지 못했다 — 목록 아래 한 줄(안드로이드 moreFailed)
+    @Published private(set) var moreFailed = false
     @Published private(set) var total: Int?
     @Published private(set) var isLeader = false
     @Published private(set) var page = 0
@@ -159,26 +177,16 @@ final class GroupNewsModel: ObservableObject {
     func clearEditError() { editError = nil; editErrorId = nil }
     /// 신고·차단·내리기 결과 안내
     @Published var notice: String?
-    @Published private(set) var hiddenAuthors: [String]
 
     private let client: GroupNewsClient
-    private let prefs: GroupBoardPrefs
     /// 닉네임 확정 창(409 NICKNAME_REQUIRED) — nil 이면 앱 공용(NicknamePromptModel.shared). 시험은 바꿔 끼운다
     private let nicknamePrompt: NicknamePromptModel?
 
-    init(client: GroupNewsClient = .live, prefs: GroupBoardPrefs = GroupBoardPrefs(), nicknamePrompt: NicknamePromptModel? = nil) {
+    // 예전에는 나눔 게시판의 「이 기기에서 가린 작성자」를 여기서도 뺐다 — 안드로이드 공유 게시판에는 없는 거름이라 뺐다(2026-12-19).
+    // 차단은 서버가 목록에서 뺀다(block → load)
+    init(client: GroupNewsClient = .live, nicknamePrompt: NicknamePromptModel? = nil) {
         self.client = client
-        self.prefs = prefs
         self.nicknamePrompt = nicknamePrompt
-        self.hiddenAuthors = prefs.hidden()
-    }
-
-    /// 이 기기에서 가린 작성자(차단 실패 때)는 빼고 보인다 — 나눔 게시판과 같은 기록을 쓴다
-    var visible: [GroupNewsItem] {
-        items.filter { item in
-            guard let code = item.authorCode else { return true }
-            return !hiddenAuthors.contains(code)
-        }
     }
 
     var hasMore: Bool { page + 1 < pageCount }
@@ -193,6 +201,8 @@ final class GroupNewsModel: ObservableObject {
             total = p.total ?? items.count
             isLeader = p.isLeader == true
             failed = false
+            moreFailed = false
+            received = true
         } else {
             failed = true
         }
@@ -203,10 +213,11 @@ final class GroupNewsModel: ObservableObject {
     func goPage(_ next: Int) async {
         guard next >= 0, next < pageCount, next != page, !loadingMore else { return }
         loadingMore = true
+        moreFailed = false
         let r = await client.list(page: next)
         loadingMore = false
         guard let p = GroupApi.decode(GroupNewsPage.self, r) else {
-            notice = GroupNewsText.failed
+            moreFailed = true
             return
         }
         items = p.news ?? []
@@ -214,18 +225,14 @@ final class GroupNewsModel: ObservableObject {
         pageCount = max(1, p.pageCount ?? pageCount)
         if let t = p.total { total = t }
         isLeader = p.isLeader == true
-        notice = nil
     }
 
     /// 올리기 — 성공하면 true(입력칸을 비운다)
     func post(_ text: String, notice: Bool = false) async -> Bool {
         let content = GroupNewsRules.clean(text)
-        guard GroupNewsRules.valid(content) else {
-            if content.count > GroupNewsRules.max { error = GroupNewsText.tooLong }
-            return false
-        }
+        if let bad = GroupNewsRules.invalid(content) { error = bad; return false }
         guard !busy else { return false }
-        busy = true; error = nil; self.notice = nil
+        busy = true; error = nil
         let asNotice = isLeader && notice
         // 다른 모임 글쓰기와 같이 닉네임 확정 관문을 거친다 — 정하면 같은 글을 다시 보낸다(R2 P1-2, 안드로이드 postAuthored)
         let noticeFlag: Bool? = isLeader ? notice : nil
@@ -239,10 +246,7 @@ final class GroupNewsModel: ObservableObject {
     /// 고치기 — 성공하면 true
     func update(_ id: String, _ text: String, notice: Bool? = nil) async -> Bool {
         let content = GroupNewsRules.clean(text)
-        guard GroupNewsRules.valid(content) else {
-            if content.count > GroupNewsRules.max { editError = GroupNewsText.tooLong; editErrorId = id }
-            return false
-        }
+        if let bad = GroupNewsRules.invalid(content) { editError = bad; editErrorId = id; return false }
         guard !busy else { return false }
         busy = true; clearEditError(); self.notice = nil
         let r = await client.update(id, content, notice: isLeader ? notice : nil)
@@ -317,58 +321,69 @@ struct GroupNewsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            composer
-            if let n = model.notice { Text(n).font(.subheadline).foregroundStyle(Bq.muted) }
-            list
+            if !model.received {
+                // 첫 쪽을 받기 전 — 글쓰기 칸 없이(안드로이드 items == null)
+                if model.loaded && model.failed {
+                    Text(GroupNewsText.failed).foregroundStyle(Bq.body)
+                    Button(GroupNewsText.retry) { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Text(GroupNewsText.loading).foregroundStyle(Bq.muted)
+                }
+            } else {
+                // 알림 띠는 작성 칸 위(안드로이드 GroupNews: 실패 → 안내 → 작성 칸 → 목록)
+                if model.failed { Text(GroupNewsText.failed).font(.subheadline).foregroundStyle(Bq.muted) }
+                if let n = model.notice { Text(n).font(.subheadline).foregroundStyle(Bq.muted).accessibilityIdentifier("group.news.notice.text") }
+                composer
+                list
+            }
         }
         .task { await model.load() }
         .onChange(of: model.total) { v in onCount(v) }
         .accessibilityIdentifier("group.news")
     }
 
+    /// 안드로이드 NewsComposer — 입력 → (리더만) 공지 스위치 → 글자 수 + 「올리기」 한 줄 → 실패 문장
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             TextField(GroupNewsText.placeholder, text: $text, axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.roundedBorder)
                 .groupLimit($text, GroupNewsRules.max)
+                .disabled(model.busy)
                 .accessibilityLabel(GroupNewsText.placeholder)
-            HStack {
-                Text(GroupNewsText.counter(text)).font(.subheadline).foregroundStyle(Bq.muted)
-                Spacer()
-            }
+                .onChange(of: text) { _ in model.error = nil }
             if model.isLeader {
                 Toggle(GroupNewsText.noticeToggle, isOn: $asNotice)
                     .font(.subheadline).tint(Bq.accent)
+                    .disabled(model.busy)
                     .accessibilityIdentifier("group.news.notice")
             }
-            if let e = model.error { Text(e).font(.subheadline).foregroundStyle(Bq.bad) }
-            Button(GroupNewsText.submit) {
-                Task { if await model.post(text, notice: asNotice) { text = ""; asNotice = false } }
+            HStack(spacing: 8) {
+                Text(GroupNewsText.counter(text)).font(.subheadline).foregroundStyle(Bq.muted)
+                Spacer()
+                Button(GroupNewsText.submit) {
+                    Task { if await model.post(text, notice: asNotice) { text = ""; asNotice = false } }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .frame(width: 110)
+                .disabled(!GroupNewsRules.canSubmit(text, busy: model.busy))
+                .accessibilityIdentifier("group.news.submit")
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(model.busy || !GroupNewsRules.valid(text))
-            .accessibilityIdentifier("group.news.submit")
+            if let e = model.error { Text(e).font(.subheadline).foregroundStyle(Bq.bad) }
         }
     }
 
     @ViewBuilder private var list: some View {
-        if !model.loaded {
-            ProgressView().frame(maxWidth: .infinity)
-        } else if model.failed && model.items.isEmpty {
-            Text(GroupNewsText.failed).foregroundStyle(Bq.body)
-            Button(GroupNewsText.retry) { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
-        } else if model.visible.isEmpty {
-            Text(GroupNewsText.empty).font(.subheadline).foregroundStyle(Bq.muted)
+        if model.items.isEmpty {
+            Text(GroupNewsText.empty).font(.subheadline).foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
         } else {
-            ForEach(model.visible) { item in
+            ForEach(model.items) { item in
                 GroupNewsCard(model: model, item: item)
             }
         }
-        if model.loaded {
-            GroupPager(page: model.page, pageCount: model.pageCount, label: "공유 게시판") { p in Task { await model.goPage(p) } }
-                .disabled(model.loadingMore)
-        }
+        if model.moreFailed { Text(GroupNewsText.failed).font(.subheadline).foregroundStyle(Bq.muted) }
+        GroupPager(page: model.page, pageCount: model.pageCount, label: "공유 게시판") { p in Task { await model.goPage(p) } }
+            .disabled(model.loadingMore)
     }
 }
 
@@ -392,18 +407,17 @@ struct GroupNewsCard: View {
             }
     }
 
-    private var meta: String {
-        let when = GroupDate.postTime(item.createdAt)
-        return [item.author ?? "", when].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     private var card: some View {
         GroupPanel {
+            // 안드로이드 NewsItemCard — 「📌 공지」는 따로 한 줄, 그 아래 작성자(굵게)·시각
+            if item.notice == true {
+                Text(GroupNewsText.noticeBadge).font(.subheadline.weight(.bold)).foregroundStyle(Bq.accentStrong)
+                    .accessibilityIdentifier("group.news.badge")
+            }
             HStack(spacing: 6) {
-                if item.notice == true {
-                    Text(GroupNewsText.noticeBadge).font(.subheadline.weight(.bold)).foregroundStyle(Bq.accentStrong)
-                }
-                Text(meta).font(.subheadline).foregroundStyle(Bq.muted)
+                Text(item.author ?? "").font(.subheadline.weight(.bold)).foregroundStyle(Bq.title).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(GroupDate.postTime(item.createdAt)).font(.subheadline).foregroundStyle(Bq.muted)
             }
             if editing {
                 editor
@@ -434,7 +448,7 @@ struct GroupNewsCard: View {
                     Task { if await model.update(item.id, editText, notice: model.isLeader ? editNotice : nil) { editing = false } }
                 }
                 .buttonStyle(.bordered)
-                .disabled(model.busy || !GroupNewsRules.valid(editText))
+                .disabled(!GroupNewsRules.canSubmit(editText, busy: model.busy))
                 Button(GroupNewsText.cancel) { editing = false; editText = item.content; model.clearEditError() }
                     .buttonStyle(.bordered)
                     .disabled(model.busy)
@@ -454,16 +468,17 @@ struct GroupNewsCard: View {
                         Button(GroupNewsText.cancel, role: .cancel) {}
                     }
             }
-            // 차단 — 남의 글에만(App Store 1.2)
+            // 안드로이드 NewsItemCard 와 같은 차례 — 고치기 · 내리기 · 신고 · 차단(남의 글에만, App Store 1.2)
+            if GroupNewsRules.canReport(item) {
+                Button(GroupNewsText.report) { reporting.toggle() }
+                    .font(.subheadline).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
+                    .accessibilityIdentifier("group.news.report")
+            }
             if GroupNewsRules.canBlock(item) {
                 Button(UserBlockText.button) { confirmBlock = true }
                     .font(.subheadline).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
                     .accessibilityLabel("\(item.author ?? "이 사람") 차단")
                     .accessibilityIdentifier("group.news.block")
-            }
-            if GroupNewsRules.canReport(item) {
-                Button(GroupNewsText.report) { reporting.toggle() }
-                    .font(.subheadline).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
             }
             Spacer(minLength: 0)
         }

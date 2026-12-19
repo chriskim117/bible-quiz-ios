@@ -484,3 +484,32 @@ final class ClientTagTests: XCTestCase {
         XCTAssertEqual(ApiClient.clientTag(version: "1.0.0"), "ios/1.0.0")
     }
 }
+
+/// 12-19 「iOS 는 안드와 같게」 — 말씀·영상 쇼츠 모양·로그인 뒤 돌아오기(안드로이드 Shorts.kt·ShortsVideoFeed.kt·ShortsModels.kt)
+final class ShortsAndroidLookTests: XCTestCase {
+    /// 「로그인하기」 — /login?next=/shorts?start=절, 앱 경로 해석기가 next 를 그대로 돌려준다(LoginNext)
+    func testLoginPathReturnsToVerse() {
+        XCTAssertEqual(ShortsCopy.loginPath(31102), "/login?next=%2Fshorts%3Fstart%3D31102")
+        XCTAssertEqual(CommonRoute(path: ShortsCopy.loginPath(31102)), .login(deleted: false, next: "/shorts?start=31102"))
+        XCTAssertEqual(LoginNext.safe(ShortsCopy.startPath(31102)), "/shorts?start=31102")
+    }
+
+    /// 「더 보기」 그림은 가운데 말줄임표 ⋯(U+22EF) — 말씀·영상 쇼츠 같다
+    func testMoreGlyphIsMidlineEllipsis() {
+        XCTAssertEqual(ShortsCopy.moreGlyph, "⋯")
+        XCTAssertEqual(ShortsCopy.moreGlyph.unicodeScalars.map(\.value), [0x22EF])
+        XCTAssertNotEqual(ShortsCopy.moreGlyph, "…")
+    }
+
+    /// 안드로이드 수치 — 단추·알약·전환·소리 바탕 0.55, ✕ 0.35, 맨 위 칸 48, 위 겹침막 120, 영상 아래 겹침막 200·0.55, 주 알약 글자 333C2E
+    func testLookConstantsMatchAndroid() {
+        XCTAssertEqual(ShortsLook.buttonAlpha, 0.55)
+        XCTAssertEqual(ShortsLook.closeAlpha, 0.35)
+        XCTAssertEqual(ShortsLook.topControl, 48)
+        XCTAssertEqual(ShortsLook.topScrimHeight, 120)
+        XCTAssertEqual(ShortsLook.videoBottomScrimHeight, 200)
+        XCTAssertEqual(ShortsLook.videoBottomScrimAlpha, 0.55)
+        XCTAssertEqual(ShortsLook.primaryPillInk, 0x333C2E)
+        XCTAssertEqual(ShortsLook.topScrim.map { $0.alpha }, [0.45, 0])
+    }
+}

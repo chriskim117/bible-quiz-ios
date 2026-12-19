@@ -92,8 +92,9 @@ enum GardenRouter {
             if parts.count > 1 { return .push(.decorShare(token: parts[1])) }
             return .unknown
         case "gift-pass":
-            // 선물권 등록은 iOS 앱에서 받지 않는다(App Store 3.1.1, 2026-12-06) — 링크는 웹(Safari)에서 등록한다.
-            // 서버 AASA 도 /gift-pass/* 를 앱으로 가로채지 않는다.
+            // 받은 선물권 화면(안드로이드 NativeRoutes 와 같다). 맛보기(/gift-pass/preview)는 웹 화면이다.
+            // 2026-12-19 사용자 결정으로 되살렸다(12-06 의 App Store 3.1.1 제외는 사용자 결정이 아니었다). 서버 AASA 도 /gift-pass/* 를 앱으로 연다.
+            if parts.count > 1, parts[1] != "preview" { return .push(.giftPass(code: parts[1].removingPercentEncoding ?? parts[1], ref: q["ref"])) }
             return .unknown
         case "bible":
             if parts.count > 2, let b = Int(parts[1]), let c = Int(parts[2]) { return .push(.chapter(bookId: b, chapter: c)) }
@@ -321,7 +322,21 @@ struct GardenPager: View {
     var label: String = ""
     var total: Int? = nil
     var unit: String = "개"
+    /// 개수 앞말 — 안드로이드 BqPager 는 「  · 전체 N개」, 돌 보기(StatsScreens)·양 보기(Meadow)는 손으로 그린 「 · 모두 N개」다
+    var style: TotalStyle = .all
     let onPage: (Int) -> Void
+
+    enum TotalStyle { case all, every }
+
+    /// 가운데 글자 — 안드로이드와 글자 그대로(BqPager 는 가운뎃점 앞이 두 칸)
+    static func text(page: Int, pages: Int, total: Int?, unit: String = "개", style: TotalStyle = .all) -> String {
+        let head = "\(page + 1) / \(pages)쪽"
+        guard let total else { return head }
+        switch style {
+        case .all: return head + "  · 전체 \(total.grouped)\(unit)"
+        case .every: return head + " · 모두 \(total)\(unit)"
+        }
+    }
 
     var body: some View {
         if pages > 1 {
@@ -329,7 +344,7 @@ struct GardenPager: View {
                 Button { onPage(page - 1) } label: { Text("‹").font(.title2.weight(.bold)).frame(minWidth: 44, minHeight: 44) }
                     .disabled(page <= 0)
                     .accessibilityLabel("이전 쪽 \(label)")
-                Text("\(page + 1) / \(pages)쪽" + (total.map { " · 모두 \($0.grouped)\(unit)" } ?? ""))
+                Text(Self.text(page: page, pages: pages, total: total, unit: unit, style: style))
                     .font(.footnote).foregroundStyle(Bq.muted)
                 Button { onPage(page + 1) } label: { Text("›").font(.title2.weight(.bold)).frame(minWidth: 44, minHeight: 44) }
                     .disabled(page + 1 >= pages)

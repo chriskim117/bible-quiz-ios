@@ -292,12 +292,47 @@ enum BibleVerseActions {
     static let memorize = "🌱 이 절 외우기 · 맞히면 정원에 심겨요"
     static let journal = "📝 이 절로 묵상 기록"
 
-    /// (문구, 주소) — 외우기는 `/?verse=`, 묵상 기록은 서버 스위치가 켜졌을 때만
-    static func links(verseId: Int, journal journalOn: Bool, quizzable: Bool) -> [(String, String)] {
-        var out: [(String, String)] = []
-        if quizzable { out.append((memorize, "/?verse=\(verseId)")) }
-        if journalOn { out.append((journal, "/account/journal?verseId=\(verseId)")) }
+    // 2026-12-01 말씀 순환 2-1 뒤로 절 링크 줄은 구절 카드 하나를 연다 — 외우기·묵상·선물은 카드 안에 있다.
+    // 위 두 문구는 내 표시(BibleMarks)에 남는다(안드로이드 BibleScreens.kt VERSE_ACTION_* 와 같다).
+
+    /// 고른 절 아래 링크 줄 한 칸 — 구절 카드 열기 또는 주소로 가기
+    enum RowLink: Equatable {
+        case card
+        case open(String)
+    }
+
+    /// 안드로이드 BibleScreens.kt VerseRow — 「이 구절 더 보기」 → 「🎬 쇼츠로 보기」(밖으로 열 수 있을 때만). 문구에 📖 를 붙이지 않는다
+    static func row(verseId: Int, shorts: Bool) -> [(title: String, link: RowLink)] {
+        var out: [(title: String, link: RowLink)] = [(title: LoopCopy.verseCardMore, link: RowLink.card)]
+        if shorts { out.append((title: ShortsCopy.bibleAction, link: RowLink.open(ShortsCopy.startPath(verseId)))) }
         return out
+    }
+}
+
+/// 장 읽기 고정 바 문구 — 안드로이드 BibleScreens.kt ReaderBar. [big] 은 큰 글자(접근성 크기)
+enum BibleReaderCopy {
+    static func hint(narration: Bool, big: Bool) -> String {
+        switch (big, narration) {
+        case (true, true): return "절을 누르면 읽어요."
+        case (true, false): return "스피커를 누르면 읽어요."
+        case (false, true): return "절을 누르면 읽어 드려요. 다시 누르면 멈춰요."
+        case (false, false): return "소리가 꺼져 있어요. 스피커를 누르면 읽어 드려요."
+        }
+    }
+
+    /// 큰 글자에서는 「이어 듣기」만 — 켜짐은 토글 모양과 읽기 도구 값으로
+    static func autoNext(on: Bool, short: Bool) -> String {
+        short ? "이어 듣기" : "이어 듣기 \(on ? "켜짐" : "꺼짐")"
+    }
+
+    /// 절 상태 — 안드로이드 VerseRow status: 듣는 중 · 불러오는 중 · 따라 말해 보세요, 그 밖(멈춤 포함)은 없음.
+    /// 음원을 받는 동안에도 Narrator.playing 은 참이라 「불러오는 중」을 먼저 본다
+    static func verseStatus(isCurrent: Bool, loading: Bool, inGap: Bool, playing: Bool) -> String? {
+        guard isCurrent else { return nil }
+        if loading { return "불러오는 중" }
+        if inGap { return "따라 말해 보세요" }
+        if playing { return "듣는 중" }
+        return nil
     }
 }
 

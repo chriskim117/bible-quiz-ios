@@ -93,6 +93,12 @@ enum PromoRules {
     static let applying = "구독권을 적용하고 있어요…"
     static let checking = "정답을 확인하고 있어요…"
     static let signup = "가입하고 한 달 무료 받기"
+    /// 정답 화면의 손님 단추 — 안드로이드 EventQuiz 「로그인하고 받기」(전체 화면 첫 단추 「가입하고 한 달 무료 받기」와 다르다)
+    static let loginToClaim = "로그인하고 받기"
+    /// 로그인 뒤 「이어서 받기」 대상이 아니었다 — 안드로이드 PromoRules.NOT_ELIGIBLE_AFTER_LOGIN 과 ResumeNotice 판
+    static let notEligibleAfterLogin = "이 계정은 이번 이벤트를 받을 수 없어요. 이벤트가 시작된 뒤 새로 가입했고 구독 중이 아닌 분만, 한 사람에 한 번 받을 수 있어요."
+    static let resumeNoticeTitle = "이벤트 안내"
+    static let resumeNoticeOk = "확인"
     static let later = "나중에"
     static let start = "시작하기"
     static let hint = "힌트 보기"
@@ -151,6 +157,25 @@ enum PromoRules {
     }
 
     // MARK: 전체 화면·이어서 받기
+
+    /// 전체 화면이 첫 단추 「가입하고 한 달 무료 받기」를 보일까 — 손님이고 정답 표가 없고 받지 않았을 때(안드로이드 EventFullscreen).
+    /// 정답 표가 남은 손님(정답을 고른 뒤 로그인하지 않고 돌아옴)은 퀴즈 정답 화면과 「로그인하고 받기」를 본다
+    static func fullScreenSignup(loggedIn: Bool, ui: PromoEventUi) -> Bool {
+        !loggedIn && ui.ticket == nil && ui.phase != .claimed
+    }
+
+    /// 전체 화면의 「나중에」 — 가입 단추 화면은 늘, 퀴즈 화면은 받는 중·받은 뒤가 아닐 때(안드로이드 EventFullscreen)
+    static func fullScreenLater(loggedIn: Bool, ui: PromoEventUi) -> Bool {
+        if fullScreenSignup(loggedIn: loggedIn, ui: ui) { return true }
+        return ui.phase != .claimed && ui.phase != .claiming
+    }
+
+    /// 정답 화면에서 로그인 안내를 그릴 때 함께 보일 상태 문장 — 같은 말(로그인 필요)은 두 번 그리지 않는다(안드로이드 statusMessage, S7)
+    static func loginPromptMessage(_ ui: PromoEventUi) -> String? {
+        guard let m = ui.message else { return nil }
+        if ui.code == "LOGIN_REQUIRED" || m == loginFirst || m == messages["LOGIN_REQUIRED"] { return nil }
+        return m
+    }
 
     /// 전체 화면으로 띄울 이벤트인가(§11-2 ①②④) — 팝업 자리의 event_quiz, 받지 않음(서버·이 기기), 손님이거나 받을 수 있는 회원
     static func fullScreenTarget(_ b: HomeBanner, loggedIn: Bool, claimed: Set<String>) -> Bool {
@@ -355,7 +380,7 @@ struct PromoEventQuizView: View {
     /// 홈 카드 안인가 — 받은 뒤 「내 구독 확인하기」 링크(카드)·「시작하기」(전체 화면)
     var inCard = false
     let go: (String) -> Void
-    /// 「가입하고 한 달 무료 받기」 — 이어서 받기 표 + 로그인 화면
+    /// 정답 화면의 「로그인하고 받기」 — 이어서 받기 표 + 로그인 화면
     let signup: () -> Void
     /// 전체 화면의 「시작하기」(닫기) — 카드는 nil
     let start: (() -> Void)?
@@ -447,9 +472,11 @@ struct PromoEventQuizView: View {
         status("⭕ 정답이에요! " + (picked.map { "「\($0)」" } ?? ""), bold: true)
         if !loggedIn || ui.code == "LOGIN_REQUIRED" {
             Text(PromoRules.loginFirst).font(.body).foregroundStyle(Bq.muted).fixedSize(horizontal: false, vertical: true)
-            Button(PromoRules.signup, action: signup)
+            // 「로그인하고 받기」 — 이어서 받기 표를 남기고 로그인 화면으로(안드로이드 rememberResume + go("/login"))
+            Button(PromoRules.loginToClaim, action: signup)
                 .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("promo.signup")
+                .accessibilityIdentifier("promo.loginToClaim")
+            if let m = PromoRules.loginPromptMessage(ui) { status(m) }
         } else if ui.phase == .claiming || (ui.message == nil && !ui.retryable) {
             HStack(spacing: 8) {
                 ProgressView()
@@ -500,7 +527,7 @@ struct PromoEventQuizView: View {
     }
 }
 
-/// 전체 화면 이벤트(§11-2 ①②④) — 손님은 가입 유도, 회원은 바로 퀴즈. 「나중에」는 이번 실행만 숨긴다(홈 카드는 남는다)
+/// 전체 화면 이벤트(§11-2 ①②④) — 손님은 가입 유도(정답 표가 남은 손님은 정답 화면), 회원은 바로 퀴즈. 「나중에」는 이번 실행만 숨긴다(홈 카드는 남는다)
 struct PromoEventFullScreen: View {
     @ObservedObject var model: HomeBannersModel
     let banner: HomeBanner
@@ -516,15 +543,17 @@ struct PromoEventFullScreen: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HomeBannerBody(banner: banner, go: go)
                     if let e = banner.event {
-                        if loggedIn {
-                            PromoEventQuizView(model: model, event: e, loggedIn: true, go: go,
-                                               signup: { signup(e.code) }, start: close)
-                        } else {
+                        let ui = model.eventUi(e.code)
+                        // 손님(정답 표 없음): 「가입하고 한 달 무료 받기」. 회원·정답 표가 남은 손님: 퀴즈(정답 화면이면 받기 또는 「로그인하고 받기」) — 안드로이드 EventFullscreen
+                        if PromoRules.fullScreenSignup(loggedIn: loggedIn, ui: ui) {
                             Button(PromoRules.signup) { signup(e.code) }
                                 .buttonStyle(PrimaryButtonStyle())
                                 .accessibilityIdentifier("promo.signup")
+                        } else {
+                            PromoEventQuizView(model: model, event: e, loggedIn: loggedIn, go: go,
+                                               signup: { signup(e.code) }, start: close)
                         }
-                        if model.eventUi(e.code).phase != .claimed {
+                        if PromoRules.fullScreenLater(loggedIn: loggedIn, ui: ui) {
                             Button(PromoRules.later, action: close)
                                 .buttonStyle(SecondaryButtonStyle())
                                 .accessibilityIdentifier("promo.later")

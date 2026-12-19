@@ -199,6 +199,8 @@ struct GardenView: View {
     @State private var refresh = 0
     /// 바깥 링크·알림이 연 정원 하위 화면(RootView.open → AppLinkInbox)
     @ObservedObject private var inbox = AppLinkInbox.shared
+    /// 실행 인자 `-gardenPath /stats` 를 이미 열었는가(UI 시험 전용, 한 번만)
+    @State private var launchPathDone = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -229,6 +231,19 @@ struct GardenView: View {
             }
         }
         .environment(\.gardenOpenVerse, { item in sheet = .verse(item) })
+        .task {
+            // UI 시험 전용 — `-gardenPath /stats` 로 띄우면 정원 탭이 그 화면을 한 번 연다.
+            // 새 설치 손님에게 기록 화면 입구는 계정 칸(로그인 뒤)·「오답 노트 보기」(심은 말씀이 있을 때)뿐이다(안드로이드와 같다)
+            guard !launchPathDone, let p = GardenView.launchPath(UserDefaults.standard.string(forKey: "gardenPath")) else { return }
+            launchPathDone = true
+            route(p)
+        }
+    }
+
+    /// 실행 인자로 받은 정원 경로 — 정원 탭 안에 쌓는 화면(push)만 받는다
+    static func launchPath(_ raw: String?) -> String? {
+        guard let raw, raw.hasPrefix("/"), case .push = GardenRouter.action(raw) else { return nil }
+        return raw
     }
 
     private func route(_ raw: String) {
@@ -283,6 +298,8 @@ struct GardenHome: View {
                     .foregroundStyle(Bq.title)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
+                    // UI 시험(FlowUITests.testGardenThenStats)이 정원 화면을 이 표지로 확인한다 — 화면 글자에 기대지 않는다
+                    .accessibilityIdentifier("garden.title")
                 // 2026-12-01 사용자 지시(안드로이드와 같게): 맨 위 말씀 서재 그림(누르면 서재), 그 아래 절기, 「오늘 복습할 말씀」은 맨 아래로
                 // 2026-12-02 사용자 지시: 설명과 심기 단추를 그림 안에 겹친다(글자를 따로 빼지 않는다). 빈 정원은 아래 「첫 구절 심으러 가기」가 같은 일을 한다
                 GardenLibraryBanner { go("/library") }
@@ -294,7 +311,9 @@ struct GardenHome: View {
                 } else {
                     Text("심은 말씀을 불러오고 있어요").foregroundStyle(Bq.muted).frame(maxWidth: .infinity, minHeight: 160)
                 }
-                GardenMoreLinks()
+                // 예전 맨 아래 바로가기 여섯 줄(GardenMoreLinks)은 「iOS 에 모임 탭이 없다」던 때의 것이라 뺐다(2026-12-19, 안드로이드 정원에 없다).
+                // 같은 화면은 안드로이드와 같은 입구로 간다: 내 기록 — 계정 「내 기록 보기」·위 「오답 노트 보기」, 여정 — 홈,
+                // 묵상 기록 — 계정·성경 절 메뉴·여정, 초장·랭킹 — 모임 탭·계정, 성탄까지 25절 — 홈 절기 두 줄(/advent)
             }
             .padding(16)
         }
@@ -360,9 +379,8 @@ struct GardenHome: View {
     }
 
     private var emptyCard: some View {
-        // 안드로이드 빈 정원 카드에는 「내 정원」 제목이 없다. iOS 는 남긴다 — UI 시험(FlowUITests.testGardenThenStats)이 새 설치(빈 정원)에서 이 글자로 화면을 확인한다
+        // 안드로이드 빈 정원 카드와 같이 제목 없이 — UI 시험은 「말씀 정원」 제목의 표지(garden.title)로 화면을 확인한다(2026-12-19)
         VStack(spacing: 12) {
-            Text("내 정원").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
             GardenStageIcon(stage: 0, size: 36)
             Text("아직 심긴 말씀이 없어요.\n퀴즈를 풀어 정답을 맞추면 그 구절이 여기에 심겨요.")
                 .font(.body).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
@@ -489,44 +507,6 @@ struct GardenHome: View {
             Text(Garden.growthSchedule(s.growthPolicy)).font(.callout).foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
         .bqCard()
-    }
-}
-
-/// iOS 에는 모임 탭(M5)이 아직 없다 — 안드로이드가 모임·홈에서 여는 화면을 정원 아래에서 연다. 기록 화면 길은 UI 시험이 누른다(garden.stats).
-struct GardenMoreLinks: View {
-    @Environment(\.gardenGo) private var go
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            row("내 기록 · 오답 노트", "chart.bar", "/stats").accessibilityIdentifier("garden.stats")
-            Divider()
-            row("오늘의 말씀 여정", "map", "/journey")
-            Divider()
-            row("나의 묵상·기도 기록", "book.closed", "/account/journal")
-            Divider()
-            row("선한 목자의 초장", "leaf", "/meadow")
-            Divider()
-            row("랭킹", "trophy", "/ranking")
-            if SeasonAdvent.line() != nil {
-                Divider()
-                row("성탄까지 25절", "sparkles", "/advent")
-            }
-        }
-        .bqCard()
-    }
-
-    private func row(_ title: String, _ icon: String, _ path: String) -> some View {
-        Button { go(path) } label: {
-            HStack {
-                Label(title, systemImage: icon)
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Bq.muted)
-            }
-            .foregroundStyle(Bq.accentStrong)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -713,7 +693,7 @@ struct GardenPlantCell: View {
     }
 }
 
-/// 구절 시트 — 웹 GardenVerseAction·GardenReviewControls. 물주기는 퀴즈(/?retry=)로.
+/// 구절 시트 — 웹 GardenVerseAction·GardenReviewControls. 물주기는 퀴즈(/?retry=)로, 외우기는 새 문제(/?verse=)로.
 struct GardenVerseSheet: View {
     let item: PlantedItem
     let now: Double
@@ -724,10 +704,10 @@ struct GardenVerseSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // 구절 카드(말씀 순환 2-1) — 정원 상태 자리에 물주기 단추를 둔다. 외우기도 물주기와 같은 퀴즈(/?retry=)
+                    // 구절 카드(말씀 순환 2-1) — 정원 상태 자리에 물주기 단추를 둔다. 외우기는 안드로이드 VerseCardSheet 와 같이 고른 절 새 문제(/?verse=)
                     VerseCardBody(target: VerseCardTarget(verseId: item.verseId, reference: item.reference, text: item.text,
                                                           stage: item.stage, nextReviewAt: item.nextReviewAt),
-                                  memorize: { go("/?retry=\($0)") }) {
+                                  memorize: { go(GardenVerseSheet.memorizePath($0)) }) {
                         GardenReviewControls(verseId: item.verseId, stage: item.stage, nextReviewAt: item.nextReviewAt, now: now, go: go)
                     }
                     CopyrightFooter()
@@ -735,11 +715,14 @@ struct GardenVerseSheet: View {
                 .padding(16)
             }
             .background(Bq.page.ignoresSafeArea())
-            .navigationTitle(item.reference)
+            .navigationTitle(VerseCardSheet.title(item.reference))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기", action: close) } }
         }
     }
+
+    /// 구절 카드 「외우기」 — 안드로이드 LoopUi VerseCardSheet 의 go("/?verse=") 와 같다(다시 풀기 /?retry= 가 아니다)
+    static func memorizePath(_ verseId: Int) -> String { "/?verse=\(verseId)" }
 }
 
 /// 단계·물 줄 시각 안내와 복습 단추. 기한 전이면 남은 시간을 보이는 꺼진 단추(서버 시각 기준).

@@ -258,7 +258,7 @@ struct VerseCardSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Bq.page.ignoresSafeArea())
-            .navigationTitle(target.reference)
+            .navigationTitle(Self.title(target.reference))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기", action: close) } }
         }
@@ -266,18 +266,22 @@ struct VerseCardSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    /// 시트 제목 — 안드로이드 VerseCardSheet 머리 「📖 {참조}」와 같다
+    static func title(_ reference: String) -> String { "📖 " + reference }
+
     /// 시트가 내려가는 동안 다른 화면을 띄우면 SwiftUI 가 무시한다 — 내려간 뒤에 부른다
     static func afterDismiss(_ run: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: run)
     }
 }
 
-/// 「이 구절 더 보기」 — 작은 글자 단추(결과·성경 절 메뉴)
+/// 「이 구절 더 보기」 — 결과 「다음 한 걸음」 아래 가운데 밑줄 글자 링크(안드로이드 NextStepBlock 의 BqTextLink(strong) — 「📖」 없이)
 struct VerseCardMoreButton: View {
+    static let title = LoopCopy.verseCardMore
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text("📖 " + LoopCopy.verseCardMore).font(.body.weight(.semibold)).foregroundStyle(Bq.accentStrong).frame(maxWidth: .infinity, minHeight: 44)
+            Text(Self.title).font(.body.weight(.semibold)).underline().foregroundStyle(Bq.accentStrong).frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("versecard.more")

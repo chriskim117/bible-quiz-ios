@@ -418,7 +418,7 @@ final class VerseNotesModel: ObservableObject {
         let r = await GardenNet.get("/api/notes?verseId=\(verseId)&page=\(pageNumber)")
         loading = false
         self.notice = notice
-        if r?.status == 401 { page = nil; error = "로그인이 필요해요."; return }
+        if r?.status == 401 { loginExpired(); return }
         if let r, r.ok, let v = r.decode(NotesPage.self), (v.pageCount ?? 0) > 0,
            ["allowed", "login_required", "premium_required"].contains(v.writeAccess ?? "") {
             page = v
@@ -432,6 +432,16 @@ final class VerseNotesModel: ObservableObject {
         }
     }
 
+    /// 401 — 안드로이드 NotesController.failure 와 같이 목록·입력을 비우고 한 문장으로 알린다
+    static let loginExpiredText = "로그인이 필요해요. 나눔을 다시 불러와 주세요."
+    private func loginExpired() {
+        page = nil; draft = ""; unsaved = nil; notice = nil
+        error = Self.loginExpiredText
+    }
+
+    /// 쪽 넘김 가운데 글자 「n / m」(안드로이드 ResultCards)
+    static func pageLine(page: Int, count: Int) -> String { "\(page + 1) / \(count)" }
+
     func save() async {
         let content = draft.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard (2...120).contains(content.count), page?.canWrite == true, !saving, !loading else { return }
@@ -439,6 +449,7 @@ final class VerseNotesModel: ObservableObject {
         // 닉네임을 아직 안 정했으면(409 NICKNAME_REQUIRED) 확정 창 → 정하면 같은 글을 다시 보낸다, 「나중에」면 입력은 그대로·서버 안내 문장
         let r = await NicknameGate.send({ (r: GardenRaw?) in NicknameGate.isRequired(r) }) { await GardenNet.post("/api/notes", ["verseId": verseId, "content": content]) }
         saving = false
+        if r?.status == 401 { loginExpired(); return }
         if let r, r.ok, let s = r.decode(NoteSaved.self), !(s.id ?? "").isEmpty, s.content == content, let hidden = s.hidden {
             draft = content; unsaved = nil
             await load(pageNumber, notice: hidden ? "저장했지만 숨김 처리된 나눔이라 공개되지 않아요." : "나눔을 저장했어요.")
@@ -457,6 +468,7 @@ final class VerseNotesModel: ObservableObject {
         saving = true; error = nil
         let r = await GardenNet.delete("/api/notes", ["verseId": verseId])
         saving = false
+        if r?.status == 401 { loginExpired(); return }
         if let r, r.ok, r.decode(DecorOk.self)?.ok == true {
             draft = ""; unsaved = nil
             await load(pageNumber, notice: "나눔을 지웠어요.")
@@ -473,6 +485,7 @@ final class VerseNotesModel: ObservableObject {
         saving = true; error = nil
         let r = await GardenNet.post("/api/notes/react", ["noteId": note.id, "kind": next])
         saving = false
+        if r?.status == 401 { loginExpired(); return }
         if let r, r.ok, let rep = r.decode(NoteReactReply.self), let idx = page?.notes.firstIndex(where: { $0.id == note.id }) {
             page?.notes[idx].myReaction = rep.myReaction
             page?.notes[idx].reactions = rep.reactions
@@ -498,6 +511,7 @@ final class VerseNotesModel: ObservableObject {
         saving = true; error = nil
         let r = await GardenNet.post("/api/notes/report", ["noteId": note.id])
         saving = false
+        if r?.status == 401 { loginExpired(); return }
         if let r, r.ok, r.decode(DecorOk.self)?.ok == true {
             await load(pageNumber, notice: "신고를 접수했어요.")
         } else {
@@ -510,6 +524,7 @@ struct VerseNotesCardView: View {
     @StateObject private var model: VerseNotesModel
     @State private var confirmReport: VerseNote?
     @State private var confirmBlock: VerseNote?
+    @State private var loginOpen = false
 
     /// 말씀 쇼츠의 나눔 시트처럼 열자마자 목록을 보일 때 true — 「나눔 열기」 단추를 건너뛴다
     private let autoload: Bool
@@ -545,7 +560,19 @@ struct VerseNotesCardView: View {
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Bq.line, lineWidth: 1))
                 }
                 if let p = model.page {
-                    GardenPager(page: p.page ?? 0, pages: p.pageCount ?? 1, label: "나눔") { n in Task { await model.load(n) } }
+                    // 안드로이드 ResultCards 「‹ 이전 · n / m · 다음 ›」 글자 단추
+                    if (p.pageCount ?? 1) > 1 {
+                        let cur = p.page ?? 0
+                        let count = p.pageCount ?? 1
+                        let busy = model.saving || model.loading
+                        HStack(spacing: 8) {
+                            Button("‹ 이전") { Task { await model.load(cur - 1) } }.disabled(busy || cur <= 0)
+                                .foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
+                            Text(VerseNotesModel.pageLine(page: cur, count: count)).font(.footnote).foregroundStyle(Bq.muted)
+                            Button("다음 ›") { Task { await model.load(cur + 1) } }.disabled(busy || cur + 1 >= count)
+                                .foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
+                        }
+                    }
                     if p.notes.isEmpty {
                         Text("아직 나눔이 없어요. 첫 은혜를 나눠보세요 🌱").font(.body).foregroundStyle(Bq.body)
                     }
@@ -559,6 +586,7 @@ struct VerseNotesCardView: View {
                 Button(UserBlockText.confirmLabel, role: .destructive) { if let n = confirmBlock { Task { await model.block(n) } }; confirmBlock = nil }
                 Button("취소", role: .cancel) { confirmBlock = nil }
             }
+            .sheet(isPresented: $loginOpen, onDismiss: { Task { await model.load(model.page?.page ?? 0) } }) { NotesLoginSheet() }
             .confirmationDialog("이 나눔을 신고할까요? 신고가 쌓이면 자동으로 숨겨져요.", isPresented: Binding(get: { confirmReport != nil }, set: { if !$0 { confirmReport = nil } }), titleVisibility: .visible) {
                 Button("신고", role: .destructive) { if let n = confirmReport { Task { await model.report(n) } }; confirmReport = nil }
                 Button("취소", role: .cancel) { confirmReport = nil }
@@ -587,6 +615,10 @@ struct VerseNotesCardView: View {
             SubscribeCta(from: "group_post")
         case "login_required":
             Text("로그인하면 한 줄 나눔을 남길 수 있어요").font(.footnote).foregroundStyle(Bq.muted)
+            // 글만 있고 갈 곳이 없었다(안드로이드 ResultCards 2026-12-06 검수) — 결과·쇼츠 시트 위에서도 열리게 로그인 시트로 띄우고, 닫히면 다시 읽는다
+            Button("로그인하러 가기") { loginOpen = true }
+                .font(.footnote.weight(.semibold)).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
+                .accessibilityIdentifier("notes.login")
         default:
             EmptyView()
         }
@@ -631,6 +663,23 @@ struct VerseNotesCardView: View {
         .buttonStyle(.plain)
         .disabled(busy)
         .accessibilityLabel("\(label.split(separator: " ").last.map(String.init) ?? label) \(count)명" + (mine ? ", 내가 누름" : ""))
+    }
+}
+
+/// 나눔 카드의 로그인 시트 — 모임 GroupLoginSheet 와 같은 구성(계정 칸 하나), 로그인되면 닫힌다
+private struct NotesLoginSheet: View {
+    @ObservedObject private var auth = AuthModel.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            LoginView(leave: { dismiss() })
+                .commonDestinations()
+                .navigationTitle("로그인")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+                .task { await auth.refresh(shared: true) }
+                .onChange(of: auth.user?.nickname) { n in if n != nil { dismiss() } }
+        }
     }
 }
 

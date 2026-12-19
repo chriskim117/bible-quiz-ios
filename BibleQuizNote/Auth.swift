@@ -37,7 +37,8 @@ enum LoginOutcome {
         let comps = URLComponents(string: "https://x" + (path.hasPrefix("/") ? path : "/" + path))
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if let error = q["error"] { return (false, errorText(error)) }
-        if q["restored"] == "1" { return (true, "탈퇴 신청을 취소하고 계정을 되살렸어요.") }
+        // 탈퇴 취소 — 안드로이드 LoginLanding.RESTORED 와 같은 글(홈 상자도 같은 줄을 쓴다)
+        if q["restored"] == "1" { return (true, LoginLanding.restoredLine) }
         // 옮긴 문제 기록 수(moved=N)는 보이지 않는다(2026-12-14 사용자 결정)
         return (true, "로그인했어요.")
     }
@@ -369,9 +370,11 @@ final class AuthModel: ObservableObject {
 
     /// 로그인 교환의 답({path})을 문장으로 바꾸고 계정 상태를 다시 읽는다 — redeem·apple·kakao 가 같이 쓴다
     private func finishExchange(_ r: ApiResult) async {
+        var okPath: String?
         switch r {
         case .ok(_, let data):
             let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"
+            okPath = p
             message = LoginOutcome.message(for: p).text
         case .http(_, let err):
             message = LoginOutcome.message(for: err?.path ?? "/login?error=oauth_failed").text
@@ -379,6 +382,8 @@ final class AuthModel: ObservableObject {
             message = m
         }
         await refresh()
+        // 홈의 「{닉}님, 로그인했어요 🌿」 상자(안드로이드 HomeTopSection) — 로그인이 확인됐을 때만(HomeLanding.swift)
+        if let p = okPath { HomeLandingModel.shared.noteLogin(path: p, signedIn: me?.user != nil) }
         busy = nil
     }
 
@@ -439,7 +444,10 @@ final class AuthModel: ObservableObject {
         ("price", "가격·결제가 부담됐어요"), ("bugs", "오류가 자주 났어요"), ("privacy", "개인정보·계정이 걱정됐어요"),
         ("other_app", "다른 앱을 쓰게 됐어요"), ("other", "기타"),
     ]
-    nonisolated static let oneDeviceNotice = "한 계정은 한 기기에서만 쓸 수 있어요. 다른 기기에서 로그인하면 이전 기기는 자동으로 로그아웃돼요."
+    /// 안드로이드 ONE_DEVICE_NOTICE(웹 lib/constants)와 같은 첫 문장·끝 문장(2026-12-19 대조 A22). 가운데 「앱으로 로그인할 때 이 휴대폰
+    /// 브라우저에 이미 로그인돼 있던 같은 계정은 함께 유지」는 넣지 않는다 — iOS 로그인 창은 임시 세션(prefersEphemeralWebBrowserSession)이라
+    /// Safari 로그인과 쿠키를 나누지 않아 사실이 아니다(CommonBanners AuthLostText 주석과 같은 이유)
+    nonisolated static let oneDeviceNotice = "한 계정은 한 기기에서 쓸 수 있어요. 다른 기기에서 새로 로그인하면 이전 기기는 로그아웃돼요."
 }
 
 /// 로그인 브라우저를 띄울 창 — 시작할 때(주 스레드) 정해 둔다.

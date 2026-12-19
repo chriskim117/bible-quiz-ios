@@ -143,17 +143,15 @@ private struct BibleIndexView: View {
                     }
                 }
                 if model.shelves.isEmpty && model.error == nil {
-                    ProgressView("성경을 펼치고 있어요").frame(maxWidth: .infinity).padding(24)
+                    // 안드로이드 BibleIndex — 기도하는 예수님 그림(JesusLoading, 「불러오는 중」)
+                    JesusLoadingView()
                 }
                 if !model.shelves.isEmpty {
                     BibleBookSearchBox(books: model.allBooks)
                     ForEach(model.shelves, id: \.testament) { shelf in
                         BibleShelfGroup(shelf: shelf)
                     }
-                    Text(Copyright.notice)
-                        .font(.footnote)
-                        .foregroundStyle(Bq.muted)
-                        .padding(.top, 8)
+                    BibleCopyrightNotice()
                 }
             }
             .padding(.horizontal, 16)
@@ -528,6 +526,7 @@ struct ChapterView: View {
     @EnvironmentObject private var features: BibleFeatureStore
     @Environment(\.textScale) private var scale
     @Environment(\.bibleNav) private var nav
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("bible.narrationOn") private var narrationOn = false
     @State private var autoNext = false
     @State private var repeats = 1
@@ -545,21 +544,22 @@ struct ChapterView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Color.clear.frame(height: 1).id("top")
                     if let c = model.chapter {
-                        BibleEditionChoices(bookId: c.book.id, chapter: c.chapter, enabled: features.features.parallelOn)
+                        BibleEditionChoices(bookId: c.book.id, chapter: c.chapter)
                     }
                 LazyVStack(alignment: .leading, spacing: 6) {
                     if let c = model.chapter {
                         if features.features.listeningOn { listeningCard(c) }
                         ForEach(c.verses) { v in
                             BibleVerseRow(verse: v, chapter: c, model: model, narrator: narrator, narrationOn: narrationOn,
-                                          marksOn: marksOn, journalOn: features.features.journalOn, leader: features.leader,
+                                          marksOn: marksOn, leader: features.leader,
                                           bodySize: scale.bodySize, onTap: { tap(v, c) }, onListen: { listen(from: v.id, c, continuing: true) })
                                 .id(v.id)
                         }
                         if let h = c.endHeading, !h.isEmpty {
                             Text(h).font(Bq.display(19, relativeTo: .headline)).foregroundStyle(Bq.title).padding(.vertical, 12)
                         }
-                        CopyrightFooter()
+                        // 장 읽기만 낭독 고지까지 세 줄(안드로이드 BibleScreens.kt CopyrightFooter())
+                        CopyrightFooter(narration: true)
                     } else if let error = model.error {
                         Text(error).foregroundStyle(Bq.amberFg)
                         Button("다시 시도") { Task { await model.load(marksOn: marksOn) } }.buttonStyle(SecondaryButtonStyle())
@@ -621,7 +621,7 @@ struct ChapterView: View {
     private var readerBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                navButton("‹ 이전 장", label: "이전 장", target: model.chapter?.prev)
+                navButton(big ? "‹" : "‹ 이전 장", label: "이전 장", target: model.chapter?.prev)
                 Spacer(minLength: 0)
                 if let c = model.chapter {
                     Button { nav.go("/bible/\(c.book.id)") } label: {
@@ -633,32 +633,23 @@ struct ChapterView: View {
                     Text(" / \(c.chapterCount)").font(.body.weight(.medium)).foregroundStyle(Bq.muted).fixedSize()
                 }
                 Spacer(minLength: 0)
-                navButton("다음 장 ›", label: "다음 장", target: model.chapter?.next)
+                navButton(big ? "›" : "다음 장 ›", label: "다음 장", target: model.chapter?.next)
             }
-            HStack(spacing: 8) {
-                Button { autoNext.toggle() } label: {
-                    HStack(spacing: 8) {
-                        Capsule().fill(autoNext ? Color.white.opacity(0.4) : Bq.line)
-                            .frame(width: 28, height: 16)
-                            .overlay(Circle().fill(Color.white).frame(width: 12, height: 12).padding(2), alignment: autoNext ? .trailing : .leading)
-                        Text("이어 듣기 \(autoNext ? "켜짐" : "꺼짐")").font(.body.weight(.semibold)).lineLimit(1)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .foregroundStyle(autoNext ? Bq.onAccent : Bq.accentStrong)
-                    .background(autoNext ? Bq.accent : Bq.card, in: Capsule())
-                    .overlay(Capsule().stroke(Bq.line, lineWidth: autoNext ? 0 : 1))
+            // 줄이 모자라면 「■ 정지」가 다음 줄로 내려간다(안드로이드 FlowRow SpaceBetween)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    autoNextSwitch
+                    Spacer(minLength: 0)
+                    stopPill
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("이어 듣기")
-                .accessibilityValue(autoNext ? "켜짐" : "꺼짐")
-                Spacer(minLength: 0)
-                BiblePill(title: "■ 정지", enabled: mine) { narrator.stop() }
-                    .accessibilityLabel("정지")
+                VStack(alignment: .leading, spacing: 6) {
+                    autoNextSwitch
+                    stopPill
+                }
             }
             HStack(spacing: 8) {
-                Text(narrationOn ? "절을 누르면 읽어 드려요. 다시 누르면 멈춰요." : "소리가 꺼져 있어요. 스피커를 누르면 읽어 드려요.")
-                    .font(.subheadline.weight(.semibold))
+                Text(BibleReaderCopy.hint(narration: narrationOn, big: big))
+                    .font(big ? .subheadline : .subheadline.weight(.semibold))
                     .foregroundStyle(Bq.title)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
@@ -681,6 +672,34 @@ struct ChapterView: View {
         .background(Bq.page.opacity(0.97))
         .overlay(Rectangle().fill(Bq.line.opacity(0.7)).frame(height: 1), alignment: .bottom)
     }
+
+    /// 이어 듣기 스위치 — 큰 글자에서는 「이어 듣기」만(안드로이드 AutoNextSwitch short)
+    private var autoNextSwitch: some View {
+        Button { autoNext.toggle() } label: {
+            HStack(spacing: 8) {
+                Capsule().fill(autoNext ? Color.white.opacity(0.4) : Bq.line)
+                    .frame(width: 28, height: 16)
+                    .overlay(Circle().fill(Color.white).frame(width: 12, height: 12).padding(2), alignment: autoNext ? .trailing : .leading)
+                Text(BibleReaderCopy.autoNext(on: autoNext, short: big)).font(.body.weight(.semibold)).lineLimit(1)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .foregroundStyle(autoNext ? Bq.onAccent : Bq.accentStrong)
+            .background(autoNext ? Bq.accent : Bq.card, in: Capsule())
+            .overlay(Capsule().stroke(Bq.line, lineWidth: autoNext ? 0 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("이어 듣기")
+        .accessibilityValue(autoNext ? "켜짐" : "꺼짐")
+    }
+
+    private var stopPill: some View {
+        BiblePill(title: "■ 정지", enabled: mine) { narrator.stop() }
+            .accessibilityLabel("정지")
+    }
+
+    /// 큰 글자(접근성 크기) — 이전/다음 장을 ‹ › 로 줄이고 안내를 짧게(안드로이드 BqFontScale.large, 11-20 딥다이브 2번)
+    private var big: Bool { typeSize >= .accessibility1 }
 
     private func navButton(_ text: String, label: String, target: ChapterRef?) -> some View {
         Button {
@@ -808,7 +827,6 @@ private struct BibleVerseRow: View {
     @ObservedObject var narrator: Narrator
     let narrationOn: Bool
     let marksOn: Bool
-    let journalOn: Bool
     let leader: Bool
     let bodySize: CGFloat
     let onTap: () -> Void
@@ -821,10 +839,10 @@ private struct BibleVerseRow: View {
 
     private var v: BibleVerse { verse }
     private var selected: Bool { model.selected == v.id }
+    /// 안드로이드 VerseRow — 듣는 중 · 불러오는 중 · 따라 말해 보세요(멈춤은 표시하지 않는다)
     private var status: String? {
-        guard narrator.current == v.id else { return nil }
-        if narrator.inGap { return "따라 말해 보세요" }
-        return narrator.playing ? "듣는 중" : "멈춤"
+        BibleReaderCopy.verseStatus(isCurrent: narrator.current == v.id, loading: narrator.loading,
+                                    inGap: narrator.inGap, playing: narrator.playing)
     }
 
     var body: some View {
@@ -900,27 +918,16 @@ private struct BibleVerseRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        // 「쇼츠로 보기」(안드로이드 VERSE_ACTION_SHORTS) — 그 절부터 말씀 쇼츠를 연다(/shorts?start=)
-        let links = nav.canOpenOutside
-            ? BibleVerseActions.links(verseId: v.id, journal: journalOn, quizzable: v.canQuiz) + [(ShortsCopy.bibleAction, ShortsCopy.startPath(v.id))]
-            : []
-        if !links.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(links.enumerated()), id: \.offset) { item in
-                    BibleTextLink(title: item.element.0, strong: true) { nav.go(item.element.1) }
-                }
-                BibleTextLink(title: "📖 " + LoopCopy.verseCardMore, strong: true) { openCard() }
-                    .accessibilityIdentifier("versecard.more")
-            }
-            .padding(.leading, 4)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(v.labelText)절로 할 수 있는 일")
+        // 말씀 순환 2-1(2026-12-01, 안드로이드 BibleScreens.kt VerseRow): 「이 구절 더 보기」 → 「🎬 쇼츠로 보기」 둘뿐이다.
+        // 외우기·묵상·선물은 구절 카드 안에 있다. 쇼츠는 그 절부터(/shorts?start=), 밖으로 열 수 없는 자리에서는 두지 않는다
+        // 한 줄(안드로이드 FlowRow 가로 16)에 안 들어가면(큰 글자) 세로로 — 글자가 잘리지 않게
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) { verseLinks }
+            VStack(alignment: .leading, spacing: 0) { verseLinks }
         }
-        if links.isEmpty {
-            BibleTextLink(title: "📖 " + LoopCopy.verseCardMore, strong: true) { openCard() }
-                .padding(.leading, 4)
-                .accessibilityIdentifier("versecard.more")
-        }
+        .padding(.leading, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(v.labelText)절로 할 수 있는 일")
         if marksOn {
             HStack(spacing: 0) {
                 Text("🖍")
@@ -943,6 +950,19 @@ private struct BibleVerseRow: View {
             .padding(.leading, 4)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(v.labelText)절 형광펜")
+        }
+    }
+
+    @ViewBuilder private var verseLinks: some View {
+        ForEach(Array(BibleVerseActions.row(verseId: v.id, shorts: nav.canOpenOutside).enumerated()), id: \.offset) { item in
+            switch item.element.link {
+            case .card:
+                BibleTextLink(title: item.element.title, strong: true) { openCard() }
+                    .accessibilityIdentifier("versecard.more")
+            case .open(let path):
+                BibleTextLink(title: item.element.title, strong: true) { nav.go(path) }
+                    .accessibilityIdentifier("verse.shorts")
+            }
         }
     }
 
