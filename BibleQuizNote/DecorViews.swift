@@ -153,8 +153,8 @@ enum DecorText {
         if let left, left <= 0 { return "다 걸었어요" }
         return affordHint(item, balance: balance, pro: pro)
     }
-    /** 성탄 거실 아이템의 남은 자리 줄 */
-    static func slotLine(_ left: Int) -> String { left > 0 ? "\(left)자리 남음" : "" }
+    /** 성탄 거실 아이템의 남은 자리 줄 — 장식 설명(hint)을 붙인다(안드로이드 Decor.kt 「n자리 남음 · {hint}」) */
+    static func slotLine(_ left: Int, hint: String?) -> String { left > 0 ? "\(left)자리 남음 · \(hint ?? "")" : "" }
     /** 산 뒤 안내 — 거실에는 「걸었어요」(웹 DecorPanel) */
     static func bought(_ item: DecorItem, place: String) -> String {
         place == XmasRoom.place ? "\(item.label)을(를) 걸었어요" : "\(item.label) 장식을 놓았어요"
@@ -181,13 +181,15 @@ final class DecorModel: ObservableObject {
     @Published var selected: String?
     /// 방금 건 장식의 id — 성탄 거실에서 그 장식만 튀어나오며 빛난다(12-18)
     @Published var fresh: String?
+    /// 지금 그린 것이 저장본(지난번 응답)뿐인가 — 서버 답을 받기 전에는 사기·정돈을 막는다(안드로이드 DecorState.stale)
+    @Published private(set) var stale = false
     private var epoch = 0
 
     init(place: String = "garden") { self.basePlace = place; self.place = place }
 
     private func reset() {
         epoch += 1
-        season = nil; decor = nil; failed = false; busy = false; message = nil
+        season = nil; decor = nil; failed = false; busy = false; message = nil; stale = false
         shares = []; sharesLoaded = false; sharesFailed = false; loggedOut = false; selected = nil
     }
 
@@ -217,6 +219,7 @@ final class DecorModel: ObservableObject {
         place = want
         season = s
         decor = v
+        stale = true
     }
 
     /// 다시 받는다 — 지난 그림(절기·장식)은 비우지 않고 두었다가 새 값으로 덮는다(12-15: 탭에 돌아올 때마다 카드가 접혔다 펴졌다).
@@ -238,7 +241,7 @@ final class DecorModel: ObservableObject {
         }
         var r = await decorResult
         guard stamp == epoch else { return }
-        if s == nil { season = nil; decor = nil; failed = true; return }
+        if s == nil { season = nil; decor = nil; stale = false; failed = true; return }
         let want = target(for: s)
         if want != guess {
             r = await ApiClient.shared.get("/api/meadow/decor?place=\(want)")
@@ -248,12 +251,13 @@ final class DecorModel: ObservableObject {
             place = want
             season = s
             decor = v
+            stale = false
             if let owner = snapshotOwner {
                 ScreenSnapshotStore.shared.put(owner: owner, key: decorSnapshotKey(want), data: d)
                 if let seasonData { ScreenSnapshotStore.shared.put(owner: owner, key: Self.seasonSnapshotKey, data: seasonData) }
             }
         } else {
-            season = nil; decor = nil
+            season = nil; decor = nil; stale = false
             failed = true
         }
     }
@@ -265,7 +269,7 @@ final class DecorModel: ObservableObject {
     }
 
     func buy(_ item: DecorItem) async {
-        guard !busy, decor?.items.contains(where: { $0.id == item.id }) == true else { return }
+        guard !busy, !stale, decor?.items.contains(where: { $0.id == item.id }) == true else { return }
         let stamp = epoch
         busy = true; message = nil
         let r = await GardenNet.post("/api/meadow/decor", ["itemId": item.id, "place": place])
@@ -286,7 +290,7 @@ final class DecorModel: ObservableObject {
     }
 
     func arrange() async {
-        guard !busy, decor != nil else { return }
+        guard !busy, !stale, decor != nil else { return }
         let stamp = epoch
         busy = true; message = nil
         let r = await GardenNet.patch("/api/meadow/decor", ["place": place])
@@ -675,7 +679,8 @@ struct DecorPanel: View {
             if !xmas {
                 Button(model.busy ? "정돈 중…" : "자동 정돈 · 무료") { Task { await model.arrange() } }
                     .buttonStyle(SecondaryButtonStyle())
-                    .disabled(model.busy)
+                    // 저장본(지난번 그림)만 보이는 동안은 누르지 못한다 — 서버 답을 받은 뒤에(안드로이드 DecorState.stale)
+                    .disabled(model.busy || model.stale)
             }
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(d.items) { item in
@@ -687,7 +692,7 @@ struct DecorPanel: View {
                             Text("\(item.cost ?? 0) 달란트").font(.footnote).foregroundStyle(Bq.muted)
                             Text(DecorText.itemStatus(item, balance: balance, pro: pro, left: left)).font(.footnote).foregroundStyle(Bq.muted)
                             if let left, left > 0 {
-                                Text(DecorText.slotLine(left)).font(.footnote).foregroundStyle(Bq.muted)
+                                Text(DecorText.slotLine(left, hint: item.hint)).font(.footnote).foregroundStyle(Bq.muted)
                             }
                         }
                         .multilineTextAlignment(.center)
@@ -697,7 +702,7 @@ struct DecorPanel: View {
                         .opacity(can ? 1 : 0.5)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!can || model.busy)
+                    .disabled(!can || model.busy || model.stale)
                 }
             }
             if let m = model.message { Text(m).font(.callout).foregroundStyle(Bq.body) }

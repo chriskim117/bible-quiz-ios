@@ -37,6 +37,15 @@ enum LoginCopy {
     static func ready(loginAvailable: Bool, server: Bool?) -> Bool { loginAvailable && server == true }
     /// 게스트 상자 — 정보를 받았고 카카오·구글 모두 닫혔을 때
     static func showGuestPanel(loaded: Bool, kakao: Bool, google: Bool) -> Bool { loaded && !kakao && !google }
+
+    /// 이용 제한으로 로그인이 막혔을 때 고정 문구 아래 두 줄(기간·사유) — 안드로이드 Login.kt BlockNoticeBox(웹 data-block-notice).
+    /// 막힘(error=blocked)을 알린 직후이고 서버 /api/auth/me 의 blockNotice 에 period·reason 이 다 있을 때만
+    static func blockLines(message: String?, notice: [String: String]?) -> (period: String, reason: String)? {
+        guard message == LoginOutcome.errorText("blocked"),
+              let period = notice?["period"], let reason = notice?["reason"],
+              !period.trimmingCharacters(in: .whitespaces).isEmpty, !reason.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return (period, reason)
+    }
 }
 
 /// 「내 계정」·「로그인」의 문 — 로그인했으면 내 계정, 아니면 로그인 화면. deleted 는 탈퇴 직후의 30일 복구 안내
@@ -164,6 +173,8 @@ struct LoginView: View {
                     .onLongPressGesture { if reviewOpen { showReview = true } }
                 if auth.me?.revoked == true && auth.message == nil { notice(LoginCopy.revoked) }
                 if let m = auth.message { notice(m) }
+                // 웹 data-block-notice — 고정 문구 아래 기간·사유 두 줄(왼쪽 정렬, 안드로이드 BlockNoticeBox)
+                if let block = LoginCopy.blockLines(message: auth.message, notice: auth.me?.blockNotice) { blockBox(block) }
                 buttons
                 if deleted { deletedPanel }
                 Button(LoginCopy.back) { leaveNow() }
@@ -275,6 +286,20 @@ struct LoginView: View {
             .frame(maxWidth: 320)
             .padding(.top, 16)
             .accessibilityIdentifier("login.deleted")
+    }
+
+    private func blockBox(_ block: (period: String, reason: String)) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(block.period).font(.body)
+            Text(block.reason).font(.body)
+        }
+        .foregroundStyle(Bq.amberFg)
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: 320, alignment: .leading)
+        .background(Bq.amberBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("login.blockNotice")
     }
 
     private func notice(_ text: String) -> some View {

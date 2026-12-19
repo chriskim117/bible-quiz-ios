@@ -55,6 +55,8 @@ enum CommentaryShortsCopy {
     static let failed = "해설을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
     static let loading = "해설을 준비하고 있어요"
     static let fullTitle = "말씀 더 깊이"
+    /// 한도·준비 중 카드의 닫기 단추 — 안드로이드 CommentaryShortsPlayer 「닫기」(✕ 의 읽기 이름 close 와 다르다)
+    static let closeButton = "닫기"
     /// SubscribeCta 의 자리 이름(SubscribeGate.from 모양)
     static let subscribeFrom = "commentary_shorts"
 
@@ -67,6 +69,21 @@ enum CommentaryShortsRules {
     /// 배경 그림 확대 — 10초에 1.0 → 1.08
     static let zoomSeconds = 10.0
     static let zoomTo: CGFloat = 1.08
+    /// 그림이 없을 때의 바탕(안드로이드 BqTokens.Sage800)과 글 뒤 어두운 막(검정 알파, 안드로이드 CAPTION_SCRIM)
+    static let backdrop: UInt32 = 0x333C2E
+    static let scrim = 0.64
+
+    /// 상태 카드의 단추 — 안드로이드 CommentaryShortsPlayer: 한도 = 구독하기·닫기, 준비 중 = 닫기, 실패 = 다시 시도만
+    enum CardAction: Equatable { case subscribe, close, retry }
+
+    static func cardActions(_ phase: CommentaryShortsModel.Phase) -> [CardAction] {
+        switch phase {
+        case .limit: return [.subscribe, .close]
+        case .missing: return [.close]
+        case .failed: return [.retry]
+        case .loading, .ready: return []
+        }
+    }
 
     static func path(_ verseId: Int) -> String { "/api/shorts/commentary?verseId=\(verseId)" }
 
@@ -229,6 +246,8 @@ struct CommentaryShortsLaunch: Identifiable, Equatable {
 struct CommentaryShortsView: View {
     let launch: CommentaryShortsLaunch
     let close: () -> Void
+    /// 「해설 전문 보기」 — 안드로이드처럼 이 화면을 닫고 쇼츠의 「말씀 더 깊이」 시트를 연다(ShortsView 가 넘긴다). nil 이면 이 화면 위 시트로
+    var openFull: ((Int) -> Void)? = nil
 
     @StateObject private var model: CommentaryShortsModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -238,9 +257,10 @@ struct CommentaryShortsView: View {
     @State private var layout: CommentaryPages.Layout?
     @State private var page = 0
 
-    init(launch: CommentaryShortsLaunch, close: @escaping () -> Void) {
+    init(launch: CommentaryShortsLaunch, close: @escaping () -> Void, openFull: ((Int) -> Void)? = nil) {
         self.launch = launch
         self.close = close
+        self.openFull = openFull
         _model = StateObject(wrappedValue: CommentaryShortsModel(verseId: launch.verseId))
     }
 
@@ -281,68 +301,54 @@ struct CommentaryShortsView: View {
                     .scaleEffect(zoom)
                     .clipped()
             } else {
-                Bq.rgb(0x1F2A1C)
+                Bq.rgb(CommentaryShortsRules.backdrop)
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-        Color.black.opacity(0.62)
+        Color.black.opacity(CommentaryShortsRules.scrim)
             .ignoresSafeArea()
             .accessibilityHidden(true)
     }
 
+    /// ✕ · 그 옆 구절 위치(맨글자, 해설을 받은 뒤에만) — 안드로이드 CommentaryShortsPlayer 윗줄
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             Button(action: done) {
                 Text("✕")
                     .font(.body.weight(.bold))
                     .foregroundStyle(Color.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.black.opacity(0.35), in: Circle())
+                    .frame(width: ShortsLook.topControl, height: ShortsLook.topControl)
+                    .background(Color.black.opacity(ShortsLook.buttonAlpha), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(CommentaryShortsCopy.close)
             .accessibilityIdentifier("commentary-shorts.close")
-            Spacer(minLength: 0)
-            if !launch.reference.isEmpty {
-                Text(launch.reference)
-                    .font(.footnote.weight(.semibold))
+            if model.phase == .ready, let ref = model.short?.reference, !ref.isEmpty {
+                Text(ref)
+                    .font(.body.weight(.bold))
                     .foregroundStyle(Color.white.opacity(0.92))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.22), in: Capsule())
+                    .lineLimit(1)
+                    .accessibilityIdentifier("commentary-shorts.reference")
             }
+            Spacer(minLength: 0)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 16)
-        .padding(.top, 8)
+        .padding(16)
     }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            centered {
-                VStack(spacing: 12) {
-                    ProgressView().tint(.white)
-                    Text(CommentaryShortsCopy.loading).font(.body).foregroundStyle(Color.white.opacity(0.9))
-                }
-            }
+            // 안드로이드와 같이 도는 표시만(문장 없음)
+            centered { ProgressView().tint(.white).accessibilityLabel(CommentaryShortsCopy.loading) }
         case .ready:
             reader
         case .limit(let message):
-            centered {
-                notice(message) { SubscribeCta(from: CommentaryShortsCopy.subscribeFrom, strong: true) }
-            }
+            centered { notice(message) }
         case .missing:
-            centered { notice(CommentaryShortsCopy.missing) { EmptyView() } }
+            centered { notice(CommentaryShortsCopy.missing) }
         case .failed(let message):
-            centered {
-                notice(message) {
-                    Button(CommentaryShortsCopy.retry) { Task { await model.retry() } }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .frame(maxWidth: 280)
-                }
-            }
+            centered { notice(message) }
         }
     }
 
@@ -417,7 +423,7 @@ struct CommentaryShortsView: View {
                         .accessibilityIdentifier("commentary-shorts.next")
                 }
             }
-            Button(CommentaryShortsCopy.full) { fullOpen = true }
+            Button(CommentaryShortsCopy.full) { openFullCommentary() }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("commentary-shorts.full")
             if model.freeUser {
@@ -434,18 +440,44 @@ struct CommentaryShortsView: View {
         .padding(.bottom, 16)
     }
 
-    private func notice<Action: View>(_ text: String, @ViewBuilder action: () -> Action) -> some View {
+    /// 「해설 전문 보기」 — 안드로이드 openFullCommentary: 이 화면을 닫고 쇼츠의 「말씀 더 깊이」 시트
+    private func openFullCommentary() {
+        guard let openFull else { fullOpen = true; return }
+        let verseId = launch.verseId
+        done()
+        openFull(verseId)
+    }
+
+    /// 한도·준비 중·실패 — 흰 카드(본문색 글, 가운데) 안에 단추(안드로이드 PlayerCard·CardText, 너비 480까지)
+    private func notice(_ text: String) -> some View {
         VStack(spacing: 12) {
             Text(text)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color.white)
+                .font(.body)
+                .foregroundStyle(Bq.body)
                 .multilineTextAlignment(.center)
-            action()
-            Button(CommentaryShortsCopy.close, action: done)
-                .buttonStyle(SecondaryButtonStyle())
-                .frame(maxWidth: 280)
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(CommentaryShortsRules.cardActions(model.phase), id: \.self) { action in
+                switch action {
+                case .subscribe:
+                    SubscribeCta(from: CommentaryShortsCopy.subscribeFrom, strong: true)
+                case .close:
+                    Button(CommentaryShortsCopy.closeButton, action: done)
+                        .buttonStyle(SecondaryButtonStyle())
+                        .frame(maxWidth: 280)
+                        .accessibilityIdentifier("commentary-shorts.card-close")
+                case .retry:
+                    Button(CommentaryShortsCopy.retry) { Task { await model.retry() } }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .frame(maxWidth: 280)
+                        .accessibilityIdentifier("commentary-shorts.retry")
+                }
+            }
         }
-        .padding(24)
+        .bqCard()
+        .frame(maxWidth: 480)
+        .padding(16)
+        .accessibilityIdentifier("commentary-shorts.card")
     }
 
     private var fullSheet: some View {

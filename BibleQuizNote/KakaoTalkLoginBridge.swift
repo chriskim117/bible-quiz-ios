@@ -36,6 +36,8 @@ enum KakaoTalkLoginBridge {
     nonisolated static let talkAuthProbe = "kakaokompassauth://authorize"
 
     private static var pending: CheckedContinuation<KakaoTalkLogin.Outcome, Never>?
+    /// 마지막 실패의 종류 이름(예: client_NotSupported·auth_Misconfigured·no_token) — 기록용, 토큰·메시지 원문은 담지 않는다
+    private(set) static var lastFailure: String?
     /// 카카오톡에서 돌아오는 주소(kakao{키}://oauth)를 받았는가 — 받았으면 SDK 가 토큰을 교환하는 중이라 기다린다
     private static var redirected = false
     private static var leftApp = false
@@ -58,11 +60,15 @@ enum KakaoTalkLoginBridge {
             leftApp = false
             watchReturn()
             let mine = attempt
+            lastFailure = nil
             UserApi.shared.loginWithKakaoTalk { token, error in
                 // 토큰은 이 클로저와 finish 사이에서만 산다 — 기록하지 않는다
                 let access = token?.accessToken
                 let failure = error.map(classify)
-                Task { @MainActor in if attempt == mine { finish(KakaoTalkLogin.outcome(accessToken: access, failure: failure)) } }
+                let code = error.map(failureCode) ?? (access == nil ? "no_token" : nil)
+                Task { @MainActor in
+                    if attempt == mine { lastFailure = code; finish(KakaoTalkLogin.outcome(accessToken: access, failure: failure)) }
+                }
             }
         }
     }
@@ -73,6 +79,15 @@ enum KakaoTalkLoginBridge {
         guard KakaoSdkSetup.initializedKey != nil, url.host == "oauth", AuthApi.isKakaoTalkLoginUrl(url) else { return false }
         if pending != nil { redirected = true }
         return AuthController.handleOpenUrl(url: url)
+    }
+
+    /// SDK 오류의 종류 이름만 — 「client_…」「auth_…」「api_…」. 원문 메시지는 값이 섞일 수 있어 쓰지 않는다
+    nonisolated static func failureCode(_ error: Error) -> String {
+        guard let e = error as? SdkError else { return "non_sdk" }
+        if e.isClientFailed { return "client_\(e.getClientError().reason)" }
+        if e.isAuthFailed { return "auth_\(e.getAuthError().reason)" }
+        if e.isApiFailed { return "api_\(e.getApiError().reason)" }
+        return "sdk_other"
     }
 
     nonisolated static func classify(_ error: Error) -> KakaoTalkLogin.SdkFailure {

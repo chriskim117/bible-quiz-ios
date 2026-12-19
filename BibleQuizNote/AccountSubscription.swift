@@ -26,6 +26,8 @@ struct AccountSubscriptionReply: Decodable, Equatable {
         var canResume: Bool?
         var source: String?
         var nextChargeAt: String?
+        /// 다음 청구 금액(원) — 결제 내역 「지금 구독」의 「청구 금액」(안드로이드 BillingPlan.nextChargeAmount)
+        var nextChargeAmount: Int?
         /// 구독 구분(paid·gift·invite·open_event) — 무상 구분이면 만료 안내를 서버 문장으로
         var originCode: String?
         var plan: String?
@@ -60,11 +62,25 @@ struct AccountSubscriptionReply: Decodable, Equatable {
         }
     }
 
+    /// Google Play 보류·일시중지(안드로이드 PlayHoldInfo, 2026-12-16) — 혜택은 닫혔지만 Google 이 되살릴 수 있다.
+    /// 새로 사면 되살아난 옛 구독과 두 번 청구된다(서버 prepare 도 막는다) — 구독하기 대신 서버 문장을 보인다
+    struct PlayHold: Decodable, Equatable {
+        var state: String?
+        var message: String?
+    }
+
     var subscription: Info?
     var loggedIn: Bool?
     var lapsedRetry: Lapsed?
     /// 마지막 구독의 구분 — 구독이 없을 때 무상 체험이 끝났다고 말할지 고른다
     var lastOriginCode: String?
+    var playHold: PlayHold?
+
+    /// 그릴 수 있는 보류 — 이용 중 구독이 없고 서버 문장이 있을 때만(안드로이드 BillingSubscription.hold)
+    var hold: PlayHold? {
+        guard subscription == nil, let h = playHold, !(h.message ?? "").trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return h
+    }
 
     /// 안드로이드 AccountViewModel.subscription — subscription·loggedIn 칸이 다 있고, 로그인했고, 구독이 있으면 이름·상태·끝날이
     /// 읽혀야 받는다. 재시도 정보는 구독이 없고 그릴 수 있을 때만 남긴다. 아니면 nil(「확인하지 못했어요」).
@@ -282,10 +298,15 @@ enum AccountSubscriptionCopy {
         s.source != "apple" && s.source != "play" && hasAutoPay(s) && s.autoRenew == true
     }
 
-    /// 「구독하기」를 세울 자리인가 — 구독 정보를 읽었고, 이용 중 구독도 재시도 중 자동결제도 없을 때(안드로이드 Account.kt)
+    /// 「구독하기」를 세울 자리인가 — 구독 정보를 읽었고, 이용 중 구독도 재시도 중 자동결제도 Play 보류·일시중지도 없을 때(안드로이드 Account.kt 650)
     static func offerSubscribe(_ reply: AccountSubscriptionReply?) -> Bool {
         guard let reply else { return false }
-        return reply.subscription == nil && reply.lapsedRetry == nil
+        return reply.subscription == nil && reply.lapsedRetry == nil && reply.playHold == nil
+    }
+
+    /// Play 보류·일시중지 카드의 굵은 줄 — 안드로이드 Account.kt SubscriptionSection 글자 그대로
+    static func holdTitle(_ h: AccountSubscriptionReply.PlayHold) -> String {
+        h.state == "paused" ? "Google Play 정기 결제 일시중지됨" : "Google Play 정기 결제 보류됨"
     }
 
     /// 받은 기간(선물권·초대권·오픈 이벤트)이 남아 구독 단추 대신 「언제부터」를 말할 구독인가(StoreCopy.mustWait 와 같은 규칙)
@@ -328,6 +349,11 @@ struct AccountSubscriptionCard: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(model.busy != nil)
                 .accessibilityIdentifier("account.subscription.stop")
+        } else if let h = reply?.hold {
+            // 보류·일시중지 — 새로 사면 두 번 청구된다. 서버 문장 그대로(안드로이드는 Play 관리 단추를 더하지만 아이폰에서는 Google Play 를 열 수 없다)
+            Text(AccountSubscriptionCopy.holdTitle(h)).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+            box(h.message ?? "", fg: Bq.amberFg)
+                .accessibilityIdentifier("account.subscription.playHold")
         } else if let t = AccountSubscriptionCopy.trialOver(reply?.lastOriginCode) {
             Text(t.title).font(.body.weight(.bold)).foregroundStyle(Bq.title)
             Text(t.body).font(.body).foregroundStyle(Bq.muted)

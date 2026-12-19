@@ -130,8 +130,19 @@ enum ShortsLook {
     static let topScrim: [(at: CGFloat, alpha: Double)] = [(0, 0.45), (1, 0)]
     static let textTop: CGFloat = 0
     static let textZoneAlpha = 0.55
-    /// 오른쪽 단추 원의 바탕(검정 알파)
+    /// 오른쪽 단추 원·보조 알약·「말씀 | 영상」 전환·소리 단추의 바탕(검정 알파) — 안드로이드 ShortsLook.BUTTON_ALPHA
     static let buttonAlpha = 0.55
+    /// ✕ 단추 바탕(검정 알파) — 안드로이드 Shorts.kt CloseButton
+    static let closeAlpha = 0.35
+    /// 맨 위 줄 단추(✕·전환 칸·소리)의 높이 — 안드로이드 BqTokens.MinTouch 48dp
+    static let topControl: CGFloat = 48
+    /// 위 겹침막 높이(안전 영역 아래로) — 안드로이드 120dp
+    static let topScrimHeight: CGFloat = 120
+    /// 영상 쇼츠 아래 겹침막 — 투명 → 검정 0.55, 높이 200(안드로이드 ShortsVideoFeed.kt VideoPage)
+    static let videoBottomScrimHeight: CGFloat = 200
+    static let videoBottomScrimAlpha = 0.55
+    /// 그림 위 주 알약(흰 바탕)의 글자색 — 안드로이드 BqTokens.Sage800
+    static let primaryPillInk: UInt32 = 0x333C2E
 
     /// 한 화면에 다 들어가도록 줄일 때의 바닥 — 이보다 작아야 들어가면 이 크기로 그리고 넘치는 끝은 자른다(스크롤은 없다)
     static let fitMinPt: CGFloat = 10
@@ -239,6 +250,12 @@ enum ShortsCopy {
     }
     /// 성경 탭 「쇼츠로 보기」 — 그 절부터
     static func startPath(_ verseId: Int) -> String { "/shorts?start=\(verseId)" }
+    /// 쇼츠의 「로그인하기」 — 로그인을 마치면 그 절 쇼츠로 돌아온다(안드로이드 ShortsCopy.loginPath, iOS 는 LoginNext 가 연다)
+    static func loginPath(_ verseId: Int) -> String {
+        "/login?next=" + (startPath(verseId).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+    }
+    /// 오른쪽 「더 보기」(구절 카드) 단추 그림 — 안드로이드와 같은 가운데 말줄임표 U+22EF
+    static let moreGlyph = "\u{22EF}"
     static func pageDescription(_ item: ShortsItem) -> String {
         "\(item.ref), \(item.text), 좋아요 \(item.likeCount)개" + (item.liked ? ", 누름" : "")
     }

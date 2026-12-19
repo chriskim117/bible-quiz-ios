@@ -103,18 +103,32 @@ final class FlowUITests: XCTestCase {
         shot("shorts-closed-home")
     }
 
+    /// 정원 → 내 기록. 정원 맨 아래 바로가기 줄(garden.stats)은 안드로이드에 없어 뺐다(2026-12-19) — 새 설치 손님에게 기록 화면 입구는
+    /// 계정 칸(로그인 뒤)·「오답 노트 보기」(심은 말씀이 있을 때)뿐이라, 기록 화면은 실행 인자 -gardenPath 로 바로 연다.
+    /// 빈 정원 카드의 「내 정원」 제목도 안드로이드처럼 뺐다 — 정원은 제목 표지(garden.title)로, 기록은 빈 카드 단추·칸 글자 중 하나로 확인한다.
     func testGardenThenStats() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "garden"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["내 정원"].waitForExistence(timeout: 30), "정원 화면이 뜨지 않았다")
+        XCTAssertTrue(app.staticTexts["garden.title"].waitForExistence(timeout: 30), "정원 화면이 뜨지 않았다")
+        XCTAssertFalse(app.buttons["garden.stats"].exists, "정원 맨 아래 바로가기 줄은 안드로이드에 없다")
         shot("garden")
-        let stats = app.buttons["garden.stats"]
-        var swipes = 0
-        while !stats.isHittable && swipes < 10 { app.swipeUp(); swipes += 1 }
-        stats.tap()
-        XCTAssertTrue(app.staticTexts["오답 노트"].waitForExistence(timeout: 30), "기록 화면이 뜨지 않았다")
-        XCTAssertTrue(app.staticTexts["푼 문제"].exists)
+        app.terminate()
+
+        let stats = XCUIApplication()
+        stats.launchArguments = ["-startTab", "garden", "-gardenPath", "/stats"]
+        stats.launch()
+        // 푼 문제가 0개면 안드로이드처럼 빈 카드(「첫 문제 풀러 가기」)만, 있으면 「푼 문제」 칸과 오답 노트
+        let empty = stats.buttons["stats.empty.start"]
+        let tiles = stats.staticTexts["푼 문제"]
+        let deadline = Date().addingTimeInterval(30)
+        while !empty.exists && !tiles.exists && Date() < deadline { _ = empty.waitForExistence(timeout: 1) }
+        XCTAssertTrue(empty.exists || tiles.exists, "기록 화면이 뜨지 않았다")
+        if empty.exists {
+            XCTAssertFalse(stats.staticTexts["오답 노트"].exists, "푼 문제가 없으면 오답 노트 칸을 그리지 않는다(안드로이드 StatsScreens)")
+        } else {
+            XCTAssertTrue(stats.staticTexts["오답 노트"].exists)
+        }
         shot("stats")
     }
 
@@ -221,6 +235,13 @@ final class FlowUITests: XCTestCase {
         let v1 = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "태초에 하나님이 천지를 창조하시니라")).firstMatch
         XCTAssertTrue(v1.waitForExistence(timeout: 30), "창세기 1:1 이 보이지 않는다")
         shot("bible-gen-1")
+        // 절을 고르면 링크 줄은 「이 구절 더 보기」 · 「🎬 쇼츠로 보기」 둘뿐(안드로이드 12-01 말씀 순환) — 외우기·묵상 링크는 구절 카드 안
+        v1.tap()
+        XCTAssertTrue(app.buttons["versecard.more"].firstMatch.waitForExistence(timeout: 10), "「이 구절 더 보기」가 없다")
+        XCTAssertEqual(app.buttons["versecard.more"].firstMatch.label, "이 구절 더 보기")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "이 절 외우기")).firstMatch.exists, "외우기 링크가 남아 있다")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "이 절로 묵상 기록")).firstMatch.exists, "묵상 링크가 남아 있다")
+        shot("bible-gen-1-selected")
 
         let next = app.buttons["다음 장"]
         var swipes = 0
@@ -234,5 +255,34 @@ final class FlowUITests: XCTestCase {
         listen.tap()
         XCTAssertTrue(app.buttons["낭독 멈추기"].waitForExistence(timeout: 15), "낭독이 시작되지 않았다")
         app.buttons["낭독 멈추기"].tap()
+    }
+    /// 받은 선물권 링크(/gift-pass/<코드>) — 12-19 사용자 결정으로 되살린 화면. 운영 앱 호스트에 없는 코드를 물어 「찾지 못했어요」를 본다
+    func testGiftPassLinkOpensNativeScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "garden", "-onboarded", "YES", "-gardenPath", "/gift-pass/ZZQ9X7W2"]
+        app.launch()
+        let missing = app.staticTexts["선물권을 찾지 못했어요. 링크를 다시 확인해 주세요."]
+        XCTAssertTrue(missing.waitForExistence(timeout: 30), "받은 선물권 화면(없는 코드 안내)이 뜨지 않았다")
+        shot("gift-pass-not-found")
+    }
+
+    /// 내 이용권 — 코드 등록 칸(안드로이드 「🎟️ 선물권·초대권 코드 등록」)과 아래 링크 넷, 「기존 결제 내역 확인」 → 결제 내역(손님은 로그인 안내)
+    func testAccessRedeemAndBillingEntry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-startTab", "settings", "-onboarded", "YES"]
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "내 이용권")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "내 이용권 줄이 없다")
+        row.tap()
+        let redeem = app.descendants(matching: .any)["access.redeem"]
+        for _ in 0..<6 where !redeem.exists { app.swipeUp() }
+        XCTAssertTrue(redeem.waitForExistence(timeout: 20), "코드 등록 칸이 없다")
+        shot("access-redeem")
+        let billing = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "기존 결제 내역 확인")).firstMatch
+        for _ in 0..<4 where !billing.exists { app.swipeUp() }
+        XCTAssertTrue(billing.waitForExistence(timeout: 10), "「기존 결제 내역 확인」 링크가 없다")
+        billing.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["billing.login"].waitForExistence(timeout: 30), "결제 내역 화면(손님 로그인 안내)이 뜨지 않았다")
+        shot("billing-guest")
     }
 }

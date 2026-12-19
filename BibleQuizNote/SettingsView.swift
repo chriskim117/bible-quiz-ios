@@ -5,7 +5,7 @@ import SwiftUI
 /// 계정은 「내 계정」 진입 줄 하나(안드로이드 「계정과 약관」의 내 계정 단추) — 회원 정보·로그인은 따로 된 화면(AccountScreens.swift).
 /// 알림 칸은 「알림 · 이용권 › 알림」 화면 하나에 안드로이드 「알림과 오늘의 퀴즈」 카드처럼 모았다 — 기기 알림 켜기·끄기(APNs, PushSettings.swift)와
 /// 오늘의 퀴즈 시각·알림 종류(/api/notify/daily-quiz·/api/notify/kinds, NotifySettings.swift).
-/// 앱 안 구독·결제 칸은 두지 않는다(M7 StoreKit 전까지 판매 화면·웹 결제 링크 없음).
+/// 구독(App Store)은 「내 이용권」, 결제 내역·영수증·환불은 내 계정의 「결제와 문의」(안드로이드 SettingsScreen 과 같다).
 struct SettingsView: View {
     /// 「앱 사용법 다시 보기」·「퀴즈로 돌아가기」 — 홈 탭으로 보내는 일은 탭을 가진 쪽이 정한다
     var openHome: () -> Void = {}
@@ -41,7 +41,7 @@ struct SettingsView: View {
             List {
                 // 안드로이드 SettingsScreen 「계정과 약관」 — 계정 일은 따로 된 「내 계정」 화면에(손님이면 그 자리에 로그인 화면)
                 Section {
-                    Text("출석·달란트, 구독, 문의 내역, 고객지원은 계정 화면에 있어요.")
+                    Text("출석·달란트, 구독, 결제 내역, 문의 내역, 고객지원은 계정 화면에 있어요.")
                         .font(.footnote).foregroundStyle(Bq.muted)
                     NavigationLink(value: CommonRoute.account) {
                         HStack {
@@ -72,9 +72,11 @@ struct SettingsView: View {
                         PushSettingsView().navigationTitle("알림")
                     } label: { Label(SettingsCopy.notifyRow, systemImage: "bell") }
                     .accessibilityIdentifier("settings.push")
-                    NavigationLink {
-                        SubscriptionView().navigationTitle("내 이용권")
-                    } label: { Label("내 이용권", systemImage: "leaf.circle") }
+                    // 값(CommonRoute) 링크로 연다 — 목적지 링크로 열면 그 안의 값 링크(기존 결제 내역 확인·로그인)가 이 화면 「아래」에 깔려
+                    // 눌러도 화면이 안 바뀐다(2026-12-19 CI UI 시험에서 발견, 뒤로 단추 이름이 「결제 내역」이었다)
+                    NavigationLink(value: CommonRoute.subscription) {
+                        Label("내 이용권", systemImage: "leaf.circle")
+                    }
                     .accessibilityIdentifier("settings.subscription")
                 } header: {
                     Text("알림 · 이용권")
@@ -83,9 +85,8 @@ struct SettingsView: View {
                     Text(SettingsCopy.accountScope)
                 }
 
-                // 선물권·초대권 코드 등록은 iOS 에 두지 않는다(2026-12-06) — App Store 3.1.1: 앱 밖에서 판 코드로
-                // 앱 안 기능을 여는 자체 장치는 심사 지적 대상이다. 웹에서 등록한 이용권은 같은 계정이면 그대로 열린다(3.1.3(b)).
-                // 되살리려면 GardenRedeemFields() 를 이 자리에 다시 넣고 GardenRouter·ShareKit·AASA 의 /gift-pass 도 함께 연다.
+                // 선물권·초대권 코드 등록 칸은 설정이 아니라 「내 이용권」에 있다 — 안드로이드 설정에도 코드 칸이 없다(NativeBillingScreen 의 NativeAccessScreen).
+                // 입구는 내 계정 「구독」 칸의 「🎟️ 선물권·초대권 코드가 있으세요?」(2026-12-19 사용자 결정으로 iOS 에도 되살림).
 
                 Section {
                     Picker("밝기 모드", selection: $theme) {

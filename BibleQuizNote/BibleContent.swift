@@ -107,6 +107,17 @@ enum BibleContentRules {
             && Set(r.editions.map { $0.id }).count == r.editions.count
     }
 
+    /// 번역본 고르기 앞의 서버 스위치 판정 — 안드로이드 NativeEditionPicker.show: 스위치를 못 읽으면 숨기지 않고 「확인하지 못했어요」
+    enum EditionGate: Equatable { case unknown, off, on }
+
+    static func editionGate(loaded: Bool, failed: Bool, parallel: Bool) -> EditionGate {
+        if !loaded || failed { return .unknown }
+        return parallel ? .on : .off
+    }
+
+    static let editionUnknown = "번역본 이용 가능 여부를 확인하지 못했어요."
+    static let editionLoadFailed = "번역본 목록을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요."
+
     static func validSource(_ raw: String) -> URL? {
         guard let u = URL(string: raw), let scheme = u.scheme, ["https", "http"].contains(scheme),
               let host = u.host, !host.isEmpty, u.user == nil else { return nil }
@@ -115,6 +126,11 @@ enum BibleContentRules {
 }
 
 // MARK: - QT
+
+enum BibleQtCopy {
+    /// 잠긴 QT 자리 — 안드로이드 NativeContentScreen.kt 와 같은 문장, 구독 단추 없음
+    static let locked = "전체 QT는 베이직에서 읽을 수 있어요."
+}
 
 @MainActor
 final class BibleQtModel: ObservableObject {
@@ -236,11 +252,9 @@ struct BibleQtView: View {
             heading("짧은 기도")
             Text(p.prayer).foregroundStyle(Bq.body)
         } else {
-            // 잠긴 자리의 구독 단추는 SubscribeCta 하나 — App Store 결제가 켜졌을 때만 보인다(2026-12-06)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("전체 QT는 베이직에서 읽을 수 있어요.").foregroundStyle(Bq.body)
-                SubscribeCta(from: "qt")
-            }
+            // 잠긴 자리는 문장 하나 — 안드로이드 NativeContentScreen.kt 와 같이 구독 단추를 두지 않는다(2026-12-19 「iOS 는 안드와 같게」)
+            Text(BibleQtCopy.locked).foregroundStyle(Bq.body)
+                .accessibilityIdentifier("qt.locked")
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.line, lineWidth: 1))
@@ -370,7 +384,7 @@ struct BibleParallelView: View {
 
 @MainActor
 final class BibleEditionPickerModel: ObservableObject {
-    enum Phase { case hidden, loading, ready, error }
+    enum Phase: Equatable { case hidden, loading, ready, error(String) }
     @Published var phase: Phase = .hidden
     @Published var editions: [BibleLicensedEdition] = []
     private var generation = 0
@@ -381,10 +395,24 @@ final class BibleEditionPickerModel: ObservableObject {
         editions = []
     }
 
-    func show(bookId: Int, chapter: Int, enabled: Bool) async {
+    /// 들어올 때마다 서버 스위치(parallel)를 새로 읽는다(30초 안 중복은 합친다) — 안드로이드 NativeEditionPicker.show 와 같다.
+    /// [force] 는 「번역본 목록 다시 확인」을 누른 경우
+    func show(bookId: Int, chapter: Int, force: Bool = false) async {
         hide()
-        guard enabled, (1...66).contains(bookId), (1...150).contains(chapter) else { return }
+        guard (1...66).contains(bookId), (1...150).contains(chapter) else { return }
         let mine = generation
+        let flags = FeatureFlags.shared
+        await flags.refresh(force: force)
+        guard mine == generation else { return }
+        switch BibleContentRules.editionGate(loaded: flags.loaded, failed: flags.failed, parallel: flags.isOn("parallel")) {
+        case .unknown:
+            phase = .error(BibleContentRules.editionUnknown)
+            return
+        case .off:
+            return
+        case .on:
+            break
+        }
         phase = .loading
         let r = await ApiClient.shared.get("/api/native/bible/parallel/editions?bookId=\(bookId)&chapter=\(chapter)")
         guard mine == generation else { return }
@@ -396,10 +424,10 @@ final class BibleEditionPickerModel: ObservableObject {
                 editions = reply.editions
                 phase = .ready
             } else {
-                phase = .error
+                phase = .error(BibleContentRules.editionLoadFailed)
             }
         default:
-            phase = .error
+            phase = .error(BibleContentRules.editionLoadFailed)
         }
     }
 }
@@ -407,7 +435,6 @@ final class BibleEditionPickerModel: ObservableObject {
 struct BibleEditionChoices: View {
     let bookId: Int
     let chapter: Int
-    let enabled: Bool
     @StateObject private var model = BibleEditionPickerModel()
     @Environment(\.bibleNav) private var nav
 
@@ -419,9 +446,9 @@ struct BibleEditionChoices: View {
                     switch model.phase {
                     case .loading:
                         Text("번역본 목록을 확인하고 있어요.").foregroundStyle(Bq.body)
-                    case .error:
-                        Text("번역본 목록을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.").foregroundStyle(Bq.body)
-                        BibleTextLink(title: "번역본 목록 다시 확인") { Task { await reload() } }
+                    case .error(let message):
+                        Text(message).foregroundStyle(Bq.body)
+                        BibleTextLink(title: "번역본 목록 다시 확인") { Task { await reload(force: true) } }
                     case .ready:
                         if model.editions.isEmpty {
                             Text("이 장에서 나란히 읽을 수 있는 번역본이 아직 없어요.").foregroundStyle(Bq.body)
@@ -441,9 +468,9 @@ struct BibleEditionChoices: View {
                 .padding(.vertical, 8)
             }
         }
-        .task(id: "\(bookId)-\(chapter)-\(enabled)") { await reload() }
+        .task(id: "\(bookId)-\(chapter)") { await reload() }
         .onDisappear { model.hide() }
     }
 
-    private func reload() async { await model.show(bookId: bookId, chapter: chapter, enabled: enabled) }
+    private func reload(force: Bool = false) async { await model.show(bookId: bookId, chapter: chapter, force: force) }
 }

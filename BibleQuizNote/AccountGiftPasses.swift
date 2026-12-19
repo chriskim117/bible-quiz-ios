@@ -3,8 +3,8 @@ import UIKit
 
 // 「🎁 내 선물권」 — 안드로이드 NativeMyGiftPasses.kt(웹 components/MyGiftPasses) 이식(2026-12-09 G3, G2 넘김 ②).
 // GET /api/vouchers?giftPage=n 의 giftPasses·giftPage·giftCounts — 내가 웹에서 산 선물권 코드의 조회와 받는 분께 보낼 링크 전달만.
-// 넣지 않은 것(App Store 3.1.1·3.1.3): 선물권 사기·「구독 화면의 선물하기」(안드로이드도 뺐다)·가격 안내·외부 결제로 가는 링크.
-// 받은 링크는 앱 안 /gift 화면(InviteGiftView)이 이미 받는다 — 여기서 새로 여는 등록 입구는 없다.
+// 넣지 않은 것: 선물권 사기·「구독 화면의 선물하기」·가격 안내 — 안드로이드도 없다.
+// 칸은 안드로이드처럼 늘 보인다 — 빈 목록·불러오는 중·실패도 그린다(2026-12-19 사용자 결정: 안드와 같게, 12-10 의 「산 사람만」을 되돌림).
 
 struct MyGiftPass: Decodable, Equatable, Identifiable {
     var code: String
@@ -42,9 +42,6 @@ enum MyGiftText {
     static let statusLabel = ["available": "전달 가능", "redeemed": "등록됨", "revoked": "취소", "expired": "기한 지남"]
     static let title = "🎁 내 선물권"
     static let empty = "아직 구매한 선물권이 없어요."
-    /// iOS 는 선물권이 한 장이라도 있을 때만 칸을 보인다(2026-12-10) — 산 적 없는 사람(심사자 포함)에게 「구매한 선물권」을 말하면
-    /// 「앱 밖에서 사는 것」을 가리키게 된다(App Store 3.1.1·3.1.3). 불러오는 중·실패도 숨긴다.
-    static func visible(_ passes: [MyGiftPass]?) -> Bool { !(passes ?? []).isEmpty }
     static let failed = "선물권 목록을 불러오지 못했어요. "
     static let retry = "다시 시도"
 
@@ -126,10 +123,9 @@ struct MyGiftPassesSection: View {
     @State private var message: String?
 
     var body: some View {
-        Group {
-            if MyGiftText.visible(model.passes) { content }
-        }
-        .task { await model.load(0) }
+        // 안드로이드 MyGiftPassesCard — 늘 그린다(빈 문구·실패·불러오는 중 포함)
+        content
+            .task { await model.load(0) }
     }
 
     private var content: some View {

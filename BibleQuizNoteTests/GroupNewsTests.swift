@@ -91,13 +91,53 @@ final class GroupNewsTests: XCTestCase {
         XCTAssertFalse(GroupNewsRules.valid(String(repeating: "가", count: 1001)))
         // 앞뒤 공백은 세지 않는다(서버 공백 정리와 같게)
         XCTAssertTrue(GroupNewsRules.valid("  " + String(repeating: "가", count: 1000) + "\n"))
-        XCTAssertEqual(GroupNewsText.counter("  안녕 "), "2/1000")
+        // 글자 수는 안드로이드 GroupNewsText.counter 와 같이 적은 그대로(공백 포함) 센다(2026-12-19)
+        XCTAssertEqual(GroupNewsText.counter("  안녕 "), "5/1000")
+        XCTAssertEqual(GroupNewsText.counter("가 나"), "3/1000")
         XCTAssertEqual(GroupNewsText.counter(""), "0/1000")
+    }
+
+    /// 실패 안내 조건 — 안드로이드 GroupNewsText.invalid(빈 글 「내용을 적어 주세요」·1000자 넘음), 「올리기」는 공백만이면 꺼진다
+    func testInvalidAndSubmitMatchAndroid() async {
+        XCTAssertEqual(GroupNewsRules.invalid("  \n "), "내용을 적어 주세요")
+        XCTAssertEqual(GroupNewsRules.invalid(String(repeating: "가", count: 1001)), "1000자까지 쓸 수 있어요")
+        XCTAssertNil(GroupNewsRules.invalid(" 가 "))
+        XCTAssertFalse(GroupNewsRules.canSubmit("   ", busy: false))
+        XCTAssertFalse(GroupNewsRules.canSubmit("가", busy: true))
+        XCTAssertTrue(GroupNewsRules.canSubmit(" 가 ", busy: false))
+        let f = Fake()
+        let m = GroupNewsModel(client: f.client)
+        let sent = await m.post("   ")
+        XCTAssertFalse(sent)
+        XCTAssertEqual(m.error, "내용을 적어 주세요")
+        XCTAssertTrue(f.calls.isEmpty, "빈 글은 서버에 보내지 않는다")
+    }
+
+    /// 첫 쪽을 못 받으면 글쓰기 칸 없이 실패 안내(received=false), 다른 쪽을 못 받으면 목록 아래 한 줄(moreFailed) — 안내 띠(notice)는 건드리지 않는다
+    func testPageFailureMatchesAndroid() async {
+        let f = Fake()
+        let m = GroupNewsModel(client: f.client)
+        await m.load()
+        XCTAssertFalse(m.received)
+        XCTAssertTrue(m.failed)
+        f.replies["GET /api/group/news?page=0"] = ok(pageJson)
+        await m.load()
+        XCTAssertTrue(m.received)
+        XCTAssertFalse(m.failed)
+        m.notice = "신고했어요."
+        await m.goPage(1)
+        XCTAssertTrue(m.moreFailed)
+        XCTAssertEqual(m.notice, "신고했어요.", "쪽 넘김 실패는 안내 띠가 아니라 목록 아래 한 줄")
+        XCTAssertEqual(m.page, 0)
+        f.replies["GET /api/group/news?page=1"] = ok(#"{"group":true,"isLeader":true,"page":1,"pageSize":5,"total":21,"pageCount":2,"news":[]}"#)
+        await m.goPage(1)
+        XCTAssertFalse(m.moreFailed)
+        XCTAssertEqual(m.page, 1)
     }
 
     func testTooLongPostIsNotSent() async {
         let f = Fake()
-        let m = GroupNewsModel(client: f.client, prefs: GroupBoardPrefs(defaults: UserDefaults(suiteName: "GroupNewsTests.long")!))
+        let m = GroupNewsModel(client: f.client)
         let sent = await m.post(String(repeating: "가", count: 1001))
         XCTAssertFalse(sent)
         XCTAssertEqual(m.error, "1000자까지 쓸 수 있어요")
@@ -114,7 +154,7 @@ final class GroupNewsTests: XCTestCase {
         f.replies["POST /api/group/news"] = ok(#"{"news":{"id":"n3","content":"공지","mine":true,"canDelete":true,"notice":true}}"#, status: 201)
         f.replies["DELETE /api/group/news"] = ok(#"{"ok":true}"#)
         f.replies["POST /api/group/news/report"] = ok(#"{"ok":true,"hidden":true}"#)
-        let m = GroupNewsModel(client: f.client, prefs: GroupBoardPrefs(defaults: defaults))
+        let m = GroupNewsModel(client: f.client)
         await m.load()
         XCTAssertTrue(m.isLeader)
         XCTAssertEqual(m.total, 21)
@@ -150,7 +190,7 @@ final class GroupNewsTests: XCTestCase {
         let f = Fake()
         f.replies["GET /api/group/news?page=0"] = ok(#"{"group":true,"isLeader":false,"page":0,"pageSize":20,"total":0,"pageCount":1,"news":[]}"#)
         f.replies["POST /api/group/news"] = ok(#"{"news":{"id":"n3","content":"안녕","mine":true,"canDelete":true,"notice":false}}"#, status: 201)
-        let m = GroupNewsModel(client: f.client, prefs: GroupBoardPrefs(defaults: defaults))
+        let m = GroupNewsModel(client: f.client)
         await m.load()
         XCTAssertFalse(m.isLeader)
         _ = await m.post("안녕", notice: true)
@@ -160,7 +200,7 @@ final class GroupNewsTests: XCTestCase {
 
     func testLoadFailureAndServerSentence() async {
         let f = Fake()
-        let m = GroupNewsModel(client: f.client, prefs: GroupBoardPrefs(defaults: UserDefaults(suiteName: "GroupNewsTests.fail")!))
+        let m = GroupNewsModel(client: f.client)
         await m.load()
         XCTAssertTrue(m.loaded)
         XCTAssertTrue(m.failed)

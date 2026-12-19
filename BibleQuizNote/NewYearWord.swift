@@ -191,6 +191,18 @@ enum NewYearWordRules {
     static let saveDenied = "사진 저장을 허용해 주세요 · 설정 › 성경 퀴즈 노트 › 사진"
     static let saveFailed = "이미지를 저장하지 못했어요. 다시 시도해 주세요."
     static let drawFailed = "잠시 후 다시 시도해 주세요"
+    /// 잠긴 배너 둘째 줄 — 앱 안 구독을 팔 때와 못 팔 때(안드로이드 NewYearWordCopy.LOCKED_LINE·LOCKED_LINE_NO_BILLING, SubscribeCopy.WEB_GUIDE 와 같은 규칙)
+    static let lockedLine = "구독하면 바로 뽑을 수 있어요"
+    static let lockedLineNoBilling = "구독 회원 계정으로 로그인하면 뽑을 수 있어요"
+    static func lockedLine(billing: Bool) -> String { billing ? lockedLine : lockedLineNoBilling }
+    static let learn = "알아보기"
+    /// 뽑기 화면 — 서버가 꺼 두었을 때(enabled=false, 안드로이드 NywPhase.Off · NewYearWordCopy.OFF)
+    static let off = "신년 말씀 뽑기를 잠시 쉬고 있어요"
+    static func isOff(_ state: NewYearWordState?) -> Bool { state?.enabled == false }
+    /// 구독 회원 아님 안내 — 손님의 단추(안드로이드 NewYearWordCopy.SHEET_LOGIN)
+    static let sheetLogin = "로그인하고 말씀 뽑기"
+    /// 상태 A 배너 오른쪽 겹친 그림 셋 — (배경 id, 기울기°, 가로 밀기) 안드로이드 FannedThumbs 와 같다
+    static let fanThumbs: [(id: String, angle: Double, dx: CGFloat)] = [("sea-sunrise", -14, -22), ("dawn-meadow", -3, 0), ("sky-rays", 10, 22)]
     static let saveLabel = "이미지 저장"
     static let shareLabel = "카카오톡 공유"
 }

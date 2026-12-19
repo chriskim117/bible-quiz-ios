@@ -411,8 +411,6 @@ struct QuizView: View {
     @Environment(\.dismiss) private var dismiss
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
     private let embedded: Bool
-    /** 빈칸/암송 전환 — 오늘의 문제일 때만. 특정 구절로 들어온 문제(다시 풀기·암송하기)는 입구가 모드를 정한다 */
-    private let showsModePicker: Bool
     /** 홈 안의 퀴즈(안드로이드 HomeScreen → QuizScreen) — 머리줄·위아래 칸을 함께 그리고 내비게이션 막대를 숨긴다 */
     private let home: QuizHomeSlots?
     private let focusFirst: Bool
@@ -426,8 +424,6 @@ struct QuizView: View {
         _model = StateObject(wrappedValue: QuizModel(entry: entry, from: from))
         self.home = home
         self.embedded = home != nil || (embedded ?? (entry != nil))
-        // 오늘의 퀴즈·모임 목표는 첫 문제만 집는다 — 그다음은 평소 출제라 모드·범위를 고를 수 있다(안드로이드 Controls)
-        showsModePicker = !(entry?.fixesMode ?? false)
         focusFirst = focusFirstCard ?? QuizFocus.firstCard(entry)
     }
 
@@ -482,16 +478,18 @@ struct QuizView: View {
         }
     }
 
+    /// 빈칸/암송 전환·출제 범위 — 안드로이드 QuizScreen Controls 처럼 어느 진입이든 늘 보인다(2026-12-19 「iOS 는 안드와 같게」).
+    /// 예전엔 다시 풀기·암송하기·고른 절 진입에서 숨겼다(56c69823 의 에이전트 판단, 사용자 결정 기록 없음). 바꾸면 첫 문제의 진입은 버리고 평소 출제(QuizModel.setMode·setScope)
+    static func showsControls(entry: QuizEntry?) -> Bool { true }
+
     @ViewBuilder private var controls: some View {
-        if showsModePicker {
-            Picker("모드", selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } })) {
-                Text("빈칸 퀴즈").tag("quiz")
-                Text("암송 모드").tag("recite")
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("quiz.mode")
-            scopePicker
+        Picker("모드", selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } })) {
+            Text("빈칸 퀴즈").tag("quiz")
+            Text("암송 모드").tag("recite")
         }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("quiz.mode")
+        scopePicker
     }
 
     /// 새 카드가 뜨면 화면 안으로 — 처음 연 문제는 집어 들어온 진입일 때만(늦게 차오르는 위쪽 칸에 밀리지 않게 몇 번 더), 두 번째부터는 늘
@@ -742,6 +740,9 @@ struct QuizView: View {
             }
             // 판정·점수·달란트 — 한 덩어리로 읽힌다(안드로이드 QuizScreen Result)
             VStack(spacing: 6) {
+                // 채점 표시 — 빨간 동그라미(정답)·X(오답)를 0.45초 동안 긋는다(안드로이드 GradeMark). 문제마다 새로 긋는다
+                GradeMarkView(correct: grade.isCorrect)
+                    .id(quiz.attemptId)
                 Text(grade.isCorrect ? "정답이에요!" : "아쉬워요")
                     .accessibilityIdentifier("quiz.result")
                     .font(Bq.display(26, relativeTo: .title2))
@@ -838,15 +839,10 @@ struct QuizView: View {
                     .accessibilityIdentifier("quiz.step.\(kind.rawValue)")
             }
             VerseCardMoreButton { card = cardTarget(quiz, grade, expand: nil) }
-            if kind == .next {
-                Button(LoopCopy.nextStepLabel[.next] ?? "다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("quiz.next")
-            } else {
-                Button(LoopCopy.nextStepLabel[.next] ?? "다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityIdentifier("quiz.next")
-            }
+            // 결과의 「다음 문제」는 늘 채운 녹색 단추(안드로이드 NextButton(result = true) — 큰 단추가 하나 더 있어도 같다)
+            Button(LoopCopy.nextStepLabel[.next] ?? "다음 문제") { Narrator.shared.stop(); Task { await model.next() } }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("quiz.next")
         }
     }
 
