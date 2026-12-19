@@ -499,10 +499,12 @@ struct QuizTodayProgressView: View {
 /// 문제를 불러오는 동안의 자리 — 안드로이드 LoadingSkeleton(배지 하나·본문 두 줄·단추 하나의 옅은 막대), 읽기 도구에는 「문제 불러오는 중」
 struct QuizLoadingSkeleton: View {
     static let accessibilityText = "문제 불러오는 중"
+    /// 오래 걸릴 때 예수님 그림 아래 문장 — 안드로이드 QuizScreen JesusLoading("문제를 준비하고 있어요")
+    static let message = "문제를 준비하고 있어요"
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // 오래 걸리면 기도하시는 예수님(12-10 사용자, 0.35초 뒤에 나타난다 — JesusLoading.swift)
-            JesusLoadingView(message: "말씀을 준비하고 있어요", minHeight: 0)
+            JesusLoadingView(message: Self.message, minHeight: 0)
             Capsule().fill(Bq.softPanel).frame(width: 128, height: 28)
             RoundedRectangle(cornerRadius: 8).fill(Bq.line.opacity(0.7)).frame(height: 24)
             GeometryReader { g in
@@ -995,4 +997,80 @@ enum QuizAnswerLine {
 
     /// 답 비교는 만점이 아닐 때만(웹과 같다)
     static func shows(_ g: Grade) -> Bool { !g.isCorrect || g.score < 100 }
+}
+
+// MARK: - 채점 표시 — 안드로이드 QuizScreen GradeMark(웹 GradeMark)
+
+/// 빨간 동그라미(정답)·X(오답)를 0.45초 동안 긋는다. 동작 줄이기를 켜면 다 그은 채로 둔다
+/// (안드로이드는 시스템 「애니메이션 삭제」면 Compose 가 바로 끝 값으로 그린다 — 같은 결과).
+/// 크기 80, −6° 기울기, 96 칸 기준 좌표(원: 중심 48·지름 68·시작 −80°, X: 26→70 두 획), 획 굵기 7·둥근 끝.
+enum GradeMarkRule {
+    static let duration: Double = 0.45
+    static let red: UInt32 = 0xE0432F
+    static let size: CGFloat = 80
+    static let tilt: Double = -6
+    static let startAngle: Double = -80
+
+    /// 처음 그릴 진행도 — 동작 줄이기면 다 그은 채(1), 아니면 0 에서 긋는다
+    static func initialProgress(reduceMotion: Bool) -> CGFloat { reduceMotion ? 1 : 0 }
+
+    /// X 의 두 획 진행도 — 첫 획은 진행 0~0.71 동안, 둘째 획은 0.4~1 동안(안드로이드 a = p×1.4, b = (p−0.4)/0.6)
+    static func strokes(_ p: CGFloat) -> (first: CGFloat, second: CGFloat) {
+        (min(p * 1.4, 1), min(max((p - 0.4) / 0.6, 0), 1))
+    }
+}
+
+/// 진행도(0…1)만큼 그은 동그라미 또는 X
+struct GradeMarkShape: Shape {
+    var correct: Bool
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard progress > 0 else { return path }
+        let u = rect.width / 96
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * u) }
+        if correct {
+            // 화면 좌표(아래로 +y)에서 clockwise: false 가 눈에 보이는 시계 방향이다(안드로이드 drawArc 의 양의 sweep 과 같은 방향)
+            path.addArc(center: pt(48, 48), radius: 34 * u,
+                        startAngle: .degrees(GradeMarkRule.startAngle),
+                        endAngle: .degrees(GradeMarkRule.startAngle + 360 * Double(min(progress, 1))),
+                        clockwise: false)
+        } else {
+            let s = GradeMarkRule.strokes(progress)
+            path.move(to: pt(26, 26))
+            path.addLine(to: pt(26 + 44 * s.first, 26 + 44 * s.first))
+            if s.second > 0 {
+                path.move(to: pt(70, 26))
+                path.addLine(to: pt(70 - 44 * s.second, 26 + 44 * s.second))
+            }
+        }
+        return path
+    }
+}
+
+/// 결과 판정 위의 채점 표시 — 장식이라 읽기 도구에는 숨긴다(판정 글자가 같은 말을 한다)
+struct GradeMarkView: View {
+    let correct: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        GradeMarkShape(correct: correct, progress: progress)
+            .stroke(Bq.rgb(GradeMarkRule.red), style: StrokeStyle(lineWidth: 7 * GradeMarkRule.size / 96, lineCap: .round, lineJoin: .round))
+            .frame(width: GradeMarkRule.size, height: GradeMarkRule.size)
+            .rotationEffect(.degrees(GradeMarkRule.tilt))
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("quiz.gradeMark")
+            .onAppear {
+                progress = GradeMarkRule.initialProgress(reduceMotion: reduceMotion)
+                guard progress < 1 else { return }
+                withAnimation(.easeInOut(duration: GradeMarkRule.duration)) { progress = 1 }
+            }
+    }
 }

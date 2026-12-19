@@ -128,16 +128,49 @@ struct FlowLayout: Layout {
 enum Copyright {
     static let notice = "본 제품에 사용한 『성경전서 개역개정판』의 저작권은 재단법인 대한성서공회 소유이며 재단법인 대한성서공회의 허락을 받고 사용하였음"
     static let short = "성경전서 개역개정판 · 재단법인 대한성서공회"
+
+    /// 바닥 고지의 보이는 줄(안드로이드 CopyrightFooter) — 시험이 잠근다
+    static func footerLines(narration: Bool) -> [String] {
+        [short] + (narration ? [Copyright.narration] : []) + [notice]
+    }
 }
 
+/// 본문을 보여 주는 화면 바닥 — 안드로이드 Copyright.kt CopyrightFooter 와 같은 세 줄(가운데, 흐린 글자, 줄 사이 4, 위 24·아래 8):
+/// 「역본 · 출판사」 · (낭독이 있는 화면만) 「낭독은 자동 생성된 음성입니다」 · 약정 지정 문구 전문.
+/// 안드로이드 기본값은 narration=true 지만 그 값을 쓰는 곳은 장 읽기 하나뿐이고 나머지는 모두 false 다 — iOS 는 기본을 false 로 두고 장 읽기만 true 를 넘긴다.
 struct CopyrightFooter: View {
+    var narration = false
+
     var body: some View {
-        Text(Copyright.short)
-            .font(.footnote)
-            .foregroundStyle(Bq.muted)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .accessibilityLabel(Copyright.notice)
+        VStack(spacing: 4) {
+            ForEach(Array(Copyright.footerLines(narration: narration).enumerated()), id: \.offset) { item in
+                Text(item.element)
+                    .font(.footnote)
+                    .foregroundStyle(Bq.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("copyright.footer")
+    }
+}
+
+/// 웹 BibleCopyrightNotice — 약정 지정 문구 한 문단, 왼쪽 정렬(안드로이드 Copyright.kt). [small] 은 주제 찾기(작은 글자 본문색), 아니면 성경 목록(흐린 글자)
+struct BibleCopyrightNotice: View {
+    var small = false
+
+    var body: some View {
+        Text(Copyright.notice)
+            .font(small ? .footnote : .body)
+            .foregroundStyle(small ? Bq.body : Bq.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 32)
+            .accessibilityIdentifier("copyright.notice")
     }
 }
 

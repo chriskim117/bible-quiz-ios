@@ -547,15 +547,17 @@ struct GroupCommentCard: View {
                 if GroupBoardText.answerable.contains(c.kind) {
                     Button("답하기") { answering.toggle(); answerText = "" }.font(.body.bold()).frame(minHeight: 44)
                 }
+                // 안드로이드 GroupBoard CommentCard 와 같은 차례 — 신고 → 차단
+                if c.mine != true {
+                    Button("신고") { reporting.toggle() }.font(.subheadline).frame(minHeight: 44)
+                        .accessibilityIdentifier("group.report")
+                }
                 // 차단 — 서버 차단(계정 전체). 실패할 때만 이 기기에서 가린다(GroupBoardModel.block)
                 if UserBlockRules.canBlock(comment: c) {
                     Button(UserBlockText.button) { confirmBlock = BlockAsk(commentId: c.id, authorCode: c.authorCode) }
                         .font(.subheadline).frame(minHeight: 44)
                         .accessibilityLabel("\(c.author ?? "이 사람") 차단")
                         .accessibilityIdentifier("group.block")
-                }
-                if c.mine != true {
-                    Button("신고") { reporting.toggle() }.font(.subheadline).frame(minHeight: 44)
                 }
             }
             .foregroundStyle(Bq.accentStrong)
@@ -601,12 +603,7 @@ struct GroupCommentCard: View {
                         Text(a.author).font(.subheadline).foregroundStyle(Bq.muted)
                         GroupPostTime(iso: a.createdAt)
                         Spacer()
-                        // 답에는 mine 이 없다 — 작성자 코드가 내 회원 코드와 다를 때만(서버 계약: 답도 commentId 로 차단)
-                        if UserBlockRules.canBlock(answerAuthor: a.authorCode, myCode: AuthModel.shared.user?.userCode) {
-                            Button(UserBlockText.button) { confirmBlock = BlockAsk(commentId: a.id, authorCode: a.authorCode) }
-                                .font(.subheadline).foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
-                                .accessibilityLabel("\(a.author) 차단")
-                        }
+                        // 답에는 차단 단추를 두지 않는다 — 안드로이드 GroupBoard 답 줄과 같다(2026-12-19). 차단은 글 줄에서
                     }
                     Text(a.content)
                 }

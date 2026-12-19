@@ -710,20 +710,20 @@ struct ShortsModeSwitch: View {
             segment(.video, ShortsVideoCopy.video)
         }
         .padding(3)
-        .background(onBg ? Color.black.opacity(0.35) : Bq.softPanel, in: Capsule())
+        .background(onBg ? Color.black.opacity(ShortsLook.buttonAlpha) : Bq.softPanel, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(ShortsVideoCopy.switchLabel)
     }
 
     private func segment(_ m: ShortsMode, _ title: String) -> some View {
         let on = mode == m
-        let ink: Color = onBg ? (on ? Bq.rgb(0x2C3627) : .white) : (on ? Bq.onAccent : Bq.body)
+        let ink: Color = onBg ? (on ? Bq.rgb(ShortsLook.primaryPillInk) : .white) : (on ? Bq.onAccent : Bq.body)
         let fill: Color = on ? (onBg ? Color.white.opacity(0.92) : Bq.accent) : .clear
         return Button { mode = m } label: {
             Text(title).font(.body.weight(.bold))
                 .foregroundStyle(ink)
-                .padding(.horizontal, 18)
-                .frame(minHeight: 38)
+                .padding(.horizontal, 16)
+                .frame(minWidth: 64, minHeight: ShortsLook.topControl)
                 .background(fill, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -740,15 +740,25 @@ struct ShortsHeader: View {
     /// 영상 피드의 오른쪽 위 소리 단추(12-14) — 말씀 피드는 nil
     var muted: Bool? = nil
     var toggleMute: () -> Void = {}
+    /// 말씀 피드의 출처 표지(오늘의 말씀…) — 오른쪽 자리(안드로이드 ShortsTopRow end)
+    var badge: String? = nil
 
+    /// 안드로이드 ShortsTopRow — 양옆이 같은 몫을 나눠 가져 전환이 가운데에 서고, 긴 표지는 겹치지 않고 줄임표로 줄어든다
     var body: some View {
-        ZStack {
-            HStack {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 ShortsCloseButton(onBg: onBg, action: close)
                 Spacer(minLength: 0)
-                if let muted { ShortsMuteButton(muted: muted, action: toggleMute) }
             }
+            .frame(maxWidth: .infinity)
             ShortsModeSwitch(mode: $mode, onBg: onBg)
+                .fixedSize()
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                if let muted { ShortsMuteButton(muted: muted, action: toggleMute) }
+                else if let badge { ShortsSourceBadge(label: badge, onBg: onBg) }
+            }
+            .frame(maxWidth: .infinity)
         }
         .padding(.leading, 8).padding(.trailing, 16).padding(.top, 8)
     }
@@ -761,8 +771,8 @@ struct ShortsMuteButton: View {
     var body: some View {
         Button(action: action) {
             Text(ShortsVideoCopy.muteGlyph(muted)).font(.body)
-                .frame(width: 44, height: 44)
-                .background(Color.black.opacity(0.35), in: Circle())
+                .frame(width: ShortsLook.topControl, height: ShortsLook.topControl)
+                .background(Color.black.opacity(ShortsLook.buttonAlpha), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(ShortsVideoCopy.muteLabel(muted))
@@ -777,6 +787,8 @@ struct ShortsVideoFeedView: View {
     @Binding var mode: ShortsMode
     let close: () -> Void
     let openLogin: () -> Void
+    /// 좋아요·나눔의 「로그인하기」 — /login?next=/shorts?start=절 (안드로이드 VideoNotes 의 ShortsCopy.loginPath)
+    let openLoginReturning: (Int) -> Void
     let onIndex: (Int) -> Void
     /// 나눔·구절 카드 시트(12-14) — 쇼츠 화면이 띄운다
     let openSheet: (ShortsSheetTarget) -> Void
@@ -795,13 +807,14 @@ struct ShortsVideoFeedView: View {
 
     /// [items] 는 videos.items 를 부르는 쪽(body)이 넘긴다 — 목록은 화면을 열 때 한 번 받고 바뀌지 않는다
     init(videos: ShortsVideoModel, items: [ShortsVideoItem], words: ShortsModel, mode: Binding<ShortsMode>, start: Int,
-         close: @escaping () -> Void, openLogin: @escaping () -> Void, onIndex: @escaping (Int) -> Void,
+         close: @escaping () -> Void, openLogin: @escaping () -> Void, openLoginReturning: @escaping (Int) -> Void = { _ in }, onIndex: @escaping (Int) -> Void,
          openSheet: @escaping (ShortsSheetTarget) -> Void = { _ in }, covered: Bool = false, openQuiz: @escaping (Int) -> Void = { _ in }) {
         self.videos = videos
         self.words = words
         _mode = mode
         self.close = close
         self.openLogin = openLogin
+        self.openLoginReturning = openLoginReturning
         self.onIndex = onIndex
         self.openSheet = openSheet
         self.covered = covered
@@ -831,6 +844,15 @@ struct ShortsVideoFeedView: View {
                     page(order.item(page: i, lap: lap), insets: insets)
                 }
                 .ignoresSafeArea()
+                // 맨 위 — ✕ · 「말씀 | 영상」 · 🔇. 영상 위라 옅은 겹침막을 깐다(안드로이드 ShortsVideoFeed 120dp)
+                VStack(spacing: 0) {
+                    LinearGradient(stops: ShortsLook.topScrim.map { Gradient.Stop(color: .black.opacity($0.alpha), location: $0.at) }, startPoint: .top, endPoint: .bottom)
+                        .frame(height: insets.top + ShortsLook.topScrimHeight)
+                    Spacer(minLength: 0)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
                 ShortsHeader(onBg: true, mode: $mode, close: close, muted: playback.muted, toggleMute: playback.toggleMute)
             }
         }
@@ -896,7 +918,7 @@ struct ShortsVideoFeedView: View {
         if videos.items.indices.contains(k) {
             ShortsVideoPageView(item: videos.items[k], index: k, current: k == currentItem, playback: playback, progress: playback.progress,
                                 videos: videos, words: words, insets: insets, origin: ApiClient.shared.origin.absoluteString,
-                                openLogin: openLogin, openSheet: openSheet, openQuiz: openQuiz, next: { step(+1) })
+                                openLogin: openLogin, openLoginReturning: openLoginReturning, openSheet: openSheet, openQuiz: openQuiz, next: { step(+1) })
         }
     }
 }
@@ -913,6 +935,7 @@ private struct ShortsVideoPageView: View {
     let insets: EdgeInsets
     let origin: String
     let openLogin: () -> Void
+    let openLoginReturning: (Int) -> Void
     let openSheet: (ShortsSheetTarget) -> Void
     let openQuiz: (Int) -> Void
     let next: () -> Void
@@ -937,6 +960,14 @@ private struct ShortsVideoPageView: View {
                 }
                 .accessibilityHidden(true)
             }
+            // 아래 겹침막 — 구절 위치·단추가 읽히게(안드로이드 VideoPage: 투명 → 검정 0.55, 높이 200)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                LinearGradient(colors: [.clear, .black.opacity(ShortsLook.videoBottomScrimAlpha)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: ShortsLook.videoBottomScrimHeight)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             // 누르면 일시정지/재생 — 쪽 설명도 여기 단다
             Color.black.opacity(0.001)
                 .contentShape(Rectangle())
@@ -1020,7 +1051,10 @@ private struct ShortsVideoPageView: View {
         if videos.loginPrompt {
             VStack(alignment: .leading, spacing: 8) {
                 Text(ShortsCopy.login).font(.body).foregroundStyle(.white)
-                Button("로그인하기") { videos.dismissNotice(); openLogin() }
+                Button("로그인하기") {
+                    videos.dismissNotice()
+                    if let v = item.verseId { openLoginReturning(v) } else { openLogin() }
+                }
                     .buttonStyle(PrimaryButtonStyle()).frame(maxWidth: 200)
             }
         }
@@ -1056,9 +1090,9 @@ private struct ShortsVideoPageView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ShortsVideoCopy.share)
-            // 구절 카드(외우기=퀴즈·해설·내 말로 한 줄·나눔·건네기) — 말씀 카드의 「…」와 같다
+            // 구절 카드(외우기=퀴즈·해설·내 말로 한 줄·나눔·건네기) — 말씀 카드의 「⋯」와 같다
             if let v = item.verseId {
-                ShortsSideButton(glyph: "…", label: "더 보기", description: LoopCopy.verseCardMore, onBg: true) {
+                ShortsSideButton(glyph: ShortsCopy.moreGlyph, label: "더 보기", description: LoopCopy.verseCardMore, onBg: true) {
                     openSheet(ShortsSheetTarget(kind: .card, verseId: v))
                 }
                 .accessibilityIdentifier("shorts.video.card")

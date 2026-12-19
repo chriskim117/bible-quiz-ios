@@ -85,4 +85,34 @@ final class KakaoTalkLoginTests: XCTestCase {
         for s in ["kakaokompassauth", "kakaolink", "kakaoplus"] { XCTAssertTrue(schemes.contains(s), s) }
         XCTAssertEqual(URL(string: KakaoTalkLoginBridge.talkAuthProbe)?.scheme, "kakaokompassauth")
     }
+
+    // 2026-12-19 — 카카오톡 로그인 실패 → 브라우저로 물러날 때의 기록·안내
+    func testFallbackReportCarriesOnlySanitizedReason() {
+        let r = KakaoTalkLogin.fallbackReport(reason: "client_NotSupported")
+        XCTAssertEqual(r["message"] as? String, "kakao_talk_login_fallback:client_NotSupported")
+        XCTAssertEqual(r["path"] as? String, "/login")
+        XCTAssertEqual(r["clientHint"] as? String, "ios-kakao-talk")
+        XCTAssertEqual(Set(r.keys), ["message", "path", "clientHint"])
+    }
+
+    func testSanitizeDropsEverythingButAsciiWordChars() {
+        XCTAssertEqual(KakaoTalkLogin.sanitize("auth_Misconfigured"), "auth_Misconfigured")
+        XCTAssertEqual(KakaoTalkLogin.sanitize("token=abc.def 홍길동@kakao.com"), "tokenabcdefkakaocom")
+        XCTAssertEqual(KakaoTalkLogin.sanitize("한글만"), "unknown")
+        XCTAssertEqual(KakaoTalkLogin.sanitize(""), "unknown")
+        XCTAssertEqual(KakaoTalkLogin.sanitize(String(repeating: "a", count: 200)).count, 60)
+    }
+
+    func testFallbackNoticeMentionsPrivateRelayAndVpn() {
+        for t in [KakaoTalkLogin.fallbackNotice, KakaoTalkLogin.relayHint] {
+            XCTAssertTrue(t.contains("iCloud 비공개 릴레이"), t)
+            XCTAssertTrue(t.contains("VPN"), t)
+        }
+        XCTAssertTrue(KakaoTalkLogin.fallbackNotice.hasPrefix("카카오톡 로그인이 되지 않아"))
+    }
+
+    func testFailureCodeForNonSdkError() {
+        struct E: Error {}
+        XCTAssertEqual(KakaoTalkLoginBridge.failureCode(E()), "non_sdk")
+    }
 }

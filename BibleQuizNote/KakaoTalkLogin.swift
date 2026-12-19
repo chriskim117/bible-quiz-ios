@@ -83,6 +83,22 @@ enum KakaoTalkLogin {
         return b
     }
 
+    /// 카카오톡 로그인 실패 → 브라우저로 물러날 때 로그인 화면에 보이는 말(2026-12-19)
+    static let fallbackNotice = "카카오톡 로그인이 되지 않아 브라우저로 이어서 로그인해요. " + relayHint
+    /// 브라우저 카카오 로그인이 「접속 정보를 확인해 주세요」로 막히는 경우 — 카카오는 브라우저와 카카오톡의 접속 주소가 다르면 막는다
+    static let relayHint = "「접속 정보를 확인해 주세요」가 나오면 iCloud 비공개 릴레이나 VPN 을 끄고 다시 시도해 주세요."
+
+    /// 오류 모음(/api/client-error)에 남길 본문 — 사유는 영문·숫자·밑줄만, 60자까지(토큰·계정 정보가 끼지 않게)
+    static func fallbackReport(reason: String) -> [String: Any] {
+        ["message": "kakao_talk_login_fallback:" + sanitize(reason), "path": "/login", "clientHint": "ios-kakao-talk"]
+    }
+    static func sanitize(_ raw: String) -> String {
+        var out = ""
+        for u in raw.unicodeScalars where (u.isASCII && CharacterSet.alphanumerics.contains(u)) || u == "_" { out.unicodeScalars.append(u) }
+        let s = String(out.prefix(60))
+        return s.isEmpty ? "unknown" : s
+    }
+
     /// 서버 답을 받은 뒤 — 503(이 서버에선 꺼짐)이면 브라우저 로그인으로, 그 밖은 답의 path 로 끝낸다
     enum AfterServer: Equatable { case browser, finish }
     static func afterServer(_ r: ApiResult) -> AfterServer {

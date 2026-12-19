@@ -4,7 +4,8 @@ import SwiftUI
 /// 「내 계정」 화면(AccountScreen)의 칸들 — 안드로이드 Account.kt AccountScreen 과 같은 순서(2026-12-09 G3):
 /// 회원 정보 → 출석·달란트 → 구독(「구독 관리」) → 내 구독 → 이번 주 암송 브리핑 → (내 선물권 → 보관함 「2027 나의 말씀」) → 결제와 문의 → 나의 묵상·기도 기록 → 내 활동 → 로그아웃·탈퇴.
 /// 손님의 로그인 단추는 따로 된 로그인 화면(LoginView, 안드로이드 Login.kt)이 맡는다(2026-12-09 분리).
-/// 안드로이드에 있는 「🎟️ 선물권·초대권 코드」 입구·결제 내역·환불 화면은 iOS 에 두지 않는다(App Store 3.1.1 — G3-parity.md). 내가 산 선물권은 조회·전달만 둔다.
+/// 「🎟️ 선물권·초대권 코드」 입구(→ 내 이용권의 등록 칸)·결제 내역·영수증·환불 입구도 안드로이드와 같다(2026-12-19 사용자 결정 — 12-06·12-09 에
+/// App Store 3.1.1 을 이유로 뺐던 것은 사용자 결정이 아니었다).
 struct AccountSection: View {
     @ObservedObject var auth: AuthModel
     /// 앱 경로로 옮겨 가기(RootView.open) — 묵상 기록·내 기록·초장 바로가기·로그아웃 뒤 첫 화면. nil 이면 바로가기를 그리지 않는다
@@ -101,9 +102,14 @@ struct AccountSection: View {
             let plan = AccountSubscriptionCopy.planLabel(userPlan: me.user?.plan, reply: extras.sub)
             Text(AccountSubscriptionCopy.planLine(plan)).font(.body.weight(.bold)).foregroundStyle(Bq.title)
                 .accessibilityIdentifier("account.planLine")
+            // 코드를 손에 든 사람의 입구(웹 data-redeem-entry) — 안드로이드처럼 내 이용권(/access)의 등록 칸으로
+            NavigationLink(value: CommonRoute.subscription) {
+                Text(AccountScreenCopy.redeemEntry).font(.body).foregroundStyle(Bq.accentStrong).underline()
+            }
+            .accessibilityIdentifier("account.redeemEntry")
             if plan != nil {
-                // 안드로이드 「구독 관리」(/settings/billing) — iOS 는 내 이용권(App Store 구독) 화면으로
-                NavigationLink(value: CommonRoute.subscription) {
+                // 안드로이드 「구독 관리」 — 결제 내역(/settings/billing)으로
+                NavigationLink(value: CommonRoute.billing(refunds: false)) {
                     Text("구독 관리").font(.body.weight(.semibold)).foregroundStyle(Bq.accentStrong)
                 }
                 .accessibilityIdentifier("account.manageSubscription")
@@ -129,6 +135,11 @@ struct AccountSection: View {
         // 6) 결제와 문의 — 문의 답변은 문의 내역으로 온다, 로그인 없이 되는 길은 고객지원.
         // 새 답변 수는 안드로이드 계정 화면 종(ReportsBell)의 빨간 점·「새 답변 N건」과 같은 값(GET /api/report/unread)
         Section {
+            // 안드로이드 Account.kt 「결제와 문의」 — 결제 내역 · 영수증 / 환불 신청·처리 내역(/settings/billing#refunds)
+            NavigationLink(value: CommonRoute.billing(refunds: false)) { Text(AccountScreenCopy.billingHistory).foregroundStyle(Bq.body) }
+                .accessibilityIdentifier("account.billing")
+            NavigationLink(value: CommonRoute.billing(refunds: true)) { Text(AccountScreenCopy.refunds).foregroundStyle(Bq.body) }
+                .accessibilityIdentifier("account.refunds")
             NavigationLink(value: CommonRoute.reports) {
                 HStack {
                     Text("내 문의 내역 보기").foregroundStyle(Bq.body)
@@ -249,8 +260,11 @@ struct AccountSection: View {
 /// 내 계정 화면의 칸 이름·안내 — 안드로이드 Account.kt Fold 의 제목·힌트 글자 그대로
 enum AccountScreenCopy {
     static let billingTitle = "결제와 문의"
-    /// 안드로이드 힌트는 「결제 내역·영수증·문의 내역·고객지원」 — iOS 는 결제 내역 화면이 없어(App Store 3.1.1) 있는 것만 적는다
-    static let billingHint = "문의 내역·고객지원"
+    static let billingHint = "결제 내역·영수증·문의 내역·고객지원"
+    static let billingHistory = "결제 내역 · 영수증"
+    static let refunds = "환불 신청·처리 내역"
+    /// 「구독」 칸의 코드 입구 — 안드로이드 Account.kt BqTextLink 글자 그대로
+    static let redeemEntry = "🎟️ 선물권·초대권 코드가 있으세요?"
     static let support = "고객지원 · 복구 · 삭제 요청"
     static let activityTitle = "내 활동"
     static let activityHint = "내 기록·초장·로그인 수단 연결·조원에게 보일 것"

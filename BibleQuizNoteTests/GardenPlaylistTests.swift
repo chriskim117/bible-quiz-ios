@@ -67,6 +67,7 @@ final class GardenPlaylistTests: XCTestCase {
         var paths: [String] = []
         var gaps: [Int] = []
         var stops = 0
+        var loading = false
     }
 
     private func make(owner: @escaping () -> String? = { "me" }, saved: [String: Int] = [:]) -> (GardenPlaylistModel, FakeAudio, Box) {
@@ -78,7 +79,8 @@ final class GardenPlaylistTests: XCTestCase {
             play: { verses, gap in fake.plays.append((verses.map(\.id), gap)); fake.paths += verses.map(\.path); fake.current = verses.first?.id },
             setGap: { fake.gaps.append($0) },
             resume: {},
-            stop: { fake.stops += 1; fake.current = nil })
+            stop: { fake.stops += 1; fake.current = nil },
+            buffering: { fake.loading })
         let store = PlaylistResumeStore(read: { box.saved[$0] }, write: { box.saved[$0] = $1 })
         let body = freeDue
         let model = GardenPlaylistModel(fetch: { path in
@@ -92,6 +94,27 @@ final class GardenPlaylistTests: XCTestCase {
         var saved: [String: Int]
         var fetched: [String] = []
         init(_ s: [String: Int]) { saved = s }
+    }
+
+    /// A20 — 음원을 받는 동안 「불러오는 중」(안드로이드 GardenScreens PlaylistCard: 재생 중 · 불러오는 중 · 멈춤)
+    func testBufferingShowsLoadingWordAndButton() async {
+        XCTAssertEqual(GardenPlaylist.word(playing: true, paused: false, buffering: false), "재생 중")
+        XCTAssertEqual(GardenPlaylist.word(playing: true, paused: false, buffering: true), "불러오는 중")
+        XCTAssertEqual(GardenPlaylist.word(playing: true, paused: true, buffering: false), "멈춤")
+        XCTAssertEqual(GardenPlaylist.word(playing: false, paused: false, buffering: false), "멈춤")
+        XCTAssertEqual(GardenPlaylist.toggleLabel(playing: true, paused: false, buffering: true, canResume: false), "불러오는 중…")
+        XCTAssertEqual(GardenPlaylist.toggleLabel(playing: true, paused: false, buffering: false, canResume: false), "⏸ 멈춤")
+        XCTAssertEqual(GardenPlaylist.toggleLabel(playing: false, paused: false, buffering: false, canResume: true), "▶ 이어 듣기")
+        XCTAssertEqual(GardenPlaylist.toggleLabel(playing: false, paused: false, buffering: false, canResume: false), "▶ 듣기")
+
+        let (m, fake, _) = make()
+        await m.openAndPlay()
+        XCTAssertTrue(m.playing)
+        XCTAssertFalse(m.buffering)
+        fake.loading = true
+        XCTAssertTrue(m.buffering, "이 목록이 튼 낭독의 음원을 받는 중")
+        m.stop()
+        XCTAssertFalse(m.buffering, "멈춘 뒤에는 받는 중으로 보이지 않는다")
     }
 
     func testOpensFromSavedPlaceWalksTheListThenStops() async {

@@ -129,6 +129,18 @@ enum LoopRules {
     }
 }
 
+/// 퀴즈로 보낼 때 붙이는 꼬리 `&from=…&back=…` — 안드로이드 Loop.kt LoopReturn.suffix 와 같은 규칙(back 은 영문·숫자·- 1~100자만).
+/// iOS 결과의 「← …로 돌아가기」는 퀴즈를 띄운 시트를 닫아 그 자리(코스·여정)로 돌아간다 — back 은 주소를 안드로이드와 같게 맞춘 것이다.
+enum LoopReturn {
+    static func validBack(_ raw: String?) -> String? {
+        guard let raw, raw.range(of: "^[A-Za-z0-9-]{1,100}$", options: .regularExpression) != nil else { return nil }
+        return raw
+    }
+    static func suffix(_ from: String, back: String? = nil) -> String {
+        "&from=\(from)" + (validBack(back).map { "&back=\($0)" } ?? "")
+    }
+}
+
 // MARK: - 짧은 주소 /v/<code> — 웹 lib/share/short-link.ts 와 같은 규칙
 
 enum ShortLink: Equatable {

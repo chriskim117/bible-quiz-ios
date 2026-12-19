@@ -103,6 +103,14 @@ enum HelpText {
         return out
     }
 
+    /// 색인 아래 구독 길 상자 — 안드로이드 Help.kt: 앱 결제가 켜졌으면 구독 절 요약 + 구독하기(요약이 없으면 상자 없음), 꺼졌으면 안내 글 상자.
+    /// 결제 여부를 아직 묻지 않았으면 그리지 않는다(깜빡임 없이)
+    enum PathBox: Equatable { case subscribe(String), guide, none }
+    static func pathBox(available: Bool, checked: Bool, summary: String?) -> PathBox {
+        if available { return summary.map { .subscribe($0) } ?? .none }
+        return checked ? .guide : .none
+    }
+
     /// 구독 길 상자의 문장 — 구독 절(id premium)의 요약. 없거나 비면 nil(상자를 그리지 않는다)
     static func premiumPath(_ help: HelpReply) -> String? {
         guard let s = help.sections.first(where: { $0.id == "premium" })?.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
@@ -198,8 +206,10 @@ struct HelpView: View {
 
                     if let help = model.help {
                         index(help, proxy: proxy)
-                        // 앱 안 결제가 켜졌을 때만 — 색인 아래 구독 길 하나(안드로이드 Help.kt HelpPathBox: 구독 절 요약 + 「구독하기」)
-                        if subscribe.available, let summary = HelpText.premiumPath(help) {
+                        // 색인 아래 구독 길 하나 — 안드로이드 Help.kt HelpPathBox: 앱 안 결제가 켜졌으면 구독 절 요약 + 「구독하기」,
+                        // 꺼졌으면(소비 전용) 같은 상자에 안내 글만(SubscribeWebGuide, 링크·단추 없음 — 2026-12-19 사용자 결정: 안드와 같게)
+                        switch HelpText.pathBox(available: subscribe.available, checked: subscribe.checked, summary: HelpText.premiumPath(help)) {
+                        case .subscribe(let summary):
                             VStack(spacing: 8) {
                                 Text(summary).font(.body).multilineTextAlignment(.center)
                                 SubscribeCta(from: "help")
@@ -209,6 +219,15 @@ struct HelpView: View {
                             .padding(.horizontal, 16).padding(.vertical, 12)
                             .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .accessibilityIdentifier("help.premiumPath")
+                        case .guide:
+                            SubscribeWebGuide()
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .accessibilityIdentifier("help.premiumPath")
+                        case .none:
+                            EmptyView()
                         }
                         noticeFold
                         if model.noticeFailed {
@@ -440,15 +459,23 @@ struct HelpView: View {
     }
 }
 
-/// 도움말·사업자 정보·홈 꼬리말이 함께 쓰는 문서 링크 — 소비 전용이라 「서비스·상품 및 가격 안내」는 없다
+/// 도움말·사업자 정보·홈 꼬리말이 함께 쓰는 문서 링크. 도움말 「서비스·사업자 정보」 접힘은 안드로이드처럼 늘 이 다섯(APP_CONSUMPTION_ONLY),
+/// 홈 꼬리말은 서버가 소비 전용이 아니라고 하면(consumptionOnly=false) 맨 앞에 「서비스·상품 및 가격 안내」를 더한다(안드로이드 BusinessFooter, 2026-12-19)
 enum HelpLinks {
     static let footer: [(String, String)] = [
         ("/terms", "이용약관"), ("/privacy", "개인정보처리방침"), ("/refund-policy", "환불 정책"),
         ("/support", "고객지원"), ("/licenses", "오픈소스 라이선스"),
     ]
+    static let products = ("/products", "서비스·상품 및 가격 안내")
+
+    /// 홈 꼬리말의 링크 — 서버 값이 없으면(옛 서버) 소비 전용으로 본다(안드로이드 HelpReply.consumptionOnly 기본값 true)
+    static func businessFooter(consumptionOnly: Bool?) -> [(String, String)] {
+        (consumptionOnly ?? true) ? footer : [products] + footer
+    }
 }
 
-/// 홈 맨 아래 사업자 정보(안드로이드 BusinessFooter) — 접지 않는다(찾아야 보이는 표기는 표기가 아니다)
+/// 홈 맨 아래 사업자 정보(안드로이드 BusinessFooter) — 접지 않는다(찾아야 보이는 표기는 표기가 아니다).
+/// /api/help 를 못 읽으면 안드로이드처럼 꼬리말 전체(저작권 줄 포함)를 그리지 않는다
 struct HelpBusinessFooter: View {
     @State private var help: HelpReply?
     @Environment(\.bqGo) private var go
@@ -456,10 +483,10 @@ struct HelpBusinessFooter: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            CopyrightFooter()
             if let h = help {
+                CopyrightFooter()
                 FlowLayout(spacing: 12, lineSpacing: 6) {
-                    ForEach(HelpLinks.footer, id: \.0) { href, label in
+                    ForEach(HelpLinks.businessFooter(consumptionOnly: h.consumptionOnly), id: \.0) { href, label in
                         Button(label) { go(href) }.font(.footnote).foregroundStyle(Bq.muted).underline()
                     }
                 }

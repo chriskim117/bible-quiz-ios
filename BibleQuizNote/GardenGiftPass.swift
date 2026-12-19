@@ -66,6 +66,10 @@ enum RedeemText {
         "INVITE_ALREADY_USED": "이미 초대권을 사용한 계정이에요. 초대권은 계정당 한 장이에요.",
         "RATE_LIMITED": "시도가 잦아요. 잠시 후 다시 시도해 주세요.",
     ]
+    /// 「내 이용권」 등록 카드 제목·선물권 설명·초대권 제목 — 안드로이드 NativeBillingScreen·NativeRedeem.kt 글자 그대로
+    static let heading = "🎟️ 선물권·초대권 코드 등록"
+    static let giftHelp = "선물받은 구독 선물권 코드를 넣으면 구독 기간이 더해져요."
+    static let inviteHeading = "🎫 초대권 코드"
     static let giftLogin = "선물권 등록은 로그인 후 할 수 있어요"
     static let giftFallback = "선물권을 등록하지 못했어요. 잠시 후 다시 시도해 주세요."
     static let inviteFallback = "초대권을 등록하지 못했어요. 잠시 후 다시 시도해 주세요."
@@ -241,7 +245,7 @@ struct GardenGiftPassView: View {
     }
 }
 
-// MARK: - 코드 등록 칸(설정·계정 화면에 리드가 붙인다)
+// MARK: - 코드 등록 칸(「내 이용권」 화면 — 안드로이드 NativeAccessScreen 의 RedeemCodeFields 자리, 2026-12-19 되살림)
 
 @MainActor
 final class RedeemModel: ObservableObject {
@@ -255,6 +259,9 @@ final class RedeemModel: ObservableObject {
     var canGift: Bool { !giftBusy && giftCode.trimmingCharacters(in: .whitespaces).count >= 6 }
     var canInvite: Bool { !inviteBusy && inviteCode.trimmingCharacters(in: .whitespaces).count >= 6 }
 
+    /// 등록이 끝나면 — 이용권이 바뀌었으니 부른 화면이 다시 읽는다(안드로이드 RedeemController.onRedeemed)
+    var onRedeemed: () -> Void = {}
+
     func redeemGift() async {
         guard canGift else { return }
         giftBusy = true; giftMessage = nil
@@ -266,6 +273,7 @@ final class RedeemModel: ObservableObject {
         } else {
             giftCode = ""
             giftMessage = RedeemText.giftOk(d.days, d.nextChargeAt)
+            onRedeemed()
         }
     }
 
@@ -280,20 +288,23 @@ final class RedeemModel: ObservableObject {
         if r.ok && d.ok != false {
             inviteCode = ""
             inviteMessage = (RedeemText.inviteOk(label: d.label, days: d.days, endsAt: d.endsAt, next: d.nextChargeAt), true)
+            onRedeemed()
         } else {
             inviteMessage = (RedeemText.inviteErrors[d.code ?? ""] ?? d.error ?? RedeemText.inviteFallback, false)
         }
     }
 }
 
-/// 웹 RedeemCodeFields — 선물권·초대권 코드 등록. 가격·구매 단추·결제 링크는 두지 않는다.
+/// 웹 RedeemCodeFields — 선물권·초대권 코드 등록 카드(안드로이드 NativeBillingScreen 「🎟️ 선물권·초대권 코드 등록」 + NativeRedeem.kt RedeemCodeFields).
+/// 가격·구매 단추·결제 링크는 두지 않는다. 등록이 끝나면 [onRedeemed] 로 부른 화면이 이용권을 다시 읽는다.
 struct GardenRedeemFields: View {
+    var onRedeemed: () -> Void = {}
     @StateObject private var model = RedeemModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("🎁 선물권 코드").font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
-            Text("선물받은 구독 선물권 코드를 넣으면 구독 기간이 더해져요.").font(.body).foregroundStyle(Bq.muted)
+            Text(RedeemText.heading).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
+            Text(RedeemText.giftHelp).font(.body).foregroundStyle(Bq.muted)
             HStack(spacing: 8) {
                 codeField("선물권 코드", text: Binding(get: { model.giftCode }, set: { if !model.giftBusy { model.giftCode = RedeemText.input($0) } }))
                 Button("등록") { Task { await model.redeemGift() } }.buttonStyle(SecondaryButtonStyle()).frame(width: 88).disabled(!model.canGift)
@@ -301,9 +312,11 @@ struct GardenRedeemFields: View {
             if let m = model.giftMessage {
                 Text(m).font(.body).foregroundStyle(Bq.accentStrong).padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading).background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityAddTraits(.updatesFrequently)
             }
             Divider().padding(.top, 10)
-            Text("🎫 초대권 코드").font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
+            Text(RedeemText.inviteHeading).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
+                .padding(.top, 6)
             (Text("교회·운영자에게 받은 초대권 코드를 넣으면 체험 기간이 열려요. ") + Text("과금이 없고 결제창도 열리지 않아요.").bold() + Text(" 초대권은 계정당 한 장이에요."))
                 .font(.body).foregroundColor(Bq.muted)
             HStack(spacing: 8) {
@@ -314,9 +327,12 @@ struct GardenRedeemFields: View {
                 Text(m.text).font(.body).foregroundColor(m.ok ? Bq.accentStrong : Bq.amberFg).padding(.horizontal, 12).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(m.ok ? Bq.softPanel : Bq.amberBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityAddTraits(.updatesFrequently)
             }
         }
         .bqCard()
+        .accessibilityIdentifier("access.redeem")
+        .onAppear { model.onRedeemed = onRedeemed }
     }
 
     private func codeField(_ label: String, text: Binding<String>) -> some View {
