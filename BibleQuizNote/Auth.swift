@@ -37,7 +37,8 @@ enum LoginOutcome {
         let comps = URLComponents(string: "https://x" + (path.hasPrefix("/") ? path : "/" + path))
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if let error = q["error"] { return (false, errorText(error)) }
-        if q["restored"] == "1" { return (true, "탈퇴 신청을 취소하고 계정을 되살렸어요.") }
+        // 탈퇴 취소 — 안드로이드 LoginLanding.RESTORED 와 같은 글(홈 상자도 같은 줄을 쓴다)
+        if q["restored"] == "1" { return (true, LoginLanding.restoredLine) }
         // 옮긴 문제 기록 수(moved=N)는 보이지 않는다(2026-12-14 사용자 결정)
         return (true, "로그인했어요.")
     }
@@ -369,9 +370,11 @@ final class AuthModel: ObservableObject {
 
     /// 로그인 교환의 답({path})을 문장으로 바꾸고 계정 상태를 다시 읽는다 — redeem·apple·kakao 가 같이 쓴다
     private func finishExchange(_ r: ApiResult) async {
+        var okPath: String?
         switch r {
         case .ok(_, let data):
             let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"
+            okPath = p
             message = LoginOutcome.message(for: p).text
         case .http(_, let err):
             message = LoginOutcome.message(for: err?.path ?? "/login?error=oauth_failed").text
@@ -379,6 +382,8 @@ final class AuthModel: ObservableObject {
             message = m
         }
         await refresh()
+        // 홈의 「{닉}님, 로그인했어요 🌿」 상자(안드로이드 HomeTopSection) — 로그인이 확인됐을 때만(HomeLanding.swift)
+        if let p = okPath { HomeLandingModel.shared.noteLogin(path: p, signedIn: me?.user != nil) }
         busy = nil
     }
 

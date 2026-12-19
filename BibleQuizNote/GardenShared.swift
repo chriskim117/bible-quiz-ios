@@ -321,7 +321,21 @@ struct GardenPager: View {
     var label: String = ""
     var total: Int? = nil
     var unit: String = "개"
+    /// 개수 앞말 — 안드로이드 BqPager 는 「  · 전체 N개」, 돌 보기(StatsScreens)·양 보기(Meadow)는 손으로 그린 「 · 모두 N개」다
+    var style: TotalStyle = .all
     let onPage: (Int) -> Void
+
+    enum TotalStyle { case all, every }
+
+    /// 가운데 글자 — 안드로이드와 글자 그대로(BqPager 는 가운뎃점 앞이 두 칸)
+    static func text(page: Int, pages: Int, total: Int?, unit: String = "개", style: TotalStyle = .all) -> String {
+        let head = "\(page + 1) / \(pages)쪽"
+        guard let total else { return head }
+        switch style {
+        case .all: return head + "  · 전체 \(total.grouped)\(unit)"
+        case .every: return head + " · 모두 \(total)\(unit)"
+        }
+    }
 
     var body: some View {
         if pages > 1 {
@@ -329,7 +343,7 @@ struct GardenPager: View {
                 Button { onPage(page - 1) } label: { Text("‹").font(.title2.weight(.bold)).frame(minWidth: 44, minHeight: 44) }
                     .disabled(page <= 0)
                     .accessibilityLabel("이전 쪽 \(label)")
-                Text("\(page + 1) / \(pages)쪽" + (total.map { " · 모두 \($0.grouped)\(unit)" } ?? ""))
+                Text(Self.text(page: page, pages: pages, total: total, unit: unit, style: style))
                     .font(.footnote).foregroundStyle(Bq.muted)
                 Button { onPage(page + 1) } label: { Text("›").font(.title2.weight(.bold)).frame(minWidth: 44, minHeight: 44) }
                     .disabled(page + 1 >= pages)

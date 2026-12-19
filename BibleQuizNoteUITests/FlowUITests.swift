@@ -103,18 +103,32 @@ final class FlowUITests: XCTestCase {
         shot("shorts-closed-home")
     }
 
+    /// 정원 → 내 기록. 정원 맨 아래 바로가기 줄(garden.stats)은 안드로이드에 없어 뺐다(2026-12-19) — 새 설치 손님에게 기록 화면 입구는
+    /// 계정 칸(로그인 뒤)·「오답 노트 보기」(심은 말씀이 있을 때)뿐이라, 기록 화면은 실행 인자 -gardenPath 로 바로 연다.
+    /// 빈 정원 카드의 「내 정원」 제목도 안드로이드처럼 뺐다 — 정원은 제목 표지(garden.title)로, 기록은 빈 카드 단추·칸 글자 중 하나로 확인한다.
     func testGardenThenStats() {
         let app = XCUIApplication()
         app.launchArguments = ["-startTab", "garden"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["내 정원"].waitForExistence(timeout: 30), "정원 화면이 뜨지 않았다")
+        XCTAssertTrue(app.staticTexts["garden.title"].waitForExistence(timeout: 30), "정원 화면이 뜨지 않았다")
+        XCTAssertFalse(app.buttons["garden.stats"].exists, "정원 맨 아래 바로가기 줄은 안드로이드에 없다")
         shot("garden")
-        let stats = app.buttons["garden.stats"]
-        var swipes = 0
-        while !stats.isHittable && swipes < 10 { app.swipeUp(); swipes += 1 }
-        stats.tap()
-        XCTAssertTrue(app.staticTexts["오답 노트"].waitForExistence(timeout: 30), "기록 화면이 뜨지 않았다")
-        XCTAssertTrue(app.staticTexts["푼 문제"].exists)
+        app.terminate()
+
+        let stats = XCUIApplication()
+        stats.launchArguments = ["-startTab", "garden", "-gardenPath", "/stats"]
+        stats.launch()
+        // 푼 문제가 0개면 안드로이드처럼 빈 카드(「첫 문제 풀러 가기」)만, 있으면 「푼 문제」 칸과 오답 노트
+        let empty = stats.buttons["stats.empty.start"]
+        let tiles = stats.staticTexts["푼 문제"]
+        let deadline = Date().addingTimeInterval(30)
+        while !empty.exists && !tiles.exists && Date() < deadline { _ = empty.waitForExistence(timeout: 1) }
+        XCTAssertTrue(empty.exists || tiles.exists, "기록 화면이 뜨지 않았다")
+        if empty.exists {
+            XCTAssertFalse(stats.staticTexts["오답 노트"].exists, "푼 문제가 없으면 오답 노트 칸을 그리지 않는다(안드로이드 StatsScreens)")
+        } else {
+            XCTAssertTrue(stats.staticTexts["오답 노트"].exists)
+        }
         shot("stats")
     }
 
@@ -221,6 +235,13 @@ final class FlowUITests: XCTestCase {
         let v1 = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "태초에 하나님이 천지를 창조하시니라")).firstMatch
         XCTAssertTrue(v1.waitForExistence(timeout: 30), "창세기 1:1 이 보이지 않는다")
         shot("bible-gen-1")
+        // 절을 고르면 링크 줄은 「이 구절 더 보기」 · 「🎬 쇼츠로 보기」 둘뿐(안드로이드 12-01 말씀 순환) — 외우기·묵상 링크는 구절 카드 안
+        v1.tap()
+        XCTAssertTrue(app.buttons["versecard.more"].firstMatch.waitForExistence(timeout: 10), "「이 구절 더 보기」가 없다")
+        XCTAssertEqual(app.buttons["versecard.more"].firstMatch.label, "이 구절 더 보기")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "이 절 외우기")).firstMatch.exists, "외우기 링크가 남아 있다")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "이 절로 묵상 기록")).firstMatch.exists, "묵상 링크가 남아 있다")
+        shot("bible-gen-1-selected")
 
         let next = app.buttons["다음 장"]
         var swipes = 0

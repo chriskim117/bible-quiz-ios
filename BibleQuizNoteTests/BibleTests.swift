@@ -189,9 +189,62 @@ final class BibleTests: XCTestCase {
         XCTAssertEqual(b["clientHint"] as? String, "tts-awkward:31085")
     }
 
-    func testVerseActionLinks() {
-        XCTAssertEqual(BibleVerseActions.links(verseId: 5, journal: true, quizzable: true).map { $0.1 }, ["/?verse=5", "/account/journal?verseId=5"])
-        XCTAssertEqual(BibleVerseActions.links(verseId: 5, journal: false, quizzable: false).count, 0)
+    /// 안드로이드 BibleScreens.kt VerseRow(12-01 말씀 순환 2-1) — 「이 구절 더 보기」 → 「🎬 쇼츠로 보기」 둘뿐, 외우기·묵상 링크 없음, 📖 없음
+    func testVerseRowLinksMatchAndroid() {
+        let row = BibleVerseActions.row(verseId: 5, shorts: true)
+        XCTAssertEqual(row.map { $0.title }, ["이 구절 더 보기", "🎬 쇼츠로 보기"])
+        XCTAssertEqual(row.map { $0.link }, [.card, .open("/shorts?start=5")])
+        XCTAssertFalse(row.contains { $0.title.hasPrefix("📖") }, "안드로이드 문구에는 📖 가 없다")
+        XCTAssertFalse(row.contains { $0.title == BibleVerseActions.memorize || $0.title == BibleVerseActions.journal }, "외우기·묵상은 구절 카드 안에 있다")
+        // 밖으로 열 수 없는 자리 — 카드만
+        XCTAssertEqual(BibleVerseActions.row(verseId: 5, shorts: false).map { $0.link }, [.card])
+        // 내 표시(BibleMarks)는 외우기 문구를 그대로 쓴다
+        XCTAssertEqual(BibleVerseActions.memorize, "🌱 이 절 외우기 · 맞히면 정원에 심겨요")
+    }
+
+    /// 안드로이드 ReaderBar — 큰 글자에서는 짧은 안내·「이어 듣기」만
+    func testReaderBarCopyMatchesAndroid() {
+        XCTAssertEqual(BibleReaderCopy.hint(narration: true, big: false), "절을 누르면 읽어 드려요. 다시 누르면 멈춰요.")
+        XCTAssertEqual(BibleReaderCopy.hint(narration: false, big: false), "소리가 꺼져 있어요. 스피커를 누르면 읽어 드려요.")
+        XCTAssertEqual(BibleReaderCopy.hint(narration: true, big: true), "절을 누르면 읽어요.")
+        XCTAssertEqual(BibleReaderCopy.hint(narration: false, big: true), "스피커를 누르면 읽어요.")
+        XCTAssertEqual(BibleReaderCopy.autoNext(on: true, short: false), "이어 듣기 켜짐")
+        XCTAssertEqual(BibleReaderCopy.autoNext(on: false, short: false), "이어 듣기 꺼짐")
+        XCTAssertEqual(BibleReaderCopy.autoNext(on: true, short: true), "이어 듣기")
+    }
+
+    /// 안드로이드 VerseRow status — 듣는 중 · 불러오는 중 · 따라 말해 보세요, 멈춤은 표시하지 않는다
+    func testVerseStatusMatchesAndroid() {
+        XCTAssertNil(BibleReaderCopy.verseStatus(isCurrent: false, loading: true, inGap: false, playing: true))
+        XCTAssertEqual(BibleReaderCopy.verseStatus(isCurrent: true, loading: true, inGap: false, playing: true), "불러오는 중", "받는 동안 playing 도 참이다")
+        XCTAssertEqual(BibleReaderCopy.verseStatus(isCurrent: true, loading: false, inGap: false, playing: true), "듣는 중")
+        XCTAssertEqual(BibleReaderCopy.verseStatus(isCurrent: true, loading: false, inGap: true, playing: false), "따라 말해 보세요")
+        XCTAssertNil(BibleReaderCopy.verseStatus(isCurrent: true, loading: false, inGap: false, playing: false), "멈춤 상태 글자는 없다")
+    }
+
+    /// 안드로이드 NativeEditionPicker — 스위치를 못 읽으면 숨기지 않고 「확인하지 못했어요」
+    func testEditionGateMatchesAndroid() {
+        XCTAssertEqual(BibleContentRules.editionGate(loaded: false, failed: false, parallel: false), .unknown)
+        XCTAssertEqual(BibleContentRules.editionGate(loaded: true, failed: true, parallel: true), .unknown)
+        XCTAssertEqual(BibleContentRules.editionGate(loaded: true, failed: false, parallel: false), .off)
+        XCTAssertEqual(BibleContentRules.editionGate(loaded: true, failed: false, parallel: true), .on)
+        XCTAssertEqual(BibleContentRules.editionUnknown, "번역본 이용 가능 여부를 확인하지 못했어요.")
+        XCTAssertEqual(BibleContentRules.editionLoadFailed, "번역본 목록을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.")
+    }
+
+    /// 잠긴 QT — 안드로이드 NativeContentScreen.kt 와 같은 문장 하나(구독 단추 없음)
+    func testQtLockedCopy() {
+        XCTAssertEqual(BibleQtCopy.locked, "전체 QT는 베이직에서 읽을 수 있어요.")
+    }
+
+    /// 안드로이드 CopyrightFooter — 역본·출판사 / (장 읽기만) 낭독 고지 / 약정 지정 문구 전문
+    func testCopyrightFooterLinesMatchAndroid() {
+        XCTAssertEqual(Copyright.footerLines(narration: true), [
+            "성경전서 개역개정판 · 재단법인 대한성서공회",
+            "낭독은 자동 생성된 음성입니다",
+            "본 제품에 사용한 『성경전서 개역개정판』의 저작권은 재단법인 대한성서공회 소유이며 재단법인 대한성서공회의 허락을 받고 사용하였음",
+        ])
+        XCTAssertEqual(Copyright.footerLines(narration: false), [Copyright.short, Copyright.notice])
     }
 
     func testListeningStatus() {

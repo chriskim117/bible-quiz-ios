@@ -109,8 +109,6 @@ struct RootView: View {
     @State private var bibleIncoming: String?
     @State private var shorts: ShortsLaunch? = startArg == "shorts" ? ShortsLaunch() : nil
     @State private var recover: RecoveryLaunch?
-    @State private var inviteWelcome = false
-    @State private var inviteReward: Int?
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @ObservedObject private var push = PushRouter.shared
     @ObservedObject private var onboardingState = Onboarding.shared
@@ -166,9 +164,6 @@ struct RootView: View {
                                close: { recover = nil })
                 .environment(\.textScale, TextScale.resolve(textScaleRaw))
         }
-        .alert(InviteRef.welcomeTitle, isPresented: $inviteWelcome) {
-            Button("확인", role: .cancel) {}
-        } message: { Text(TalentCopy.withInviteGift(InviteRef.welcomeBody, reward: inviteReward)) }
         .onOpenURL { raw in
             // 카카오톡 로그인에서 돌아온 주소(kakao{키}://oauth?…) — SDK 가 토큰으로 바꾼다(KakaoTalkLoginBridge). 화면은 열지 않는다
             if KakaoTalkLoginBridge.handleOpenUrl(raw) { return }
@@ -202,12 +197,12 @@ struct RootView: View {
     /// 다른 화면이 넘긴 앱 경로를 연다. 모임 화면의 "/" 는 「퀴즈로 돌아가기」다.
     private func open(_ raw: String) {
         let path = ShortLink.appPath(raw) ?? raw
-        // 초대 링크(/?ref=CODE) — 홈이든 퀴즈든 한 번 알린다(웹 InviteCatcher·안드로이드 HomeViewModel.claimInvite)
+        // 초대 링크(/?ref=CODE) — 홈이든 퀴즈든 한 번 알린다(웹 InviteCatcher·안드로이드 HomeViewModel.claimInvite).
+        // 알림은 홈 머리줄 아래 상자(안드로이드 HomeTopSection — 예전 iOS 는 전역 alert 였다)
         if let code = InviteRef.code(from: path) {
-            Task {
+            Task { @MainActor in
                 if let reply = await InviteRef.claimReply(code), reply.welcomed == true {
-                    inviteReward = reply.reward
-                    inviteWelcome = true
+                    HomeLandingModel.shared.noteInvite(reward: reply.reward)
                 }
             }
         }

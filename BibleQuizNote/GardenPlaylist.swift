@@ -56,6 +56,18 @@ enum GardenPlaylist {
     static func resumed(_ i: Int, _ ref: String) -> String { "지난번 \(i + 1)번째 · \(ref)부터 이어서 틀었어요" }
     static func paused(_ i: Int, _ ref: String) -> String { "지난번 \(i + 1)번째 · \(ref)에서 멈췄어요" }
     static func status(_ word: String, count: Int, idx: Int, ref: String) -> String { "\(word) · 전체 \(count)곡 중 \(idx + 1)번째 · \(ref)" }
+    /// 상태 낱말 — 안드로이드 PlaylistCard: 재생 중 · 불러오는 중(음원을 받는 동안) · 멈춤. 잠금 화면 일시 정지는 멈춤
+    static func word(playing: Bool, paused: Bool, buffering: Bool) -> String {
+        if paused { return "멈춤" }
+        if buffering { return "불러오는 중" }
+        return playing ? "재생 중" : "멈춤"
+    }
+    /// 가운데 큰 단추 글자 — 안드로이드와 같은 차례(멈춤 → 불러오는 중… → 이어 듣기 → 듣기)
+    static func toggleLabel(playing: Bool, paused: Bool, buffering: Bool, canResume: Bool) -> String {
+        if buffering && !paused { return "불러오는 중…" }
+        if playing && !paused { return "⏸ 멈춤" }
+        return canResume ? "▶ 이어 듣기" : "▶ 듣기"
+    }
 
     static func path(mode: String) -> String { "/api/garden/playlist?mode=\(mode)" }
 
@@ -117,6 +129,8 @@ struct PlaylistAudio {
     var setGap: @MainActor (_ seconds: Int) -> Void
     var resume: @MainActor () -> Void
     var stop: @MainActor () -> Void
+    /// 음원을 받는 중인가(저장본이 없을 때) — 「불러오는 중」. 시험의 가짜는 늘 false
+    var buffering: @MainActor () -> Bool = { false }
 
     static let live = PlaylistAudio(
         current: { Narrator.shared.current },
@@ -124,7 +138,8 @@ struct PlaylistAudio {
         play: { verses, gap in Narrator.shared.play(verses: verses, title: GardenPlaylist.title, options: Narrator.Options(gapSeconds: gap)) },
         setGap: { Narrator.shared.setGap(seconds: $0) },
         resume: { Narrator.shared.resume() },
-        stop: { Narrator.shared.stop() })
+        stop: { Narrator.shared.stop() },
+        buffering: { Narrator.shared.loading })
 }
 
 @MainActor
@@ -172,11 +187,15 @@ final class GardenPlaylistModel: ObservableObject {
         narrator.$current.sink { [weak self] v in Task { @MainActor in self?.audioCurrent(v) } }.store(in: &bag)
         narrator.$finishedAt.sink { [weak self] v in Task { @MainActor in self?.audioFinished(v) } }.store(in: &bag)
         narrator.$failedVerse.sink { [weak self] v in Task { @MainActor in self?.audioFailed(v) } }.store(in: &bag)
+        // 받는 중 ↔ 재생 중이 바뀌면 상태 줄·단추를 다시 그린다(값이 바뀐 뒤에 읽도록 다음 차례로)
+        narrator.$loading.removeDuplicates().sink { [weak self] _ in Task { @MainActor in self?.objectWillChange.send() } }.store(in: &bag)
     }
 
     var current: PlaylistItem? { items.indices.contains(idx) ? items[idx] : nil }
     /// 잠금 화면에서 일시 정지했다
     var paused: Bool { playing && audio.paused() }
+    /// 이 목록이 튼 낭독의 음원을 받는 중
+    var buffering: Bool { playing && audio.buffering() }
 
     // MARK: 열고 닫기
 
@@ -414,7 +433,7 @@ struct GardenPlaylistCard: View {
             }
         }
         let cur = model.current
-        let word = model.paused ? "멈춤" : (model.playing ? "재생 중" : "멈춤")
+        let word = GardenPlaylist.word(playing: model.playing, paused: model.paused, buffering: model.buffering)
         Text(GardenPlaylist.status(word, count: model.items.count, idx: model.idx, ref: cur?.reference ?? ""))
             .font(.subheadline).foregroundStyle(Bq.muted)
             .accessibilityAddTraits(.updatesFrequently)
@@ -423,7 +442,7 @@ struct GardenPlaylistCard: View {
                 .buttonStyle(SecondaryButtonStyle()).frame(width: 64)
                 .accessibilityLabel("이전 구절")
             Button { model.toggle() } label: {
-                Text(model.playing && !model.paused ? "⏸ 멈춤" : (model.resumeIdx != nil ? "▶ 이어 듣기" : "▶ 듣기"))
+                Text(GardenPlaylist.toggleLabel(playing: model.playing, paused: model.paused, buffering: model.buffering, canResume: model.resumeIdx != nil))
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("garden.playlist.toggle")

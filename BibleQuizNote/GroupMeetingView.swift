@@ -55,6 +55,9 @@ struct GroupMeetingView: View {
     /// 앱이 활성일 때만 따라가기 폴링을 돌린다 — 홈 화면·잠금이면 멈추고, 돌아오면 willEnterForeground 가 바로 한 번 읽는다(2026-12-01)
     @Environment(\.scenePhase) private var phase
     @Environment(\.groupPush) private var push
+    @Environment(\.groupGo) private var go
+    /// 로그인하고 돌아오면(/login?next=%2Fgroup%2Fmeeting) 모임 상태를 다시 읽는다
+    @ObservedObject private var auth: AuthModel = .shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -82,10 +85,15 @@ struct GroupMeetingView: View {
             Task { await c.loadMeeting(); await c.loadComments() }
         }
         // 비로그인·모임 없음은 둘 다 200 role:none — 로그인 여부는 /api/auth/me 로 가른다(웹과 같다)
-        .task(id: c.meeting?.role ?? "") {
+        .onChange(of: auth.user?.userCode) { _ in Task { await c.loadMeeting() } }
+        .task(id: "\(c.meeting?.role ?? ""):\(auth.user?.userCode ?? "")") {
             guard c.meeting?.role == "none" else { noGroup = false; return }
             let me = GroupApi.decode(MeResponse.self, await ApiClient.shared.get("/api/auth/me"))
-            if me?.user == nil { notLoggedIn = true }
+            notLoggedIn = me?.user == nil
+            if me?.user == nil {
+                // 안드로이드 GroupMeetingScreen 과 같이 손님은 로그인 화면으로 — 마치면 모임 시간으로 돌아온다(/login?next=)
+                if let go { go(GroupText.meetingLoginPath) }
+            }
             noGroup = true
         }
         // 조원은 모임이 열려 있는 동안 3초마다 새로 읽는다 — 리더가 단계를 넘기면 따라간다. 실패하는 동안은 간격을 늘린다(O3-46)

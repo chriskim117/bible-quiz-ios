@@ -361,7 +361,8 @@ struct GroupHomeView: View {
                 } else if s.loggedIn != true {
                     GroupCard {
                         Text("모임 기능은 로그인 후 이용할 수 있어요.").foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                        Button("로그인하러 가기") { if let go { go("/login") } else { login = true } }.buttonStyle(SecondaryButtonStyle())
+                        // 로그인을 마치면 모임 탭으로 돌아온다(안드로이드 Group.kt /login?next=%2Fgroup)
+                        Button("로그인하러 가기") { if let go { go(GroupText.guestLoginPath) } else { login = true } }.buttonStyle(SecondaryButtonStyle())
                     }
                 } else {
                     GroupCreateCard(busy: model.busy, error: model.createError) { name, n in Task { await model.create(name: name, maxMembers: n) } }
