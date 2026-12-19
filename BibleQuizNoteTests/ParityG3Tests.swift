@@ -259,9 +259,6 @@ final class ParityG3Tests: XCTestCase {
         let empty = try XCTUnwrap(MyGiftText.parse(data(#"{"loggedIn":true,"giftPasses":[]}"#)))
         XCTAssertTrue(empty.passes.isEmpty)
         XCTAssertEqual(MyGiftText.empty, "아직 구매한 선물권이 없어요.")
-        // iOS 는 한 장이라도 있을 때만 칸을 보인다(2026-12-10, App Store 3.1.1)
-        XCTAssertFalse(MyGiftText.visible(nil))
-        XCTAssertFalse(MyGiftText.visible([]))
         XCTAssertEqual(MyGiftText.shareTitle(days: 30), "말씀 더 깊이 30일 구독 선물")
     }
 

@@ -53,9 +53,11 @@ final class AccountParityTests: XCTestCase {
         }
     }
 
+    /// 안드로이드 ONE_DEVICE_NOTICE 의 첫 문장·끝 문장과 같다(2026-12-19 대조 A22). 「브라우저 로그인 함께 유지」는 iOS 에서 사실이 아니라 뺀다
     func testOneDeviceNoticeSaysOneAccountOneDevice() {
-        XCTAssertTrue(AuthModel.oneDeviceNotice.hasPrefix("한 계정은 한 기기에서만"))
-        XCTAssertTrue(AuthModel.oneDeviceNotice.contains("이전 기기는"))
+        XCTAssertEqual(AuthModel.oneDeviceNotice, "한 계정은 한 기기에서 쓸 수 있어요. 다른 기기에서 새로 로그인하면 이전 기기는 로그아웃돼요.")
+        XCTAssertFalse(AuthModel.oneDeviceNotice.contains("한 기기에서만"), "웹·안드로이드 문장과 같게")
+        XCTAssertFalse(AuthModel.oneDeviceNotice.contains("브라우저"), "iOS 로그인 창은 임시 세션이라 Safari 로그인과 함께 유지되지 않는다")
     }
 
     // MARK: 설정 — 앱을 떠나면 소리 멈추기

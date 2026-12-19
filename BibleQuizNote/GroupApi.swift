@@ -312,7 +312,8 @@ struct GroupPager: View {
             HStack(spacing: 12) {
                 Button("‹ 이전") { onPage(page - 1) }.disabled(page <= 0)
                 Spacer()
-                Text("\(page + 1) / \(pageCount)" + (total.map { " · 전체 \($0)\(unit)" } ?? ""))
+                // 안드로이드 GroupPager → BqPager 와 같은 글자 「n / m쪽  · 전체 N」(2026-12-19)
+                Text(GardenPager.text(page: page, pages: pageCount, total: total, unit: unit))
                     .font(.subheadline).foregroundStyle(Bq.muted)
                 Spacer()
                 Button("다음 ›") { onPage(page + 1) }.disabled(page >= pageCount - 1)

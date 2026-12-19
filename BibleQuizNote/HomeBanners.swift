@@ -338,8 +338,12 @@ final class HomeBannersModel: ObservableObject {
     @Published private(set) var resuming = false
     /// 이벤트 code 마다 퀴즈·받기 화면 상태(전체 화면과 카드가 같은 상태를 본다)
     @Published private(set) var events: [String: PromoEventUi] = [:]
+    /// 로그인 뒤 「이어서 받기」 대상이 아니었다 — 한 번 보이는 안내(안드로이드 HomeBannersState.resumeNotice · ResumeNotice 판)
+    @Published private(set) var resumeNotice: String?
 
     private var popups: [HomeBanner] = []
+    /// 마지막 읽기에서 팝업 목록을 받았는가 — 못 받았으면 「대상이 아니에요」로 오판하지 않는다(안드로이드 popupFetched)
+    private var popupFetched = false
     private var cards: [HomeBanner] = []
     /// 저장된 정답 표로 자동 적용을 한 번 해 본 code — 실패하면 「다시 시도」로만
     private var autoTried: Set<String> = []
@@ -372,7 +376,9 @@ final class HomeBannersModel: ObservableObject {
         async let p = get(BannerRules.path(BannerRules.popup))
         async let c = get(BannerRules.path(BannerRules.card))
         let (pr, cr) = await (p, c)
-        if let list = Self.banners(pr) { popups = list }
+        let gotPopups = Self.banners(pr)
+        if let list = gotPopups { popups = list }
+        popupFetched = gotPopups != nil
         if let list = Self.banners(cr) { cards = list }
         recompute()
     }
@@ -465,14 +471,20 @@ final class HomeBannersModel: ObservableObject {
         resuming = true
         await load()
         store.clearResume(); store.clearSoftResume()
-        guard !eventOpen, !popupOpen,
-              let b = PromoRules.resumeTarget(popups, code: code, claimed: store.claimedCodes()),
+        let target = PromoRules.resumeTarget(popups, code: code, claimed: store.claimedCodes())
+        // 「가입하고 한 달 무료 받기」·「로그인하고 받기」를 누르고 로그인했는데 같은 이벤트가 오지 않았다(기존 회원·구독 중·이미 받음·이벤트 끝) —
+        // 아무 말 없이 끝내지 않고 한 번 안내한다(안드로이드 recompute → NOT_ELIGIBLE_AFTER_LOGIN). 조용한 표·목록을 못 받은 경우는 말하지 않는다
+        if hard != nil, target == nil, popupFetched { resumeNotice = PromoRules.notEligibleAfterLogin }
+        guard !eventOpen, !popupOpen, let b = target,
               hard != nil || b.event?.claimable == true else { resuming = false; return false }
         resumeBanner = b
         eventPopup = b
         if let e = b.event { seedEvent(e) }
         return true
     }
+
+    /// 「이벤트 안내」 판을 닫는다(「확인」)
+    func clearResumeNotice() { resumeNotice = nil }
 
     /// prepareResume 가 고른 이벤트를 연다 — 로그인했으면 바로 퀴즈(정답 표가 남아 있으면 곧바로 적용)
     func openResumed() {

@@ -90,6 +90,11 @@ struct JourneyView: View {
     @Environment(\.gardenRefresh) private var refresh
     private let id: String?
 
+    /// 여정 단계 → 퀴즈 — 결과 「← 여정으로 돌아가기」가 이 여정으로 오게 back 을 붙인다(안드로이드 Journey.kt LoopReturn.suffix("journey", id))
+    static func quizPath(_ verseId: Int, key: String, journey id: String?) -> String {
+        "/?retry=\(verseId)&mode=\(key == "recite" ? "recite" : "quiz")" + LoopReturn.suffix("journey", back: id)
+    }
+
     init(id: String?) {
         self.id = id
         _model = StateObject(wrappedValue: JourneyModel(id: id))
@@ -181,7 +186,7 @@ struct JourneyView: View {
         case "understand":
             DeeperCardView(verseId: plan.verseId)
         case "quiz", "recite":
-            GardenTextLink(title: key == "quiz" ? "이 말씀 퀴즈 풀기" : "이 말씀 암송하기") { go("/?retry=\(plan.verseId)&mode=\(key)&from=journey") }
+            GardenTextLink(title: key == "quiz" ? "이 말씀 퀴즈 풀기" : "이 말씀 암송하기") { go(JourneyView.quizPath(plan.verseId, key: key, journey: id)) }
             Text("정답을 맞히면 자동으로 완료돼요. 마친 뒤 이 여정으로 돌아오세요.").font(.callout).foregroundStyle(Bq.muted)
         case "apply":
             Text("오늘 실천할 한 가지를 마음에 정해 보세요.").font(.body).foregroundStyle(Bq.body)

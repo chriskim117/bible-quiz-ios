@@ -35,6 +35,11 @@ enum InviteRef {
 
     static let welcomeTitle = "친구의 초대로 오셨네요 🐑"
     static let welcomeBody = "로그인하면 그 친구의 초장에 양 한 마리가 자라요."
+    /// 홈 상자 글 — 안드로이드 HomeTopSection 의 BqNotice(TalentCopy.withInviteGift("친구의 초대로 오셨네요 🐑\n로그인하면 …", reward)).
+    /// 예전 iOS 는 전역 alert 였다(2026-12-19 안드로이드처럼 홈 안 상자로)
+    static func homeNotice(reward: Int?) -> String {
+        TalentCopy.withInviteGift(welcomeTitle + "\n" + welcomeBody, reward: reward)
+    }
 }
 
 /// 계정 복구 링크 한 번 — 토큰은 이 값(메모리)에만 있고 저장하지 않는다(안드로이드 RecoveryTokens 와 같은 뜻).

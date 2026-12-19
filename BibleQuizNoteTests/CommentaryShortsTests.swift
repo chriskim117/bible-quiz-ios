@@ -165,4 +165,21 @@ final class CommentaryShortsTests: XCTestCase {
         XCTAssertEqual(n.phase, .ready)
         XCTAssertEqual(g.requests.count, 2)
     }
+
+    // MARK: 상태 화면 — 안드로이드 CommentaryShortsPlayer(12-19 「iOS 는 안드와 같게」)
+
+    func testStateCardActionsMatchAndroid() {
+        XCTAssertEqual(CommentaryShortsRules.cardActions(.limit("x")), [.subscribe, .close])
+        XCTAssertEqual(CommentaryShortsRules.cardActions(.missing), [.close])
+        XCTAssertEqual(CommentaryShortsRules.cardActions(.failed("x")), [.retry], "실패는 「다시 시도」만")
+        XCTAssertEqual(CommentaryShortsRules.cardActions(.loading), [])
+        XCTAssertEqual(CommentaryShortsRules.cardActions(.ready), [])
+        XCTAssertEqual(CommentaryShortsCopy.closeButton, "닫기")
+        XCTAssertEqual(CommentaryShortsCopy.retry, "다시 시도")
+    }
+
+    func testBackdropMatchesAndroid() {
+        XCTAssertEqual(CommentaryShortsRules.backdrop, 0x333C2E)
+        XCTAssertEqual(CommentaryShortsRules.scrim, 0.64)
+    }
 }

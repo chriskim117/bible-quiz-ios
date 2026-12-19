@@ -163,7 +163,8 @@ struct BibleTopicsView: View {
                 BiblePager(page: pg, pageCount: pages, label: "관련 말씀", total: rows.count) { n in model.page = n }
             }
         }
-        CopyrightFooter()
+        // 안드로이드 Topics.kt — 약정 지정 문구 한 문단(BibleCopyrightNotice small)
+        BibleCopyrightNotice(small: true)
     }
 
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {

@@ -158,7 +158,7 @@ struct GardenMeadowView: View {
         let placed = MeadowLayout.place(Array(all.dropFirst(pg * MeadowLayout.perPage).prefix(MeadowLayout.perPage)), offset: pg * MeadowLayout.perPage)
             + (d.me.map { [MeadowLayout.me($0)] } ?? [])
         field(d, placed: placed)
-        GardenPager(page: pg, pages: pages, label: "양 보기", total: all.count, unit: "마리") { page = $0 }
+        GardenPager(page: pg, pages: pages, label: "양 보기", total: all.count, unit: "마리", style: .every) { page = $0 }
         if let picked {
             MeadowSheepCard(data: d, picked: picked)
         } else if !placed.isEmpty {

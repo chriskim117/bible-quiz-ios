@@ -339,6 +339,9 @@ struct GroupNotifyReply: Decodable, Equatable { var sent: Int?; var noPush: Int?
 // MARK: 문장 규칙 — 웹 app/group/page.tsx 와 안드로이드 GroupText
 
 enum GroupText {
+    /// 손님 로그인 — 마치면 모임으로(안드로이드 Group.kt), 모임 시간 손님은 모임 시간으로(GroupMeetingScreen.kt)
+    static let guestLoginPath = "/login?next=%2Fgroup"
+    static let meetingLoginPath = "/login?next=%2Fgroup%2Fmeeting"
     static let minMembers = 3
     static let maxMembers = 20 // 12-11 사용자: 상한 10→20, 만든 뒤에도 리더가 바꾼다
     static let defaultMembers = 8

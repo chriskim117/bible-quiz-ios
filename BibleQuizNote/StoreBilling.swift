@@ -28,6 +28,15 @@ enum StoreCopy {
     static let pickNote = "기간이 끝나면 같은 가격으로 자동 갱신돼요. 언제든 App Store 에서 해지할 수 있고, 해지해도 남은 기간은 그대로 써요."
     /// 기간 끝난 자동결제가 재시도 중 — 구매 카드 대신(2026-12-16 앱 QA P2-4). 계정 화면에 「자동 결제 끄기」가 있다
     static let lapsedRetry = "자동결제가 결제에 실패해 다시 시도하고 있어 구독 기능이 잠겨 있어요. 계정 화면에서 그 자동결제를 확인하거나 끌 수 있어요."
+    /// 「내 이용권」 머리의 재시도 잠김 안내 — 안드로이드 BillingCancelCopy.LAPSED_ACCESS 와 글자까지 같다(아래 「기존 결제 내역 확인」을 가리킨다)
+    static let lapsedAccess = "결제가 안 돼 구독 기능이 잠겨 있어요. 아래 ‘기존 결제 내역 확인’에서 다시 시도 일정을 보고 자동 결제를 끌 수 있어요."
+    /// 「내 이용권」 아래 링크 넷 — 안드로이드 NativeAccessScreen 글자·경로 그대로
+    static let accessLinks: [(String, String)] = [
+        ("로그인 · 연결된 계정 확인", "/login"),
+        ("기존 결제 내역 확인", "/settings/billing"),
+        ("결제 오류 · 계정 복구 · 삭제 문의", "/support"),
+        ("퀴즈로 돌아가기", "/"),
+    ]
 
     /// 구매 오류 → 사람이 읽을 말(2026-12-16 앱 QA P2-8) — 연결 오류까지 「결제할 수 없어요」로 보이던 것
     static func purchaseError(_ error: Error) -> String {
@@ -159,6 +168,14 @@ struct StoreSubscriptionStatus: Decodable, Equatable {
     var lapsedRetry: Lapsed?
     /// App Store 결제 재시도(혜택 닫힘, 2026-12-16 앱 QA P2-4) — 있으면 가격 카드 대신 서버 문장 + 구독 관리
     var appleRetrying: Notice?
+    /// Google Play 보류·일시중지(안드로이드 PlayHoldInfo) — 있으면 가격 카드 대신 서버 문장(다른 스토어에서 새로 사면 두 번 청구된다)
+    var playHold: AccountSubscriptionReply.PlayHold?
+
+    /// 그릴 수 있는 보류 — 이용 중 구독이 없고 서버 문장이 있을 때만(안드로이드 BillingSubscription.hold)
+    var hold: AccountSubscriptionReply.PlayHold? {
+        guard subscription == nil, let h = playHold, !(h.message ?? "").trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return h
+    }
 
     struct Notice: Decodable, Equatable {
         var message: String

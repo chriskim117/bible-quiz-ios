@@ -189,8 +189,8 @@ enum KakaoLinkIn {
 
     private static func matches(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
 
-    /// 바깥에서 받은 앱 경로를 **공유 화면만** 열도록 거른다 — join·gift·decor-share·goldenbell·/?ref·/?verse·bible·group·shorts
-    /// (gift-pass 는 2026-12-06 부터 받지 않는다 — 선물권 등록은 웹에서, App Store 3.1.1)
+    /// 바깥에서 받은 앱 경로를 **공유 화면만** 열도록 거른다 — join·gift·gift-pass·decor-share·goldenbell·/?ref·/?verse·bible·group·shorts
+    /// (gift-pass 는 2026-12-19 사용자 결정으로 다시 받는다 — 안드로이드와 같다. 맛보기 /gift-pass/preview 는 웹)
     static func sharedPath(_ raw: String?) -> String? {
         guard let raw, raw.count <= 300, raw.hasPrefix("/"), !raw.hasPrefix("//"), !raw.hasPrefix("/\\") else { return nil }
         let comps = URLComponents(string: raw)
@@ -205,6 +205,7 @@ enum KakaoLinkIn {
         default:
             ok = matches(path, #"^/join/[A-Za-z0-9]{1,32}$"#)
                 || matches(path, #"^/gift/[A-Za-z0-9]{1,32}$"#)
+                || (matches(path, #"^/gift-pass/[A-Za-z0-9%-]{4,60}$"#) && path != "/gift-pass/preview")
                 || matches(path, #"^/decor-share/[a-f0-9]{48}$"#)
                 || matches(path, #"^/bible/[0-9]{1,3}$"#)
                 || matches(path, #"^/bible/[0-9]{1,3}/[0-9]{1,3}$"#)

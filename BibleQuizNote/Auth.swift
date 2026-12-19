@@ -37,7 +37,8 @@ enum LoginOutcome {
         let comps = URLComponents(string: "https://x" + (path.hasPrefix("/") ? path : "/" + path))
         let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         if let error = q["error"] { return (false, errorText(error)) }
-        if q["restored"] == "1" { return (true, "탈퇴 신청을 취소하고 계정을 되살렸어요.") }
+        // 탈퇴 취소 — 안드로이드 LoginLanding.RESTORED 와 같은 글(홈 상자도 같은 줄을 쓴다)
+        if q["restored"] == "1" { return (true, LoginLanding.restoredLine) }
         // 옮긴 문제 기록 수(moved=N)는 보이지 않는다(2026-12-14 사용자 결정)
         return (true, "로그인했어요.")
     }
@@ -209,6 +210,7 @@ final class AuthModel: ObservableObject {
 
     func start(provider: String) {
         guard busy == nil, ["kakao", "google"].contains(provider) else { return }
+        kakaoFallback = false
         if provider == "kakao" {
             busy = "kakao"
             message = nil
@@ -235,12 +237,31 @@ final class AuthModel: ObservableObject {
         case .cancelled:
             busy = nil; message = LoginOutcome.errorText("cancelled")
         case .failed:
-            startWeb(provider: "kakao")
+            fallBackToBrowser(reason: KakaoTalkLoginBridge.lastFailure ?? "unknown")
         case .token(let token):
             let r = await api.postJSON(KakaoTalkLogin.path, KakaoTalkLogin.body(token, next: nil))
-            if KakaoTalkLogin.afterServer(r) == .browser { return startWeb(provider: "kakao") }
+            if KakaoTalkLogin.afterServer(r) == .browser { return fallBackToBrowser(reason: "server_503") }
             await finishExchange(r)
         }
+    }
+
+    /// 카카오톡 로그인을 했는데 실패해 브라우저로 물러남(2026-12-19) — 아무 말 없이 물러나면 같은 실패가 기록도 안내도 없이 되풀이됐다.
+    /// ① 사유(SDK 오류 종류 이름·server_503 — 토큰·개인정보 없음)를 오류 모음(/api/client-error)에 한 줄 남기고
+    /// ② 브라우저 로그인이 막혔을 때 볼 안내(iCloud 비공개 릴레이·VPN)를 로그인 화면에 붙인다.
+    private var kakaoFallback = false
+    private func fallBackToBrowser(reason: String) {
+        kakaoFallback = true
+        let report = KakaoTalkLogin.fallbackReport(reason: reason)
+        let api = self.api
+        Task { _ = await api.postJSON("/api/client-error", report) }
+        startWeb(provider: "kakao")
+        message = KakaoTalkLogin.fallbackNotice
+    }
+
+    /// 브라우저 로그인 실패 문장 — 카카오톡에서 물러난 로그인이면 비공개 릴레이·VPN 안내를 덧붙인다
+    private func webFailText(_ code: String) -> String {
+        let t = LoginOutcome.errorText(code)
+        return kakaoFallback ? t + "\n" + KakaoTalkLogin.relayHint : t
     }
 
     /// 브라우저 로그인 시작 — busy 는 부른 쪽이 이미 잡았거나 여기서 잡는다
@@ -280,16 +301,16 @@ final class AuthModel: ObservableObject {
         let verifier = pendingVerifier
         pendingVerifier = nil
         if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin {
-            busy = nil; message = LoginOutcome.errorText("cancelled"); return
+            busy = nil; message = webFailText("cancelled"); return
         }
-        guard let url, let verifier else { busy = nil; message = LoginOutcome.errorText("oauth_failed"); return }
+        guard let url, let verifier else { busy = nil; message = webFailText("oauth_failed"); return }
         switch AuthCallback.parse(url) {
         case .code(let code):
             await exchange("/api/auth/app/redeem", ["code": code, "verifier": verifier])
         case .error(let e):
-            busy = nil; message = LoginOutcome.errorText(e)
+            busy = nil; message = webFailText(e)
         case .unrelated:
-            busy = nil; message = LoginOutcome.errorText("oauth_failed")
+            busy = nil; message = webFailText("oauth_failed")
         }
     }
 
@@ -369,9 +390,11 @@ final class AuthModel: ObservableObject {
 
     /// 로그인 교환의 답({path})을 문장으로 바꾸고 계정 상태를 다시 읽는다 — redeem·apple·kakao 가 같이 쓴다
     private func finishExchange(_ r: ApiResult) async {
+        var okPath: String?
         switch r {
         case .ok(_, let data):
             let p = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["path"] as? String ?? "/"
+            okPath = p
             message = LoginOutcome.message(for: p).text
         case .http(_, let err):
             message = LoginOutcome.message(for: err?.path ?? "/login?error=oauth_failed").text
@@ -379,6 +402,8 @@ final class AuthModel: ObservableObject {
             message = m
         }
         await refresh()
+        // 홈의 「{닉}님, 로그인했어요 🌿」 상자(안드로이드 HomeTopSection) — 로그인이 확인됐을 때만(HomeLanding.swift)
+        if let p = okPath { HomeLandingModel.shared.noteLogin(path: p, signedIn: me?.user != nil) }
         busy = nil
     }
 
@@ -439,7 +464,10 @@ final class AuthModel: ObservableObject {
         ("price", "가격·결제가 부담됐어요"), ("bugs", "오류가 자주 났어요"), ("privacy", "개인정보·계정이 걱정됐어요"),
         ("other_app", "다른 앱을 쓰게 됐어요"), ("other", "기타"),
     ]
-    nonisolated static let oneDeviceNotice = "한 계정은 한 기기에서만 쓸 수 있어요. 다른 기기에서 로그인하면 이전 기기는 자동으로 로그아웃돼요."
+    /// 안드로이드 ONE_DEVICE_NOTICE(웹 lib/constants)와 같은 첫 문장·끝 문장(2026-12-19 대조 A22). 가운데 「앱으로 로그인할 때 이 휴대폰
+    /// 브라우저에 이미 로그인돼 있던 같은 계정은 함께 유지」는 넣지 않는다 — iOS 로그인 창은 임시 세션(prefersEphemeralWebBrowserSession)이라
+    /// Safari 로그인과 쿠키를 나누지 않아 사실이 아니다(CommonBanners AuthLostText 주석과 같은 이유)
+    nonisolated static let oneDeviceNotice = "한 계정은 한 기기에서 쓸 수 있어요. 다른 기기에서 새로 로그인하면 이전 기기는 로그아웃돼요."
 }
 
 /// 로그인 브라우저를 띄울 창 — 시작할 때(주 스레드) 정해 둔다.

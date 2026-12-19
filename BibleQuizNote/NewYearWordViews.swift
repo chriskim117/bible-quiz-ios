@@ -29,6 +29,8 @@ func newYearWordLater(_ run: @escaping () -> Void) {
 struct NewYearWordHomeBanner: View {
     @ObservedObject var model: NewYearWordModel
     let open: (NewYearWordBanner) -> Void
+    /// 앱 안 구독을 팔 수 있는가 — 잠긴 배너의 둘째 줄을 고른다(안드로이드 LocalSubscribe.current != null)
+    @ObservedObject private var gate = SubscribeAvailability.shared
 
     var body: some View {
         let banner = NewYearWordBanner.from(model.shown)
@@ -54,7 +56,7 @@ struct NewYearWordHomeBanner: View {
         switch b {
         case .draw: return "\(NewYearWordRules.year) 나의 말씀 뽑기 — 구독 회원. 한 해를 여는 말씀 한 장을 뽑아 보세요"
         case .drawn(let w): return "나의 \(NewYearWordRules.year) 말씀 — \(w.ref). \(w.text). 보기"
-        case .locked: return "\(NewYearWordRules.year) 나의 말씀 뽑기 — 구독 회원 전용. 알아보기"
+        case .locked: return "\(NewYearWordRules.year) 나의 말씀 뽑기 — 구독 회원 전용, \(NewYearWordRules.lockedLine(billing: gate.available)). \(NewYearWordRules.learn)"
         case .hidden: return ""
         }
     }
@@ -97,13 +99,16 @@ struct NewYearWordHomeBanner: View {
                     }
                     .foregroundColor(NewYearWordPalette.gold)
                     title
-                    Text("구독하면 바로 뽑을 수 있어요").font(.system(size: 13)).foregroundColor(NewYearWordPalette.sub)
+                    // 앱 안 결제가 꺼졌으면 「구독하면」 대신 이용권 계정 로그인만 말한다(안드로이드 LOCKED_LINE_NO_BILLING)
+                    Text(NewYearWordRules.lockedLine(billing: gate.available)).font(.system(size: 13)).foregroundColor(NewYearWordPalette.sub)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Text("알아보기")
-                    .font(.system(size: 13, weight: .bold)).foregroundColor(NewYearWordPalette.ivory)
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .overlay(Capsule().stroke(NewYearWordPalette.ivory.opacity(0.7), lineWidth: 1))
+                // 안드로이드 — 금색 글자·금색 1 테두리·투명 바탕 알약
+                Text(NewYearWordRules.learn)
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(NewYearWordPalette.gold)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .overlay(Capsule().stroke(NewYearWordPalette.gold, lineWidth: 1))
             }
         case .hidden:
             EmptyView()
@@ -117,22 +122,21 @@ struct NewYearWordHomeBanner: View {
     }
 }
 
-/// 상태 A 오른쪽 장식 — 배경 그림 세 장(46×72)을 −14°·−3°·10° 로 겹쳐 놓는다
+/// 상태 A 오른쪽 장식 — 배경 그림 세 장(46×72) sea-sunrise·dawn-meadow·sky-rays 를 −14°·−3°·10°, ±22 로 겹쳐 놓는다(안드로이드 FannedThumbs)
 private struct NewYearWordFanThumbs: View {
-    private let cards: [(String, Double, CGFloat)] = [("blossom-sky", -14, -18), ("sea-sunrise", -3, 0), ("wheat-gold", 10, 18)]
+    private let cards = NewYearWordRules.fanThumbs
 
     var body: some View {
         ZStack {
             ForEach(cards.indices, id: \.self) { i in
                 let c = cards[i]
-                Image(NewYearWordRules.assetName(background: c.0))
+                Image(NewYearWordRules.assetName(background: c.id))
                     .resizable().scaledToFill()
                     .frame(width: 46, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.white.opacity(0.5), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.3), radius: 3, y: 2)
-                    .rotationEffect(.degrees(c.1))
-                    .offset(x: c.2)
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.white.opacity(0.6), lineWidth: 1))
+                    .rotationEffect(.degrees(c.angle))
+                    .offset(x: c.dx)
             }
         }
         .frame(width: 96, height: 84)
@@ -176,6 +180,13 @@ struct NewYearWordDrawScreen: View {
                     VStack(spacing: 20) {
                         if phase == .revealed, let w = word {
                             result(w, width: cardWidth)
+                        } else if phase == .ready && NewYearWordRules.isOff(model.state) {
+                            // 서버가 꺼 두었다(enabled=false) — 뽑기 단추 대신 한 줄(안드로이드 NywPhase.Off)
+                            Text(NewYearWordRules.off)
+                                .font(.body).foregroundColor(NewYearWordPalette.dim)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 48)
+                                .accessibilityIdentifier("newYearWord.off")
                         } else {
                             ready
                         }
@@ -204,6 +215,14 @@ struct NewYearWordDrawScreen: View {
             started = true
             // 이미 뽑았으면 움직임 없이 결과
             if let w = model.state?.word {
+                word = w; phase = .revealed; flip = 0; grow = 1; actionsShown = true
+            }
+        }
+        // 들어올 때 서버에 다시 묻는다(안드로이드 NewYearWordViewModel.load) — 꺼졌으면 「잠시 쉬고 있어요」, 그새 뽑은 것이 있으면 결과.
+        // 섞는 중·결과가 나온 뒤에는 늦게 온 읽기로 화면을 되돌리지 않는다
+        .task {
+            await model.load()
+            if phase == .ready, let w = model.state?.word {
                 word = w; phase = .revealed; flip = 0; grow = 1; actionsShown = true
             }
         }
@@ -582,7 +601,7 @@ struct NewYearWordOfferSheet: View {
             VStack(spacing: 18) {
                 ZStack {
                     thumb("blossom-sky", angle: -8, x: -30)
-                    thumb("sky-rays", angle: 8, x: 30)
+                    thumb("lake-morning", angle: 8, x: 30)
                 }
                 .frame(height: 150)
                 .padding(.top, 12)
@@ -606,12 +625,10 @@ struct NewYearWordOfferSheet: View {
                 .padding(16)
                 .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 if loggedIn {
+                    // 앱 결제가 꺼지면 SubscribeCta 가 단추 자리에 웹 안내 글을 둔다(안드 NywSubscribeSheet 와 같이 그것 하나만, 12-19)
                     SubscribeCta(from: "new_year_word", label: "구독하고 말씀 뽑기", strong: true, wide: true, onClose: afterSubscribe)
-                    if !gate.available {
-                        Text(StoreCopy.noSale).font(.footnote).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
-                    }
                 } else {
-                    Button("로그인하러 가기", action: login)
+                    Button(NewYearWordRules.sheetLogin, action: login)
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("newYearWord.offer.login")
                 }

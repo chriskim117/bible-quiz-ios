@@ -12,9 +12,11 @@ enum CommonRoute: Hashable {
     case reviewLogin
     /// 오프라인 착륙(안드로이드 NativeRoutes "/offline" → offline) — 「연결 없이도 읽을 수 있어요」
     case offline
-    /// 내 이용권(App Store 구독) — 약관·푸시·배너의 /premium·/settings/billing 이 여기로 온다(2026-12-06).
-    /// 예전엔 받는 화면이 없어 설정 첫 화면이나 정원 탭으로 떨어졌다. 웹 결제 화면은 열지 않는다(App Store 3.1.1)
+    /// 내 이용권(App Store 구독·코드 등록) — /premium·/access·/products 가 여기로 온다(안드로이드 NativeRoutes 의 access).
     case subscription
+    /// 결제 내역 — 지금 구독·주문·영수증·환불 신청·처리 내역(안드로이드 NativeBillingScreen, /settings/billing). refunds 면 환불 칸부터(#refunds).
+    /// 2026-12-19 사용자 결정으로 iOS 에도 넣었다(12-09 의 App Store 3.1.1 제외는 사용자 결정이 아니었다)
+    case billing(refunds: Bool)
     /// 내 계정(안드로이드 Account.kt /account) — 손님이면 로그인 화면을 대신 그린다
     case account
     /// 내 계정, 「조원에게 마지막 접속일 보이기」 스위치로 바로 내려가 잠깐 강조(/account?focus=privacy — 조원 카드 「내 정보 공개 설정」, 12-14)
@@ -36,7 +38,8 @@ enum CommonRoute: Hashable {
         case "/settings/reports": self = .reports
         case "/review-login": self = .reviewLogin
         case "/offline": self = .offline
-        case "/premium", "/settings/billing": self = .subscription
+        case "/premium", "/access", "/products": self = .subscription
+        case "/settings/billing": self = .billing(refunds: anchor == "refunds")
         case "/account":
             let query = parts[0].split(separator: "?", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
             let items = URLComponents(string: "?" + query)?.queryItems ?? []
@@ -99,6 +102,7 @@ struct CommonDestinationView: View {
         case .reviewLogin: ReviewLoginView()
         case .offline: OfflineLandingView()
         case .subscription: SubscriptionView().navigationTitle("내 이용권")
+        case .billing(let refunds): BillingHistoryView(startAtRefunds: refunds)
         case .account: AccountScreen()
         case .accountPrivacy: AccountScreen(focusPrivacy: true)
         case .login(let deleted, let next): AccountScreen(deleted: deleted, next: next)

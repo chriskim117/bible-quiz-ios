@@ -45,6 +45,12 @@ struct ShortsView: View {
 
     private var showVideo: Bool { mode == .video && videos.available }
 
+    /// 「로그인하기」 — 쇼츠를 닫고 /login?next=/shorts?start=절 로(안드로이드 Shorts.kt PageNotes). 로그인을 마치면 LoginNext 가 그 절 쇼츠를 다시 연다
+    private func openLoginReturning(_ verseId: Int) {
+        close()
+        PushRouter.shared.open(url: ShortsCopy.loginPath(verseId))
+    }
+
     private var useBackground: Bool {
         ShortsLook.useBackground(highContrast: contrast == .increased, reduceTransparency: reduceTransparency, hasImages: ShortsBackgrounds.available)
     }
@@ -54,12 +60,15 @@ struct ShortsView: View {
             Bq.page.ignoresSafeArea()
             if showVideo {
                 ShortsVideoFeedView(videos: videos, items: videos.items, words: model, mode: $mode, start: videoMoved ? videoStart : (videos.sharedIndex ?? videoStart),
-                                    close: close, openLogin: openLogin, onIndex: { videoStart = $0; videoMoved = true },
+                                    close: close, openLogin: openLogin, openLoginReturning: openLoginReturning(_:), onIndex: { videoStart = $0; videoMoved = true },
                                     openSheet: presentSheet(_:), covered: sheet != nil || quiz != nil, openQuiz: openQuiz(_:))
             } else {
                 content
                     .fullScreenCover(item: $commentary) { launch in
-                        CommentaryShortsView(launch: launch) { commentary = nil }
+                        // 「해설 전문 보기」 — 안드로이드처럼 해설 화면을 닫고 이 쇼츠의 「말씀 더 깊이」 시트(덮개가 내려간 뒤에)
+                        CommentaryShortsView(launch: launch, close: { commentary = nil }, openFull: { v in
+                            VerseCardSheet.afterDismiss { presentSheet(ShortsSheetTarget(kind: .deeper, verseId: v)) }
+                        })
                     }
                 // 구절이 없는 화면(불러오는 중·오류)에도 닫는 길은 같은 자리에 — 영상이 있으면 전환도 함께
                 if model.items.isEmpty {
@@ -147,7 +156,8 @@ struct ShortsView: View {
                 }
                 .ignoresSafeArea()
                 VStack(spacing: 0) {
-                    if switcher { ShortsHeader(onBg: bg && onItem, mode: $mode, close: close) }
+                    // 전환 줄이 있으면 출처 표지는 그 줄 오른쪽(안드로이드 Shorts.kt TopBar videoToggle — ✕ · 전환 · 표지), 진행 막대는 그 아래
+                    if switcher { ShortsHeader(onBg: bg && onItem, mode: $mode, close: close, badge: sourceBadge) }
                     ShortsTopBar(model: model, page: pageIndex, onBg: bg, close: close, showClose: !switcher)
                 }
             }
@@ -156,6 +166,12 @@ struct ShortsView: View {
         .id(model.items.first?.verseId)
         .onChange(of: model.items.first?.verseId) { _ in pageIndex = model.pages.pageOf(item: model.page) }
         .onChange(of: pageIndex) { i in Task { await model.onPageIndex(i) } }
+    }
+
+    /// 지금 쪽의 출처 표지(오늘의 말씀·절기 말씀…) — 구절 쪽이 아니면 없음
+    private var sourceBadge: String? {
+        guard case .item(let k) = model.pages.kind(pageIndex), model.items.indices.contains(k) else { return nil }
+        return ShortsCopy.sourceLabel(model.items[k].source)
     }
 
     /// 전환 줄(ShortsHeader)이 있을 때 본문을 내리는 높이 — 진행 막대 줄이 ✕ 없이 그 아래로 내려간 만큼
@@ -183,7 +199,7 @@ struct ShortsView: View {
                                insets: insets, animate: !reduceMotion, origin: ApiClient.shared.origin.absoluteString,
                                openSheet: presentSheet(_:), openQuiz: openQuiz(_:), openCommentary: { openCommentary($0, bg: bg) },
                                hasVideo: videos.has(model.items[k].verseId), openVideo: openVideo(_:),
-                               openLogin: openLogin, next: { step(+1) })
+                               openLogin: { [vid = model.items[k].verseId] in openLoginReturning(vid) }, next: { step(+1) })
             }
         case .summary:
             summary(more: { step(+1) }, close: nil).padding(EdgeInsets(top: insets.top + 60, leading: 0, bottom: insets.bottom, trailing: 0))
@@ -336,13 +352,24 @@ private struct ShortsTopBar: View {
             } else {
                 Spacer(minLength: 0)
             }
-            if let label = item.flatMap({ ShortsCopy.sourceLabel($0.source) }) {
-                Text(label).font(.footnote.weight(.semibold)).foregroundStyle(ink)
-                    .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(bgNow ? Color.white.opacity(0.22) : Bq.softPanel, in: Capsule())
+            // 전환 줄이 있으면 표지는 그 줄(ShortsHeader)이 든다
+            if showClose, let label = item.flatMap({ ShortsCopy.sourceLabel($0.source) }) {
+                ShortsSourceBadge(label: label, onBg: bgNow)
             }
         }
         .padding(.leading, showClose ? 8 : 16).padding(.trailing, 16).padding(.top, showClose ? 8 : 6)
+    }
+}
+
+/// 출처 표지 알약 — 그림 위 흰 0.22, 아니면 옅은 판(안드로이드 Shorts.kt TopBar)
+struct ShortsSourceBadge: View {
+    let label: String
+    let onBg: Bool
+    var body: some View {
+        Text(label).font(.footnote.weight(.semibold)).foregroundStyle(onBg ? Color.white.opacity(0.92) : Bq.body)
+            .lineLimit(1).truncationMode(.tail)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .background(onBg ? Color.white.opacity(0.22) : Bq.softPanel, in: Capsule())
     }
 }
 
@@ -353,8 +380,8 @@ struct ShortsCloseButton: View {
         Button(action: action) {
             Text("✕").font(.body.weight(.bold))
                 .foregroundStyle(onBg ? Color.white : Bq.body)
-                .frame(width: 44, height: 44)
-                .background(onBg ? Color.black.opacity(0.35) : Bq.softPanel, in: Circle())
+                .frame(width: ShortsLook.topControl, height: ShortsLook.topControl)
+                .background(onBg ? Color.black.opacity(ShortsLook.closeAlpha) : Bq.softPanel, in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(ShortsCopy.close)
@@ -397,7 +424,7 @@ private struct ShortsPageView: View {
                 LinearGradient(stops: ShortsLook.scrim.map { Gradient.Stop(color: .black.opacity($0.alpha), location: $0.at) }, startPoint: .top, endPoint: .bottom)
                 VStack(spacing: 0) {
                     LinearGradient(stops: ShortsLook.topScrim.map { Gradient.Stop(color: .black.opacity($0.alpha), location: $0.at) }, startPoint: .top, endPoint: .bottom)
-                        .frame(height: insets.top + 120)
+                        .frame(height: insets.top + ShortsLook.topScrimHeight)
                     Spacer(minLength: 0)
                 }
             } else {
@@ -441,7 +468,7 @@ private struct ShortsPageView: View {
                 sideButtons(onBg: onBg)
                     .padding(.bottom, 8)
             }
-            .padding(EdgeInsets(top: insets.top + 44 + 16, leading: 20, bottom: insets.bottom + 24, trailing: 12))
+            .padding(EdgeInsets(top: insets.top + ShortsLook.topControl + 16, leading: 20, bottom: insets.bottom + 24, trailing: 12))
             if let h = heart {
                 ShortsHeartBurst(at: h.point, animate: animate) { if heart == h { heart = nil } }
                     .id(h.id)
@@ -460,7 +487,7 @@ private struct ShortsPageView: View {
     private func memorizeButton(onBg: Bool) -> some View {
         Button { openQuiz(item.verseId) } label: {
             Text("✏️ \(ShortsCopy.memorize)").font(.body.weight(.bold))
-                .foregroundStyle(onBg ? Bq.rgb(0x2C3627) : Bq.onAccent)
+                .foregroundStyle(onBg ? Bq.rgb(ShortsLook.primaryPillInk) : Bq.onAccent)
                 .padding(.horizontal, 20).padding(.vertical, 12)
                 .frame(minHeight: 44)
                 .background(onBg ? Color.white.opacity(0.92) : Bq.accent, in: Capsule())
@@ -472,7 +499,7 @@ private struct ShortsPageView: View {
     /// 「🎬 해설 보기」 — 저장된 해설로 쇼츠식 화면(해설이 없는 절도 단추는 둔다)
     private func commentaryButton(onBg: Bool) -> some View {
         let ink: Color = onBg ? Color.white : Bq.body
-        let fill: Color = onBg ? Color.white.opacity(0.22) : Bq.softPanel
+        let fill: Color = onBg ? Color.black.opacity(ShortsLook.buttonAlpha) : Bq.softPanel
         return Button { openCommentary(item.verseId) } label: {
             Text(CommentaryShortsCopy.button).font(.body.weight(.bold))
                 .foregroundStyle(ink)
@@ -489,7 +516,7 @@ private struct ShortsPageView: View {
     /// 「▶ 영상 해설」 — 「영상」 피드로 바꾸고 이 절의 영상부터
     private func videoButton(onBg: Bool) -> some View {
         let ink: Color = onBg ? Color.white : Bq.body
-        let fill: Color = onBg ? Color.white.opacity(0.22) : Bq.softPanel
+        let fill: Color = onBg ? Color.black.opacity(ShortsLook.buttonAlpha) : Bq.softPanel
         return Button { openVideo(item.verseId) } label: {
             Text(ShortsVideoCopy.pill).font(.body.weight(.bold))
                 .foregroundStyle(ink)
@@ -531,16 +558,17 @@ private struct ShortsPageView: View {
             ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: ShortsCopy.audioDescription(loading: playing && narrator.loading, playing: playing), onBg: onBg) {
                 model.toggleAudio(item.verseId)
             }
+            // 「⋯」 — 이 구절 카드(외우기·해설·내 말로 한 줄·나눔·건네기). 안드로이드와 같이 듣기 다음, 공유 앞(Shorts.kt SideButtons)
+            ShortsSideButton(glyph: ShortsCopy.moreGlyph, label: "더 보기", description: LoopCopy.verseCardMore, onBg: onBg) {
+                openSheet(ShortsSheetTarget(kind: .card, verseId: item.verseId))
+            }
+            .accessibilityIdentifier("shorts.card")
             BqShareButton(request: .shorts(item, origin: origin, userCode: AuthModel.shared.user?.userCode)) {
                 ShortsSideButtonLabel(glyph: "↗", label: "공유", onBg: onBg, highlight: false)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("공유하기")
-            // 「…」 — 이 구절 카드(외우기·해설·내 말로 한 줄·나눔·건네기)
-            ShortsSideButton(glyph: "…", label: "더 보기", description: LoopCopy.verseCardMore, onBg: onBg) {
-                openSheet(ShortsSheetTarget(kind: .card, verseId: item.verseId))
-            }
-            .accessibilityIdentifier("shorts.card")
+            .accessibilityIdentifier("shorts.share")
         }
     }
 }
