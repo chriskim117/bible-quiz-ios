@@ -452,10 +452,8 @@ struct GroupWeeklyPlanCard: View {
                 }
                 if let n = model.planNote { Text(n).font(.subheadline).foregroundStyle(Bq.body) }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Bq.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Bq.line, lineWidth: 1))
+            // 확정안 — 계획이 아직 없으면 「곧 열릴 자리」 점선 카드
+            .bqDashedCard(view.snapshot == nil)
         } else if let n = model.planNote {
             GroupNote(text: n)
         }
@@ -527,6 +525,15 @@ struct GroupPlanEditor: View {
     }
 }
 
+/// 이번 주 모임의 세 순서 — 번호 원 색은 잎·블러시·라일락 옅은 면(확정안 모임 탭)
+enum GroupWeekOrder {
+    struct Step {
+        let label: String
+        let tone: BqTone
+    }
+    static let all: [Step] = [Step(label: "큐티 응답", tone: .word), Step(label: "구절 토론", tone: .bloom), Step(label: "기도 제목", tone: .lilac)]
+}
+
 struct GroupMeetingCard: View {
     @ObservedObject var model: GroupWeeklyModel
     let role: String
@@ -537,7 +544,22 @@ struct GroupMeetingCard: View {
         let session = view?.session
         let notice = model.savedNotice ?? ((view?.scheduleNotice ?? "").isEmpty ? nil : view?.scheduleNotice)
         VStack(alignment: .leading, spacing: 8) {
-            Text("🕊️ 이번 주 모임").font(Bq.display(19, relativeTo: .headline)).bold().foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+            Text("이번 주 모임").font(Bq.display(19, relativeTo: .headline)).bold().foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+            // 확정안 — 모임 순서를 번호 원 세 개로(아래 문장의 세 순서 그대로)
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(Array(GroupWeekOrder.all.enumerated()), id: \.offset) { i, step in
+                    VStack(spacing: 6) {
+                        Text("\(i + 1)").font(.callout.weight(.bold)).foregroundStyle(step.tone.ink)
+                            .frame(width: 32, height: 32)
+                            .background(step.tone.fill, in: Circle())
+                        Text(step.label).font(.footnote.weight(.semibold)).foregroundStyle(Bq.body)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
             Text("큐티 응답·구절 토론·기도 제목은 누구나 무료예요. 모임 시간에는 순서를 따라가요.").foregroundStyle(Bq.muted)
             if let session {
                 Text("지금 모임 진행 중 · \(session.stepLabel ?? "")").font(.body.bold())

@@ -621,6 +621,9 @@ struct QuizView: View {
                 }
             }
             .bqCard()
+            // 확정안 B — 말씀 카드 오른쪽 위 잔가지 + 위 가장자리 책갈피(장식, 접근성에서 숨김)
+            .bqTwig(.topTrailing, size: 44, inset: 6)
+            .bqBookmark()
 
             ForEach(Array((quiz.choices ?? []).enumerated()), id: \.offset) { no, options in
                 VStack(alignment: .leading, spacing: 8) {
@@ -646,7 +649,9 @@ struct QuizView: View {
 
             if let note { Text(note).font(.callout).foregroundStyle(Bq.bad) }
 
+            // 확정안 B — 이 화면의 주 단추 한 곳에만 모서리 잎
             submitButton(title: "제출하기", submitting: submitting, enabled: !answers.contains(where: { $0 == nil }))
+                .bqButtonLeaf()
         }
     }
 

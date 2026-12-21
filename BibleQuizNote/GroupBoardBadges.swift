@@ -36,10 +36,11 @@ struct GroupNewBadge: View {
     var body: some View {
         Text("N")
             .font(.system(size: 12, weight: .heavy))
-            .foregroundStyle(.white)
+            // 확정안 — 「새것」 자리는 블러시. 글자는 카드색이라 라이트(종이색 글자 5.6:1)·다크(진한 글자 8.9:1) 모두 읽힌다
+            .foregroundStyle(Bq.card)
             .padding(.horizontal, 4)
             .frame(minWidth: 18, minHeight: 18)
-            .background(Color(red: 1.0, green: 0x9E / 255.0, blue: 0x7A / 255.0), in: RoundedRectangle(cornerRadius: 4))
+            .background(Bq.bloom, in: RoundedRectangle(cornerRadius: 4))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("새 글")
     }

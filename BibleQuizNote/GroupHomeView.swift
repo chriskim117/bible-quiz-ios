@@ -306,23 +306,9 @@ struct GroupHomeView: View {
 
     @ViewBuilder private var header: some View {
         Text("우리 모임").font(Bq.display(26, relativeTo: .largeTitle)).bold().foregroundStyle(Bq.title)
-            .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
         Text("서로의 암송을 들어주고 궁금한 것을 물어보는 자리예요. 듣고 답하는 건 누구나 할 수 있어요.")
-            .foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
-        // 모임 서브 메뉴 — 초장과 랭킹은 로그인 여부·모임 소속과 무관하게 열려 있다
-        if let go {
-            HStack(spacing: 10) {
-                ForEach([("🐑 선한 목자의 초장", "/meadow"), ("🏆 랭킹", "/ranking")], id: \.1) { label, href in
-                    Button { go(href) } label: {
-                        Text(label).font(.callout.bold()).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.center)
-                            .padding(12).frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Bq.card, in: RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Bq.line.opacity(0.6), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
+            .foregroundStyle(Bq.muted).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         if let n = model.notice {
             Text(n).multilineTextAlignment(.center).foregroundStyle(Bq.accentStrong)
                 .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity)
@@ -330,22 +316,32 @@ struct GroupHomeView: View {
                 .accessibilityAddTraits(.updatesFrequently)
         }
         if let s = model.status, s.loggedIn == true, let groups = s.groups, !groups.isEmpty {
-            // 내 모임 고르기(2026-11-26) — 모임 탭 + 「＋ 모임 추가」 + 한도 한 줄
-            VStack(alignment: .leading, spacing: 6) {
-                FlowLayout(spacing: 8) {
-                    ForEach(groups) { tab in
-                        GroupPill(label: (tab.role == "leader" ? "👑 " : "") + tab.name, on: !model.adding && tab.id == s.selectedGroupId) {
-                            Task { await model.pick(tab.id) }
+            // 내 모임 고르기(2026-11-26) — 종이 대표 카드 안에 「내 모임 n / N」·이름·조원 이니셜·모임 바꾸기·「＋ 모임 추가」
+            GroupHeroCard(status: s, groups: groups, adding: model.adding,
+                          pick: { id in Task { await model.pick(id) } },
+                          toggleAdding: { model.adding.toggle(); model.createError = nil })
+            Text(GroupText.limitLine(limit: s.groupLimit ?? 3, count: groups.count)).font(.subheadline).foregroundStyle(Bq.muted)
+        }
+        // 모임 서브 메뉴 — 초장과 랭킹은 로그인 여부·모임 소속과 무관하게 열려 있다(확정안: 색 원 아이콘 2칸 타일)
+        if let go {
+            HStack(spacing: 10) {
+                ForEach([("leaf", BqTone.garden, "선한 목자의 초장", "/meadow"), ("trophy", BqTone.lilac, "랭킹", "/ranking")], id: \.3) { icon, tone, label, href in
+                    Button { go(href) } label: {
+                        HStack(spacing: 10) {
+                            BqIconCircle(systemName: icon, tone: tone)
+                            Text(label).font(.callout.bold()).foregroundStyle(Bq.title).multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .padding(12).frame(maxWidth: .infinity, minHeight: 60)
+                        .background(Bq.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+                        .contentShape(Rectangle())
                     }
-                    if groups.count < (s.groupLimit ?? 3) {
-                        GroupPill(label: model.adding ? "＋ 모임 추가 닫기" : "＋ 모임 추가", on: false) { model.adding.toggle(); model.createError = nil }
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(label)
                 }
-                Text(GroupText.limitLine(limit: s.groupLimit ?? 3, count: groups.count)).font(.subheadline).foregroundStyle(Bq.muted)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("내 모임 고르기")
         }
         // 손님·모임 없음 — 모임이 무엇을 하는 곳인지와 첫 동작. 모임이 있으면 아래 group.first 가 맡는다
         OnboardingHint("group.start", present: model.status.map { !$0.isIn } ?? false)
@@ -499,6 +495,91 @@ struct GroupHomeView: View {
     }
 }
 
+/// 모임 탭의 대표 카드(확정안) — 평범한 종이 카드에 모임 이름만 색을 넣는다(12-22 사용자 정정). 받은 데이터만 그린다(조원 이니셜은 명단이 있을 때만).
+private struct GroupHeroCard: View {
+    let status: GroupStatus
+    let groups: [GroupTab]
+    let adding: Bool
+    let pick: (String) -> Void
+    let toggleAdding: () -> Void
+
+    private var selectedIndex: Int? { groups.firstIndex { $0.id == status.selectedGroupId } }
+    private var selected: GroupTab? { selectedIndex.map { groups[$0] } }
+    /// 모임 이름 색 — 카드 안에서 색을 넣는 곳은 이 이름 하나뿐이다(12-22 사용자: 「생성된 모임명만 색을 넣고 나머지 프레임은 색감을 빼 달라」)
+    private static let nameColor = Bq.dynamic(light: 0x47603F, dark: 0xA9BBA0)
+    /// 이니셜 원 바탕 — 잎·블러시·라일락 옅은 색(라이트 값을 고정해 쓴다 — 다크 카드 위에서도 글자 대비가 유지된다)
+    private static let dots: [(UInt32, UInt32)] = [(0xEEF2E7, 0x3A5036), (0xF7E7E5, 0x9B4F5B), (0xEFE9F3, 0x6C5A86), (0xFFFDF9, 0x3A5036)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                if let i = selectedIndex, !adding {
+                    Text("내 모임 \(i + 1) / \(groups.count)").font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)
+                }
+                Spacer(minLength: 8)
+                if groups.count < (status.groupLimit ?? 3) {
+                    Button(action: toggleAdding) {
+                        // 누른 상태(추가 칸이 열림)만 이끼색으로 채운다. 평소에는 테두리 알약
+                        Text(adding ? "＋ 모임 추가 닫기" : "＋ 모임 추가").font(.callout.weight(.semibold))
+                            .foregroundStyle(adding ? Bq.onAccent : Bq.accentStrong)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(adding ? Bq.accent : Color.clear, in: Capsule())
+                            .overlay(Capsule().stroke(adding ? Color.clear : Bq.line, lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if !adding, let name = selected?.name ?? status.group?.name {
+                Text(((selected?.role ?? status.role) == "leader" ? "👑 " : "") + name)
+                    .font(Bq.display(26, relativeTo: .title)).bold().foregroundStyle(Self.nameColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if !adding, let members = status.group?.members, !members.isEmpty {
+                HStack(spacing: -8) {
+                    ForEach(Array(members.prefix(4).enumerated()), id: \.offset) { i, m in
+                        let c = Self.dots[i % Self.dots.count]
+                        Text(String(m.nickname.prefix(1)))
+                            .font(.footnote.weight(.bold)).foregroundStyle(Bq.rgb(c.1))
+                            .frame(width: 30, height: 30)
+                            .background(Bq.rgb(c.0), in: Circle())
+                            .overlay(Circle().stroke(Bq.card, lineWidth: 2))
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            // 모임이 둘 이상이면 고르기 알약 — 예전 모임 탭과 같은 단추·같은 이름
+            if groups.count > 1 || adding {
+                FlowLayout(spacing: 8) {
+                    ForEach(groups) { tab in
+                        let on = !adding && tab.id == status.selectedGroupId
+                        Button { pick(tab.id) } label: {
+                            Text((tab.role == "leader" ? "👑 " : "") + tab.name).font(.callout.weight(on ? .bold : .regular))
+                                .foregroundStyle(on ? Bq.onAccent : Bq.accentStrong)
+                                .padding(.horizontal, 14).frame(minHeight: 44)
+                                .background(on ? Bq.accent : Color.clear, in: Capsule())
+                                .overlay(Capsule().stroke(on ? Color.clear : Bq.line, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("내 모임 고르기")
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // 12-22 사용자: 프레임은 색감을 빼고 평범한 종이 카드로(바탕 card·테두리 line·약한 그림자, 다크는 기존 다크 카드)
+        .background(Bq.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Bq.line, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+        // 확정안 B — 오른쪽 아래 빈 자리 잔가지(일반용: 새순 선·블러시 꽃 점)
+        .bqTwig(.bottomTrailing, size: 56, inset: 10)
+    }
+}
+
 /// 손님 로그인 — 설정 탭의 계정 칸을 그대로 띄운다(Apple 이 켜졌을 때만 로그인 수단이 보인다)
 private struct GroupLoginSheet: View {
     @ObservedObject private var auth = AuthModel.shared
@@ -583,7 +664,7 @@ struct GroupProgressSection: View {
         if let p = progress, let rows = p.rows, !rows.isEmpty {
             GroupCard {
                 HStack {
-                    Text("📋 이번 주 진도").bold().accessibilityAddTraits(.isHeader)
+                    GroupCardTitle(text: "📋 이번 주 진도")
                     Spacer()
                     if p.goalLabel != nil { Text("\(p.total ?? 0)명 중 \(p.done ?? 0)명 함께").font(.subheadline) }
                 }

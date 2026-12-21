@@ -475,15 +475,18 @@ struct BiblePager: View {
     }
 }
 
-/// 본문색 테두리 입구 카드(웹 `rounded-xl border p-4`)
+/// 입구 카드(웹 `rounded-xl border p-4`) — 확정안: 평범한 카드 + 왼쪽 색 원 아이콘(있으면)
 struct BibleEntryLink: View {
     let title: String
     var subtitle: String? = nil
+    /// SF Symbols 이름 — 말씀·읽기 계열이라 잎 바탕 + 이끼 진한 색
+    var icon: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
+                if let icon { BqIconCircle(systemName: icon, tone: .word) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(subtitle == nil ? .regular : .semibold)).foregroundStyle(Bq.body)
                     if let s = subtitle { Text(s).font(.subheadline).foregroundStyle(Bq.muted) }
@@ -492,9 +495,10 @@ struct BibleEntryLink: View {
                 GoPill()
             }
             .multilineTextAlignment(.leading)
-            .padding(16)
+            .padding(14)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Bq.body.opacity(0.7), lineWidth: 1))
+            .background(Bq.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.line.opacity(0.8), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(GoRowButtonStyle())

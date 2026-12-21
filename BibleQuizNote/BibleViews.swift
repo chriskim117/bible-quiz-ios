@@ -107,7 +107,7 @@ private struct BibleIndexView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                VStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("성경 읽기")
                         .font(Bq.display(26))
                         .foregroundStyle(Bq.title)
@@ -115,25 +115,25 @@ private struct BibleIndexView: View {
                     Text("성경전서 개역개정판 · 스피커를 켜면 절을 읽어 드려요")
                         .font(.subheadline)
                         .foregroundStyle(Bq.muted)
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(.leading)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 OnboardingHint("bible", action: (label: "낭독 켜기", run: { BiblePrefs.narrationOn = true }))
 
-                if let last { BibleRecentCard(last: last) }
-                BibleDailyVideoCard()
+                // 확정안 — 「이어 읽기」가 이 화면의 대표 카드다. 진행률은 받은 권 목록의 장 수로만 센다
+                if let last { BibleRecentCard(last: last, total: model.book(last.bookId)?.chapters) }
                 let f = features.features
+                BibleDailyVideoCard(companion: f.topicsOn
+                    ? BibleQuickTile(icon: "safari", tone: .lilac, title: "상황과 주제로 말씀 찾기", action: { nav.go("/bible/topics") })
+                    : nil)
                 if f.contentOn {
-                    BibleEntryLink(title: "검수된 QT", subtitle: "말씀의 문맥과 오늘의 적용을 읽어 보세요") { nav.go("/bible/qt") }
+                    BibleEntryLink(title: "검수된 QT", subtitle: "말씀의 문맥과 오늘의 적용을 읽어 보세요", icon: "book") { nav.go("/bible/qt") }
                 }
                 if f.readingPlanOn {
-                    BibleEntryLink(title: "\(BiblePlanText.title) — 오늘 읽을 곳") { nav.go("/bible/plan") }
+                    BibleEntryLink(title: "\(BiblePlanText.title) — 오늘 읽을 곳", icon: "calendar") { nav.go("/bible/plan") }
                 }
                 if f.marksOn {
-                    BibleEntryLink(title: "\(BibleMarkColor.title) — 칠해 둔 절 모아 보기") { nav.go("/bible/marks") }
-                }
-                if f.topicsOn {
-                    BibleEntryLink(title: "상황과 주제로 말씀 찾기") { nav.go("/bible/topics") }
+                    BibleEntryLink(title: "\(BibleMarkColor.title) — 칠해 둔 절 모아 보기", icon: "highlighter") { nav.go("/bible/marks") }
                 }
 
                 if let error = model.error, model.shelves.isEmpty {
@@ -167,28 +167,47 @@ private struct BibleIndexView: View {
     }
 }
 
-/// 웹 BibleRecent — 「마지막으로 읽은 곳 · 창세기 1장」 + 이어 읽기 + 장 고르기
+/// 웹 BibleRecent — 「마지막으로 읽은 곳」 + 권 장 + 진행 막대 + 이어 읽기 + 장 고르기(확정안 대표 카드)
 private struct BibleRecentCard: View {
     let last: BibleLastRead
+    /// 그 권의 총 장 수 — 권 목록을 아직 못 받았으면 nil 이고 진행 표시를 그리지 않는다
+    let total: Int?
     @Environment(\.bibleNav) private var nav
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            (Text("마지막으로 읽은 곳 · ") + Text("\(last.bookName) \(last.chapter)장").bold())
-                .foregroundColor(Bq.title)
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("마지막으로 읽은 곳").font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)
+                Spacer(minLength: 8)
+                if let total, total > 0 {
+                    Text("\(min(last.chapter, total)) / \(total)장").font(.subheadline).foregroundStyle(Bq.muted)
+                        .accessibilityLabel("\(total)장 중 \(min(last.chapter, total))장")
+                }
+            }
+            Text("\(last.bookName) \(last.chapter)장")
+                .font(Bq.display(24, relativeTo: .title2))
+                .foregroundStyle(Bq.title)
+            if let total, total > 0 {
+                BqProgressBar(fraction: Double(min(last.chapter, total)) / Double(total))
+                    .accessibilityHidden(true)
+            }
+            HStack(spacing: 10) {
                 BiblePill(title: "이어 읽기", selected: true) { nav.go("/bible/\(last.bookId)/\(last.chapter)") }
                     .accessibilityLabel("이어 읽기 \(last.bookName) \(last.chapter)장")
+                    .bqButtonLeaf()
                 Button { nav.go("/bible/\(last.bookId)") } label: {
-                    Text("장 고르기").font(.subheadline).underline().foregroundStyle(Bq.accentStrong).frame(minHeight: 44)
+                    Text("장 고르기").font(.body.weight(.semibold)).foregroundStyle(Bq.accentStrong)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(Bq.card, in: Capsule())
+                        .overlay(Capsule().stroke(Bq.line, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.top, 2)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 16))
+        .bqHeroCard()
+        // 확정안 B — 대표 카드 오른쪽 아래 빈 모서리 잔가지
+        .bqTwig(.bottomTrailing, size: 56, inset: 10)
     }
 }
 
@@ -211,18 +230,21 @@ private struct BibleBookSearchBox: View {
                 .foregroundColor(Bq.muted)
             HStack(alignment: .top, spacing: 8) {
                 VStack(spacing: 4) {
-                    TextField("예: 여, 요한, 계", text: $query)
-                        .submitLabel(.search)
-                        .onSubmit(submit)
-                        .onChange(of: query) { _ in
-                            if chosen?.nameKr != query { chosen = nil; listOpen = true }
-                            missed = false
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
-                        .background(Bq.card, in: Capsule())
-                        .overlay(Capsule().stroke(Bq.line, lineWidth: 1))
-                        .accessibilityLabel("권 찾기")
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Bq.muted).accessibilityHidden(true)
+                        TextField("예: 여, 요한, 계", text: $query)
+                            .submitLabel(.search)
+                            .onSubmit(submit)
+                            .onChange(of: query) { _ in
+                                if chosen?.nameKr != query { chosen = nil; listOpen = true }
+                                missed = false
+                            }
+                            .accessibilityLabel("권 찾기")
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                    .background(Bq.card, in: Capsule())
+                    .overlay(Capsule().stroke(Bq.line, lineWidth: 1))
                     if listOpen && !matches.isEmpty {
                         VStack(spacing: 0) {
                             ForEach(matches) { b in
@@ -271,7 +293,8 @@ private struct BibleBookSearchBox: View {
     }
 }
 
-/// 웹 BookShelfList — 「구약 39권」 + 3칸 격자(약자 · 이름 · 장 수). 큰 글자에서는 2칸
+/// 웹 BookShelfList — 「구약 39권」 + 갈래 범례 + 3칸 격자(약자 · 이름 · 장 수). 큰 글자에서는 2칸.
+/// 확정안 — 권 타일은 갈래 색 옅은 바탕 + 윗줄 4 색 띠(BibleGenre)
 private struct BibleShelfGroup: View {
     let shelf: BibleShelf
     @Environment(\.bibleNav) private var nav
@@ -279,16 +302,27 @@ private struct BibleShelfGroup: View {
 
     var body: some View {
         let cols = typeSize >= .accessibility1 ? 2 : 3
+        let nt = shelf.testament != "OT"
         VStack(alignment: .leading, spacing: 12) {
-            (Text(shelf.testament == "OT" ? "구약" : "신약").font(Bq.display(18, relativeTo: .headline))
+            (Text(nt ? "신약" : "구약").font(Bq.display(18, relativeTo: .headline))
                 + Text("  \(shelf.books.count)권").font(.body).foregroundColor(Bq.muted))
                 .foregroundColor(Bq.title)
                 .accessibilityAddTraits(.isHeader)
+            // 갈래 범례 한 줄 — 색만으로 가르지 않게 이름을 함께 쓴다
+            FlowLayout(spacing: 12, lineSpacing: 6) {
+                ForEach(BibleGenre.legend(newTestament: nt), id: \.self) { g in
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2).fill(g.tone.ink).frame(width: 9, height: 9)
+                        Text(g.label(newTestament: nt)).font(.footnote).foregroundStyle(Bq.muted)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
             // 게으른 격자를 쓰지 않는다 — 화면 밖 권도 바로 찾을 수 있게(UI 시험 「창세기」)
             ForEach(Array(stride(from: 0, to: shelf.books.count, by: cols)), id: \.self) { start in
                 HStack(spacing: 8) {
                     ForEach(start..<min(start + cols, shelf.books.count), id: \.self) { i in
-                        bookCard(shelf.books[i])
+                        bookCard(shelf.books[i], ordinal: shelf.books[i].order ?? ((nt ? 39 : 0) + i + 1))
                     }
                     if start + cols > shelf.books.count {
                         ForEach(0..<(start + cols - shelf.books.count), id: \.self) { _ in
@@ -300,22 +334,65 @@ private struct BibleShelfGroup: View {
         }
     }
 
-    private func bookCard(_ b: BibleShelfBook) -> some View {
-        Button { nav.go("/bible/\(b.id)") } label: {
+    private func bookCard(_ b: BibleShelfBook, ordinal: Int) -> some View {
+        let tone = BibleGenre.of(ordinal).tone
+        return Button { nav.go("/bible/\(b.id)") } label: {
             VStack(spacing: 2) {
                 Text(b.shortName).font(Bq.display(20, relativeTo: .title3)).foregroundStyle(Bq.title)
                 Text(b.nameKr).font(.subheadline).foregroundStyle(Bq.accentStrong).lineLimit(1)
                 Text("\(b.chapters)장").font(.footnote).foregroundStyle(Bq.muted)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 72)
-            .background(Bq.card, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, minHeight: 76)
+            .background(tone.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(alignment: .top) { Rectangle().fill(tone.ink).frame(height: 4) }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(b.nameKr)
         .accessibilityValue("\(b.chapters)장")
+    }
+}
+
+/// 권의 갈래 — 권 순서(1~66)로만 정한다. 안드로이드와 같은 경계·같은 색(확정안 A 절)
+/// 구약: 율법서 1~5 · 역사서 6~17 · 시가서 18~22 · 선지서 23~39 / 신약: 복음서 40~43 · 역사서 44 · 서신서 45~65 · 예언서 66
+enum BibleGenre: Hashable {
+    case law, history, poetry, prophecy
+
+    static func of(_ order: Int) -> BibleGenre {
+        switch order {
+        case ...5: return .law
+        case 6...17: return .history
+        case 18...22: return .poetry
+        case 23...39: return .prophecy
+        case 40...43: return .law
+        case 44: return .history
+        case 45...65: return .poetry
+        default: return .prophecy
+        }
+    }
+
+    static func legend(newTestament: Bool) -> [BibleGenre] { [.law, .history, .poetry, .prophecy] }
+
+    func label(newTestament nt: Bool) -> String {
+        switch self {
+        case .law: return nt ? "복음서" : "율법서"
+        case .history: return "역사서"
+        case .poetry: return nt ? "서신서" : "시가서"
+        case .prophecy: return nt ? "예언서" : "선지서"
+        }
+    }
+
+    /// 율법·복음 = 세이지, 역사 = 라일락, 시가·서신 = 블러시, 선지·예언 = 새순(옅은 면 바탕)
+    var tone: BqTone {
+        switch self {
+        case .law: return .word
+        case .history: return .lilac
+        case .poetry: return .bloom
+        case .prophecy: return .gardenAlt
+        }
     }
 }
 

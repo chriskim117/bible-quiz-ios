@@ -413,10 +413,22 @@ struct AccountShortcutRow: View {
     let title: String
     let id: String
     let action: () -> Void
+    /// 확정안 — 줄 앞 색 원 선 아이콘(제목 앞 이모지가 있으면 그 자리를 아이콘으로). 묵상·기록=말씀, 초장=새순
+    private var icon: (String, BqTone, String) {
+        if let sp = BqEmojiIcon.split(title) { return (sp.symbol, sp.tone, sp.text) }
+        switch id {
+        case "account.journal": return ("book", .word, title)
+        case "account.stats": return ("chart.bar", .word, title)
+        default: return ("", .word, title)
+        }
+    }
+
     var body: some View {
+        let ic = icon
         Button(action: action) {
-            HStack {
-                Text(title).foregroundStyle(Bq.body)
+            HStack(spacing: 12) {
+                if !ic.0.isEmpty { BqIconCircle(systemName: ic.0, tone: ic.1, size: 34) }
+                Text(ic.2).foregroundStyle(Bq.body)
                 Spacer(minLength: 8)
                 GoPill()
             }
