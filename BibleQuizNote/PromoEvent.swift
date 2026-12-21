@@ -311,9 +311,10 @@ enum PromoRules {
         guard let d = NicknamePromptCopy.parseDate(iso) else { return nil }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
-        let c = cal.dateComponents([.month, .day], from: d)
-        guard let m = c.month, let dd = c.day else { return nil }
-        return "\(m)월 \(dd)일"
+        // 이용 기간이라 연도까지(2026-12-20 사용자 지시)
+        let c = cal.dateComponents([.year, .month, .day], from: d)
+        guard let y = c.year, let m = c.month, let dd = c.day else { return nil }
+        return "\(y)년 \(m)월 \(dd)일"
     }
 
     /// 수령과 함께 넣은 달란트 안내(12-18, 안드로이드 talentsLine) — 0 이면 nil

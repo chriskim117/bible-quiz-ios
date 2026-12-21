@@ -244,8 +244,8 @@ final class PromoEventTests: XCTestCase {
     // MARK: 받은 문장
 
     func testClaimedLineMatchesAndroid() {
-        XCTAssertEqual(PromoRules.claimedLine(label: "오픈 이벤트 월간", endsAt: "2027-01-12T14:59:59.000Z"), "오픈 이벤트 월간이 적용됐어요 · 1월 12일까지")
-        XCTAssertEqual(PromoRules.claimedLine(label: "오픈 이벤트 월간", endsAt: "2027-01-12T15:00:00Z"), "오픈 이벤트 월간이 적용됐어요 · 1월 13일까지", "날짜는 한국 날짜")
+        XCTAssertEqual(PromoRules.claimedLine(label: "오픈 이벤트 월간", endsAt: "2027-01-12T14:59:59.000Z"), "오픈 이벤트 월간이 적용됐어요 · 2027년 1월 12일까지")
+        XCTAssertEqual(PromoRules.claimedLine(label: "오픈 이벤트 월간", endsAt: "2027-01-12T15:00:00Z"), "오픈 이벤트 월간이 적용됐어요 · 2027년 1월 13일까지", "날짜는 한국 날짜")
         XCTAssertEqual(PromoRules.claimedLine(label: "봄 이벤트 구독권", endsAt: nil), "봄 이벤트 구독권이 적용됐어요")
         XCTAssertEqual(PromoRules.claimedLine(label: "봄 선물", endsAt: "bad"), "봄 선물이 적용됐어요")
         XCTAssertEqual(PromoRules.claimedLine(label: "새해 이벤트 패스", endsAt: nil), "새해 이벤트 패스가 적용됐어요", "받침 없으면 「가」")

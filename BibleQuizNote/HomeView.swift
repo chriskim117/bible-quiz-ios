@@ -132,6 +132,8 @@ struct HomeView: View {
     @ObservedObject private var auth = AuthModel.shared
     @ObservedObject private var flags = FeatureFlags.shared
     @ObservedObject private var onboarding = Onboarding.shared
+    /// 첫 실행 순서(2026-12-21 사용자 결정) — 처음 답하기 전에는 창을 띄우지 않는다
+    @ObservedObject private var firstRun = FirstRun.shared
     /// 닉네임 확정 창(NicknamePrompt.swift) — 환영 안내 뒤, 홈 팝업 앞
     @ObservedObject private var nicknamePrompt = NicknamePromptModel.shared
     /// 로그인 직후·초대 착륙 상자(HomeLanding.swift) — 안드로이드 HomeTopSection 맨 위
@@ -241,7 +243,7 @@ struct HomeView: View {
             if let r = CommonRoute(path: p) { path.append(r) } else { path = NavigationPath() }
         })
         .overlay {
-            if !onboarding.introSeen {
+            if !onboarding.introSeen, firstRun.answered {
                 OnboardingIntroView(free: free) { withAnimation { onboarding.dismissIntro() } }
                     .transition(.opacity)
             } else if auth.loaded, banners.popupOpen, !banners.eventOpen, let b = banners.popup {
@@ -271,7 +273,9 @@ struct HomeView: View {
         }
         // 이벤트 전체 화면은 환영 안내를 기다리지 않는다 — 로그인 상태(손님·회원)를 읽은 뒤, 닉네임 창이 떠 있지 않을 때
         .task(id: eventTrigger) {
-            guard auth.loaded, banners.eventPopup != nil, !banners.eventOpen, !banners.resuming, !nicknamePrompt.isPresented else { return }
+            // 손님은 처음 맞힌 뒤에만(FirstRun.popupAllowed) — 문제 먼저, 맞히면 「가입하고 한 달 무료」
+            guard auth.loaded, banners.eventPopup != nil, !banners.eventOpen, !banners.resuming, !nicknamePrompt.isPresented,
+                  FirstRun.popupAllowed(loggedIn: auth.user != nil, correct: firstRun.correct) else { return }
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled, !nicknamePrompt.isPresented, !banners.resuming else { return }
             banners.openEvent(loggedIn: auth.user != nil)
@@ -289,6 +293,13 @@ struct HomeView: View {
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled, onboarding.introSeen, !nicknamePrompt.isPresented, !banners.eventOpen else { return }
             withAnimation { banners.openPopup() }
+        }
+        // 알림 첫 질문 — 앱을 켜자마자 묻지 않고(AppDelegate), 처음 맞힌 뒤 창이 모두 닫히면 한 번(PushFirstRun 이 한 번만 묻는다)
+        .task(id: pushAskReady) {
+            guard pushAskReady else { return }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled, pushAskReady else { return }
+            await PushFirstRun.onLaunch()
         }
         .bqAppearance()
     }
@@ -324,7 +335,13 @@ struct HomeView: View {
     }
 
     private var eventTrigger: String {
-        "\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(banners.eventPopup.map(BannerRules.key) ?? "-")|\(banners.eventOpen)|\(banners.resuming)|\(nicknamePrompt.isPresented)"
+        "\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(banners.eventPopup.map(BannerRules.key) ?? "-")|\(banners.eventOpen)|\(banners.resuming)|\(nicknamePrompt.isPresented)|\(firstRun.correct)"
+    }
+
+    /// 알림 첫 질문(2026-12-21) — 처음 맞히고, 환영 안내·이벤트 화면·팝업·닉네임 창이 모두 닫혔을 때
+    private var pushAskReady: Bool {
+        FirstRun.pushAskReady(correct: firstRun.correct, introSeen: onboarding.introSeen,
+                              overlayOpen: banners.eventOpen || banners.popupOpen || nicknamePrompt.isPresented || banners.resuming)
     }
 
     /// 손님의 「가입하고 한 달 무료 받기」 — 이어서 받기 표(30분)를 남기고 로그인 화면으로
