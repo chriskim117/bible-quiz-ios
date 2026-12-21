@@ -14,21 +14,45 @@ enum Bq {
         })
     }
 
-    static let page = dynamic(light: 0xF4F6EF, dark: 0x171B15)
-    static let card = dynamic(light: 0xFFFFFF, dark: 0x1C1917)
-    static let softPanel = dynamic(light: 0xF2F6EE, dark: 0x292524)
-    static let title = dynamic(light: 0x2C3627, dark: 0xF2F6EE)
+    // 2026-12-22 확정안 「들꽃 핀 묵상 노트」(시안 2 크림·종이 바탕 + 시안 5 장식) — 라이트 값만 옮겼다.
+    // 다크 값은 사용자 지시(명세 5절)대로 예전 그대로 둔다.
+    static let page = dynamic(light: 0xF7F3EC, dark: 0x171B15)
+    static let card = dynamic(light: 0xFFFDF9, dark: 0x1C1917)
+    static let softPanel = dynamic(light: 0xEEF2E7, dark: 0x292524)
+    static let title = dynamic(light: 0x2F3328, dark: 0xF2F6EE)
     static let body = dynamic(light: 0x292524, dark: 0xF5F5F4)
-    static let muted = dynamic(light: 0x55704D, dark: 0xA9BBA0)
+    static let muted = dynamic(light: 0x5E6354, dark: 0xA9BBA0)
+    /// 세이지(primary) — 주 단추·활성 탭·행동 링크
     static let accent = dynamic(light: 0x4F6A49, dark: 0xA9BBA0)
-    static let accentStrong = dynamic(light: 0x47603F, dark: 0xCFDCC7)
+    /// 세이지 진한 결(primaryStrong) — 제목 강조·진한 대표 카드
+    static let accentStrong = dynamic(light: 0x3A5036, dark: 0xCFDCC7)
     /// 주 버튼 글자 — 다크 모드의 버튼 바탕(sage-300)은 밝아 흰 글자가 안 읽힌다(2026-11-27 시뮬레이터 캡처)
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1C2618)
-    static let line = dynamic(light: 0xCFDCC7, dark: 0x44403C)
+    static let line = dynamic(light: 0xE2D9CA, dark: 0x44403C)
     static let amberBg = dynamic(light: 0xFFFBEB, dark: 0x461901)
     static let amberFg = dynamic(light: 0x78350F, dark: 0xFDE68A)
-    static let good = dynamic(light: 0x47603F, dark: 0xCFDCC7)
+    static let good = dynamic(light: 0x3A5036, dark: 0xCFDCC7)
     static let bad = dynamic(light: 0xB42318, dark: 0xFDA29B)
+
+    // MARK: 확정안 새 토큰 — 다크 값은 지금 다크 바탕(0x171B15·0x1C1917) 위에서 대비를 재서 골랐다(명세 5절)
+    /// 오트밀(bgAlt) — 칩·진행 막대 홈·옅은 면. 다크는 예전 softPanel 과 같다
+    static let paperAlt = dynamic(light: 0xEFE8DC, dark: 0x292524)
+    /// 종이 카드(surface) — card 와 같은 값의 별칭
+    static let paper = dynamic(light: 0xFFFDF9, dark: 0x1C1917)
+    /// 잎 바탕(surfaceTint) — 선택 알약·말씀·정원 아이콘 원
+    static let leaf = dynamic(light: 0xEEF2E7, dark: 0x263223)
+    /// 블러시 — 작은 기쁨: 새 글·숫자 배지·꽃 단계·연속 기록·시가서
+    static let bloom = dynamic(light: 0x9B4F5B, dark: 0xE3AAB0)
+    static let bloomSoft = dynamic(light: 0xF7E7E5, dark: 0x3B2A2D)
+    /// 라일락 — 공동체·찾기: 모임·랭킹·역사서·열매 단계(꿀빛은 쓰지 않는다)
+    static let lilac = dynamic(light: 0x6C5A86, dark: 0xC0B1D9)
+    static let lilacSoft = dynamic(light: 0xEFE9F3, dark: 0x2E2937)
+    /// 새순 — 정원·성장. 명세 #4f7a34 는 잎 바탕 위 글자 대비가 모자라 명세가 허락한 글자용 #4a7330 을 쓴다
+    static let sprout = dynamic(light: 0x4A7330, dark: 0xA7CB8A)
+    static let sproutSoft = dynamic(light: 0xEEF2E7, dark: 0x263223)
+    /// 유칼립투스 — 말씀 빈칸
+    static let eucalyptus = dynamic(light: 0x3C6A63, dark: 0x8EC4BA)
+    static let eucalyptusSoft = dynamic(light: 0xE6F0EE, dark: 0x1E2E2B)
 
     /// 제목 글꼴(고운돋움). 글자 크기 설정을 따라 커진다.
     static func display(_ size: CGFloat, relativeTo style: Font.TextStyle = .title) -> Font {
@@ -57,18 +81,276 @@ enum TextScale: String, CaseIterable, Identifiable {
     }
 }
 
+/// 평범한 카드 — 확정안 규칙 5(모서리 20, 아주 약한 그림자)
 struct CardStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Bq.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            .background(Bq.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+    }
+}
+
+/// 화면마다 하나뿐인 대표 카드 — 잎 바탕 → 카드 → 블러시 옅은 면 그라데이션, 모서리 22(확정안 규칙 4)
+struct HeroCardStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Bq.leaf, Bq.card, Bq.bloomSoft], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+    }
+}
+
+/// 아직 비어 있는 자리(계획·안내) — 점선 테두리 카드. dashed=false 면 평범한 카드와 같은 모양
+struct DashedCardStyle: ViewModifier {
+    var dashed = true
+    func body(content: Content) -> some View {
+        content
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Bq.card.opacity(dashed ? 0.6 : 1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(dashed ? Bq.line : Bq.line.opacity(0.6), style: dashed ? StrokeStyle(lineWidth: 1.5, dash: [5, 4]) : StrokeStyle(lineWidth: 1)))
     }
 }
 
 extension View {
     func bqCard() -> some View { modifier(CardStyle()) }
+    func bqHeroCard() -> some View { modifier(HeroCardStyle()) }
+    func bqDashedCard(_ dashed: Bool = true) -> some View { modifier(DashedCardStyle(dashed: dashed)) }
+}
+
+// MARK: 확정안 B 장식 — 대표 카드 모서리 잔가지·주 단추 모서리 잎. 모두 장식이라 누르기·접근성에서 뺀다
+
+/// 웹 SVG(viewBox 0 0 48 48)의 잔가지 줄기와 잎 세 장 — 선으로만 그린다
+struct BqTwigShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 48
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        // M44 4C34 14 26 22 18 40
+        path.move(to: p(44, 4))
+        path.addCurve(to: p(18, 40), control1: p(34, 14), control2: p(26, 22))
+        // M36 11c-4-1-7 0-9 3 3 2 6 1 9-3z
+        path.move(to: p(36, 11))
+        path.addCurve(to: p(27, 14), control1: p(32, 10), control2: p(29, 11))
+        path.addCurve(to: p(36, 11), control1: p(30, 16), control2: p(33, 15))
+        path.closeSubpath()
+        // M30 18c3-3 7-3 9-1-2 3-6 3-9 1z
+        path.move(to: p(30, 18))
+        path.addCurve(to: p(39, 17), control1: p(33, 15), control2: p(37, 15))
+        path.addCurve(to: p(30, 18), control1: p(37, 20), control2: p(33, 20))
+        path.closeSubpath()
+        // M25 25c-4-1-7 1-8 4 3 1 6 0 8-4z
+        path.move(to: p(25, 25))
+        path.addCurve(to: p(17, 29), control1: p(21, 24), control2: p(18, 26))
+        path.addCurve(to: p(25, 25), control1: p(20, 30), control2: p(23, 29))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// 대표 카드 빈 모서리의 잔가지(44~64, 불투명도 .5~.55). 선은 새순, 꽃 점은 블러시 — 진한 카드 위에서는 흰 선·블러시 옅은 점을 넘긴다
+struct BqTwig: View {
+    var size: CGFloat = 52
+    var stroke: Color = Bq.dynamic(light: 0x4F7A34, dark: 0xA7CB8A)
+    var dot: Color = Bq.bloom
+    var opacity: Double = 0.55
+
+    var body: some View {
+        let k = size / 48
+        ZStack(alignment: .topLeading) {
+            BqTwigShape().stroke(stroke, style: StrokeStyle(lineWidth: 1.2 * k, lineCap: .round, lineJoin: .round))
+            Circle().fill(dot).frame(width: 4.4 * k, height: 4.4 * k).offset(x: (39 - 2.2) * k, y: (17 - 2.2) * k)
+            Circle().fill(dot).frame(width: 3.2 * k, height: 3.2 * k).offset(x: (21 - 1.6) * k, y: (31 - 1.6) * k)
+        }
+        .frame(width: size, height: size, alignment: .topLeading)
+        .opacity(opacity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 주 단추 모서리 잎(22) — path M5 19C5 11 10 6 19 5c0 8-5 13-14 14z
+struct BqLeafShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k, y: rect.minY + y * k) }
+        var path = Path()
+        path.move(to: p(5, 19))
+        path.addCurve(to: p(19, 5), control1: p(5, 11), control2: p(10, 6))
+        path.addCurve(to: p(5, 19), control1: p(19, 13), control2: p(14, 18))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// 잎은 늘 연둣빛(#a7cb8a)이다. 반은 단추 위·반은 바탕 위에 걸치는데, 다크 단추(#a9bba0)와는 같은 색이라
+/// 얇은 테두리를 둘러 어느 쪽에서도 묻히지 않게 한다(라이트: 단추 위 채움 3.3:1·바탕 위 테두리, 다크: 바탕 위 채움·단추 위 테두리)
+struct BqButtonLeaf: View {
+    var body: some View {
+        ZStack {
+            BqLeafShape().fill(Bq.rgb(0xA7CB8A))
+            BqLeafShape().stroke(Bq.dynamic(light: 0x4A7330, dark: 0x1C2618), lineWidth: 1)
+        }
+        .frame(width: 22, height: 22)
+        .opacity(0.9)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// 화면마다 주 단추 한 곳에만 — 오른쪽 위 모서리 밖으로 살짝 걸친다(오른쪽 -2, 위 -7)
+    func bqButtonLeaf() -> some View {
+        overlay(alignment: .topTrailing) { BqButtonLeaf().offset(x: 2, y: -7) }
+    }
+
+    /// 홈 말씀 카드 위 가장자리 책갈피(시안 2) — 9×26 세이지 막대, 오른쪽에서 62 안쪽
+    func bqBookmark() -> some View {
+        overlay(alignment: .topTrailing) {
+            Rectangle().fill(Bq.accent).frame(width: 9, height: 26)
+                .padding(.trailing, 62)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// 대표 카드 한 곳의 빈 모서리 잔가지
+    func bqTwig(_ alignment: Alignment, size: CGFloat = 52, inset: CGFloat = 10,
+                stroke: Color = Bq.dynamic(light: 0x4F7A34, dark: 0xA7CB8A), dot: Color = Bq.bloom, opacity: Double = 0.55) -> some View {
+        overlay(alignment: alignment) {
+            BqTwig(size: size, stroke: stroke, dot: dot, opacity: opacity).padding(inset)
+        }
+    }
+}
+
+// MARK: 색 원 아이콘·작은 배지 — 확정안 규칙 3·6(종류마다 색을 고정한다)
+
+enum BqTone {
+    /// 말씀·읽기·큐티
+    case word
+    /// 영상·해설·게시판·새 소식
+    case bloom
+    /// 찾기·랭킹·모임 공동체(라일락)
+    case lilac
+    /// 정원·초장·성장
+    case garden
+    /// 선지서·예언서 표지 — 옅은 면 + 새순
+    case gardenAlt
+    /// 말씀 빈칸
+    case blank
+    /// 씨앗 같은 아직 시작 전 — 옅은 면 + 흐린 글자
+    case plain
+
+    var fill: Color {
+        switch self {
+        case .word, .garden: return Bq.leaf
+        case .bloom: return Bq.bloomSoft
+        case .lilac: return Bq.lilacSoft
+        case .blank: return Bq.eucalyptusSoft
+        case .plain, .gardenAlt: return Bq.paperAlt
+        }
+    }
+
+    var ink: Color {
+        switch self {
+        case .word: return Bq.accentStrong
+        case .bloom: return Bq.bloom
+        case .lilac: return Bq.lilac
+        case .garden, .gardenAlt: return Bq.sprout
+        case .blank: return Bq.eucalyptus
+        case .plain: return Bq.muted
+        }
+    }
+}
+
+/// 지름 38 원 안의 SF Symbols 선 아이콘. 장식이라 접근성에서 숨긴다(옆 글자가 뜻을 말한다)
+struct BqIconCircle: View {
+    let systemName: String
+    var tone: BqTone = .word
+    var size: CGFloat = 38
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(tone.ink)
+            .frame(width: size, height: size)
+            .background(tone.fill, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// 제목 앞 이모지를 색 원 선 아이콘으로 바꾼다(확정안 규칙 3). 모르는 이모지면 nil — 그대로 글자로 그린다.
+/// 문구 상수는 그대로 두고 그리는 자리에서만 나눈다(안드로이드와 같은 표)
+enum BqEmojiIcon {
+    struct Split: Equatable {
+        let symbol: String
+        let tone: BqTone
+        let text: String
+    }
+
+    /// 이모지 → (SF Symbols, 색 계열). iOS 16 에 있는 이름만 쓴다
+    static let table: [(String, String, BqTone)] = [
+        ("🗣️", "bubble.left.and.bubble.right", .bloom),
+        ("📢", "megaphone", .bloom),
+        ("📖", "book", .word),
+        ("💬", "text.bubble", .word),
+        ("🙏", "hands.sparkles", .word),
+        ("🌳", "leaf", .garden),
+        ("🌱", "leaf", .garden),
+        ("🐑", "leaf", .garden),
+        ("🔔", "bell", .lilac),
+        ("🏆", "trophy", .lilac),
+        ("🏅", "rosette", .lilac),
+        ("📋", "checklist", .word),
+        ("🕊️", "person.3", .word),
+    ]
+
+    static func split(_ title: String) -> Split? {
+        for (emoji, symbol, tone) in table where title.hasPrefix(emoji) {
+            let rest = String(title.dropFirst(emoji.count)).trimmingCharacters(in: .whitespaces)
+            return rest.isEmpty ? nil : Split(symbol: symbol, tone: tone, text: rest)
+        }
+        return nil
+    }
+}
+
+/// 진행 막대 — 옅은 면 홈 위 이끼색(시안 5 성경 이어 읽기)
+struct BqProgressBar: View {
+    let fraction: Double
+    var tint: Color = Bq.accent
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Bq.paperAlt)
+                Capsule().fill(tint).frame(width: geo.size.width * CGFloat(max(0, min(1, fraction))))
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
+/// 분류·단계·개수 배지 — Soft 바탕 + 진한 글자의 작은 알약
+struct BqBadge: View {
+    let text: String
+    var tone: BqTone = .bloom
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12.5, weight: .bold))
+            .foregroundStyle(tone.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tone.fill, in: Capsule())
+            .fixedSize()
+    }
 }
 
 struct PrimaryButtonStyle: ButtonStyle {
@@ -79,7 +361,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(Bq.onAccent)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Bq.accent.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        in: Capsule())
     }
 }
 
@@ -89,8 +371,8 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(.headline)
             .foregroundStyle(Bq.accentStrong)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Bq.softPanel.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Bq.line, lineWidth: 1))
+            .background(Bq.softPanel.opacity(configuration.isPressed ? 0.7 : 1), in: Capsule())
+            .overlay(Capsule().stroke(Bq.line, lineWidth: 1))
     }
 }
 

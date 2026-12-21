@@ -100,29 +100,37 @@ final class BibleVideoModel: ObservableObject {
 }
 
 struct BibleDailyVideoCard: View {
+    /// 옆 칸에 나란히 둘 바로가기(성경 탭의 「상황과 주제로 말씀 찾기」) — 없으면 영상 칸만 한 줄을 쓴다
+    var companion: BibleQuickTile? = nil
     @StateObject private var model = BibleVideoModel()
     @State private var open = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                open.toggle()
-                if !open { model.stop() }
-            } label: {
-                Text((open ? "▼  " : "▶  ") + "오늘의 3분 해설 동영상")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Bq.title)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        VStack(alignment: .leading, spacing: 12) {
+            // 확정안 — 색 원 아이콘 + 굵은 제목의 2칸 타일. 누르면 아래에 영상 칸이 펼쳐진다(예전과 같은 동작)
+            HStack(alignment: .top, spacing: 12) {
+                Button {
+                    open.toggle()
+                    if !open { model.stop() }
+                } label: {
+                    BibleQuickTileLabel(icon: open ? "chevron.down" : "play.fill", tone: .bloom, title: "오늘의 3분 해설 동영상")
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(open ? "펼쳐짐" : "접힘")
+                if let c = companion {
+                    Button(action: c.action) {
+                        BibleQuickTileLabel(icon: c.icon, tone: c.tone, title: c.title)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(open ? "펼쳐짐" : "접힘")
-            if open { details }
+            if open {
+                VStack(alignment: .leading, spacing: 8) { details }
+                    .bqCard()
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Bq.line, lineWidth: 1))
         .onDisappear { model.stop() }
         .onChange(of: scenePhase) { p in if p != .active { model.pause() } }
     }
@@ -176,5 +184,37 @@ struct BibleDailyVideoCard: View {
         case .ended: return "영상 재생 완료"
         case .idle: return "재생 버튼을 누르면 영상을 불러와요."
         }
+    }
+}
+
+/// 성경 탭 2칸 타일의 한 칸(영상 칸 옆) — 아이콘·색·제목·누를 때
+struct BibleQuickTile {
+    let icon: String
+    let tone: BqTone
+    let title: String
+    let action: () -> Void
+}
+
+/// 2칸 타일 모양 — 색 원 아이콘 위, 굵은 제목 아래(확정안 성경 탭)
+struct BibleQuickTileLabel: View {
+    let icon: String
+    let tone: BqTone
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            BqIconCircle(systemName: icon, tone: tone)
+            Text(title)
+                .font(.body.weight(.bold))
+                .foregroundStyle(Bq.title)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
+        .background(Bq.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+        .contentShape(Rectangle())
     }
 }

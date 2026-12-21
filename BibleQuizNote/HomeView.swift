@@ -473,6 +473,8 @@ struct HomeView: View {
         if plan.showJourney, let open = openJourney {
             Button(action: open) {
                 HStack(spacing: 12) {
+                    // 확정안 — 말씀·읽기 줄은 잎 바탕 색 원 아이콘(홈은 구조를 그대로 두고 아이콘만 더한다)
+                    BqIconCircle(systemName: "book", tone: .word)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("오늘의 말씀 여정").font(.body.weight(.bold)).foregroundStyle(Bq.title)
                         Text("읽고 이해하고 외우고 적용하기 · 5~10분 · 언제든 이어가기").font(.body).foregroundStyle(Bq.muted)

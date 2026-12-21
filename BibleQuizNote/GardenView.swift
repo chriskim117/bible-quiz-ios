@@ -294,9 +294,9 @@ struct GardenHome: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("말씀 정원")
-                    .font(Bq.display(24, relativeTo: .title))
+                    .font(Bq.display(26, relativeTo: .title))
                     .foregroundStyle(Bq.title)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     // UI 시험(FlowUITests.testGardenThenStats)이 정원 화면을 이 표지로 확인한다 — 화면 글자에 기대지 않는다
                     .accessibilityIdentifier("garden.title")
@@ -316,6 +316,8 @@ struct GardenHome: View {
                 // 묵상 기록 — 계정·성경 절 메뉴·여정, 초장·랭킹 — 모임 탭·계정, 성탄까지 25절 — 홈 절기 두 줄(/advent)
             }
             .padding(16)
+            // 떠 있는 음악 단추(오른쪽 아래)에 맨 아래 「다시 풀기」가 가리지 않게 끝까지 올려 볼 여백
+            .padding(.bottom, 56)
         }
         // 목록에서 「믿음의 나무 보러 가기」로 돌아오면 나무 자리로 옮긴다(안드로이드 /garden#faith-tree)
         .onChange(of: model.anchor) { a in scrollToAnchor(a, proxy) }
@@ -344,8 +346,10 @@ struct GardenHome: View {
             OnboardingHint("garden.first")
             emptyCard
             GardenFaithTree(fruits: fruits, page: $treePage).id(GardenFaithTree.anchorId)
-            if let q = model.review { GardenReviewPanel(queue: q) }
+            if let q = model.review { GardenReviewPanel(queue: q, stages: stages(s)) }
         } else {
+            // 확정안 — 「말씀이 자라는 길」이 이 화면의 대표 카드다(예전 「단계별로 보기」를 옮겨 그렸다)
+            stageCard(s)
             explainCard(due: due)
             summaryTiles(s, due: due.count, fruits: fruits.count)
             // 내 정원 듣기 — 안드로이드 PlaylistCard 와 같은 자리(요약 다음). 말씀 서재는 맨 위 그림으로 옮겼다(2026-12-01)
@@ -355,10 +359,16 @@ struct GardenHome: View {
             dueCard(s, due: due)
             plantsCard(s)
             GardenFaithTree(fruits: fruits, page: $treePage).id(GardenFaithTree.anchorId)
-            stageCard(s)
             // 오늘 복습할 말씀 — 맨 아래(2026-12-01 사용자 지시)
-            if let q = model.review { GardenReviewPanel(queue: q) }
+            if let q = model.review { GardenReviewPanel(queue: q, stages: stages(s)) }
         }
+    }
+
+    /// 절 번호 → 지금 단계(이미 받은 정원 요약에서만). 복습 목록 응답에는 단계가 없어 여기서 찾는다
+    private func stages(_ s: GardenSummary) -> [Int: Int] {
+        var m: [Int: Int] = [:]
+        for p in s.planted { m[p.verseId] = p.stage }
+        return m
     }
 
     private func guestBanner(_ s: GardenSummary) -> some View {
@@ -422,21 +432,25 @@ struct GardenHome: View {
 
     private func summaryTiles(_ s: GardenSummary, due: Int, fruits: Int) -> some View {
         HStack(spacing: 8) {
-            summaryTile("🌱 \(s.planted.count)", "심긴 말씀", "/list?kind=planted")
-            summaryTile("💧 \(due)", "물 줄 말씀", "/list?kind=due")
-            summaryTile("🍎 \(fruits)", "맺은 열매", "/list?kind=fruit")
+            summaryTile("leaf", .garden, "\(s.planted.count)", "심긴 말씀", "/list?kind=planted")
+            summaryTile("drop", .word, "\(due)", "물 줄 말씀", "/list?kind=due")
+            summaryTile("star", .lilac, "\(fruits)", "맺은 열매", "/list?kind=fruit")
         }
     }
 
-    private func summaryTile(_ value: String, _ label: String, _ href: String) -> some View {
+    /// 확정안 — 이모지 대신 색 원 선 아이콘 + 숫자
+    private func summaryTile(_ icon: String, _ tone: BqTone, _ value: String, _ label: String, _ href: String) -> some View {
         Button { go(href) } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
+                BqIconCircle(systemName: icon, tone: tone, size: 30)
                 Text(value).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.accentStrong)
                 Text(label).font(.callout).foregroundStyle(Bq.muted)
             }
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 72)
-            .background(Bq.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            .background(Bq.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
+            .accessibilityElement(children: .combine)
             // 누르면 목록으로 간다는 표지 — 숫자 칸이라 글자 없는 동그라미만(12-15 시안 6번)
             // 테두리 칸에는 GO 화살표를 두지 않는다(12-16 사용자: 보기 안 좋다) — 칸 전체가 누르는 자리
         }
@@ -445,8 +459,12 @@ struct GardenHome: View {
 
     private func dueCard(_ s: GardenSummary, due: [PlantedItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            (Text("💧 물 줄 말씀").foregroundColor(Bq.title) + Text(due.isEmpty ? "" : "  \(due.count)개").font(.body).foregroundColor(Bq.muted))
-                .font(GardenStyle.h2)
+            HStack(spacing: 10) {
+                BqIconCircle(systemName: "drop", tone: .word, size: 34)
+                (Text("물 줄 말씀").foregroundColor(Bq.title) + Text(due.isEmpty ? "" : "  \(due.count)개").font(.body).foregroundColor(Bq.muted))
+                    .font(GardenStyle.h2)
+            }
+            .accessibilityElement(children: .combine)
             Text(Garden.growthDescription(s.growthPolicy)).font(.body).foregroundStyle(Bq.muted)
             if due.isEmpty {
                 Text("지금은 물 줄 말씀이 없어요. 모두 촉촉해요 🌦" + (s.nextReviewAt.map { "\n다음 물주기: \(GardenDate.kst($0)) (한국 시간). 시간이 되면 목록이 갱신돼요." } ?? ""))
@@ -485,44 +503,83 @@ struct GardenHome: View {
         .bqCard()
     }
 
+    /// 「말씀이 자라는 길」 — 씨앗→새싹→자람→꽃→열매 다섯 원을 선으로 잇는다. 원을 누르면 그 단계 목록(예전 「단계별로 보기」와 같은 곳).
+    /// 날짜는 서버가 7일 코스(isSevenDay)를 줄 때만 그 값(milestoneDays)으로 적는다 — 새 경계값을 만들지 않는다
     private func stageCard(_ s: GardenSummary) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("단계별로 보기").font(GardenStyle.h2).foregroundStyle(Bq.title)
-            HStack(spacing: 6) {
-                ForEach(0...Garden.maxStage, id: \.self) { i in
-                    Button { go("/list?kind=stage\(i)") } label: {
-                        VStack(spacing: 2) {
-                            GardenStageIcon(stage: i, size: 18)
-                            Text("\(s.stageCounts.indices.contains(i) ? s.stageCounts[i] : 0)").font(.body.weight(.bold)).foregroundStyle(Bq.accentStrong)
-                            Text(Garden.stageLabels[i]).font(.footnote).foregroundStyle(Bq.muted)
+        let days: [Int]? = (s.growthPolicy?.isSevenDay == true) ? s.growthPolicy?.milestoneDays : nil
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("말씀이 자라는 길").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 48) // 오른쪽 위 잔가지 자리
+            ZStack(alignment: .top) {
+                // 원 가운데를 잇는 선(원 지름 40 의 가운데 20)
+                Rectangle().fill(Bq.line).frame(height: 2).padding(.horizontal, 28).padding(.top, 19)
+                    .accessibilityHidden(true)
+                HStack(alignment: .top, spacing: 4) {
+                    ForEach(0...Garden.maxStage, id: \.self) { i in
+                        Button { go("/list?kind=stage\(i)") } label: {
+                            VStack(spacing: 3) {
+                                GardenStageIcon(stage: i, size: 26)
+                                Text(Garden.stageLabels[i]).font(.footnote.weight(.bold)).foregroundStyle(Bq.title)
+                                if let days, days.indices.contains(i) {
+                                    Text("\(days[i])일").font(.caption).foregroundStyle(Bq.muted)
+                                }
+                                Text("\(s.stageCounts.indices.contains(i) ? s.stageCounts[i] : 0)").font(.body.weight(.bold)).foregroundStyle(Bq.accentStrong)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            // 칸 전체가 누르는 자리 — GO 화살표는 두지 않는다(12-16 사용자)
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Bq.line, lineWidth: 1))
-                        // 테두리 칸에는 GO 화살표를 두지 않는다(12-16 사용자: 보기 안 좋다) — 칸 전체가 누르는 자리
-                        .contentShape(Rectangle())
+                        .buttonStyle(GoRowButtonStyle())
+                        .accessibilityElement(children: .combine)
                     }
-                    .buttonStyle(GoRowButtonStyle())
                 }
             }
             Text(Garden.growthSchedule(s.growthPolicy)).font(.callout).foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
         }
-        .bqCard()
+        .bqHeroCard()
+        // 확정안 B — 대표 카드 오른쪽 위 잔가지
+        .bqTwig(.topTrailing, size: 44, inset: 8)
     }
 }
 
 // MARK: - 부품
 
-/// 단계 그림 — 0단계(씨앗)는 웹 SVG 씨앗, 나머지는 🌱🌿🌷🍎
+/// 단계 그림 — 확정안: 단계마다 색을 고정한 원 안의 그림. 씨앗(0)은 웹 SVG 씨앗, 열매(4)는 웹 열매 SVG, 그 사이는 SF Symbols 선 아이콘.
+/// 원 바탕: 씨앗 옅은 면 · 새싹 잎+새순 · 자람 잎+이끼 진한 · 꽃 블러시 · 열매 라일락(안드로이드와 같은 표)
+/// size 는 안의 그림 크기, 원 지름은 그 1.55배다
 struct GardenStageIcon: View {
     let stage: Int
     var size: CGFloat = 24
 
-    var body: some View {
-        if stage > 0 {
-            Text(Garden.stageIcons[min(stage, Garden.maxStage)]).font(.system(size: size))
-        } else {
-            GardenSeedShape().frame(width: size, height: size).accessibilityLabel("씨앗")
+    static func tone(_ stage: Int) -> BqTone {
+        switch min(max(stage, 0), Garden.maxStage) {
+        case 0: return .plain
+        case 1: return .garden
+        case 2: return .word
+        case 3: return .bloom
+        default: return .lilac
         }
+    }
+
+    static let symbols = ["", "leaf", "leaf.fill", "camera.macro", ""]
+
+    var body: some View {
+        let s = min(max(stage, 0), Garden.maxStage)
+        let tone = Self.tone(s)
+        ZStack {
+            Circle().fill(tone.fill)
+            if s == 0 {
+                GardenSeedShape().frame(width: size * 0.8, height: size * 0.8)
+            } else if s == Garden.maxStage {
+                GardenFruitMark().frame(width: size * 0.9, height: size * 0.9)
+            } else {
+                Image(systemName: Self.symbols[s]).font(.system(size: size * 0.62, weight: .semibold)).foregroundStyle(tone.ink)
+            }
+        }
+        .frame(width: size * 1.55, height: size * 1.55)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Garden.label(s))
     }
 }
 
@@ -587,7 +644,7 @@ struct GardenLibraryBanner: View {
     }
 }
 
-/// 말씀 서재·암송 인증 — 웹 양피지색 상자 링크
+/// 말씀 서재·암송 인증 — 확정안: 평범한 카드 + 제목 앞 이모지 자리를 색 원 선 아이콘으로(BqEmojiIcon). bg·line·fg 는 라이트 양피지 결을 남기려 쓴다
 struct GardenPaperLink: View {
     let title: String
     let bg: UInt32
@@ -596,13 +653,20 @@ struct GardenPaperLink: View {
     let action: () -> Void
 
     var body: some View {
+        let sp = BqEmojiIcon.split(title)
         Button(action: action) {
-            Text(title).font(.body.weight(.bold)).multilineTextAlignment(.center)
-                .foregroundColor(Bq.dynamic(light: fg, dark: 0xFCD34D))
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Bq.dynamic(light: bg, dark: 0x1C1917), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.dynamic(light: line, dark: 0x44403C), lineWidth: 1))
+            HStack(spacing: 12) {
+                if let sp { BqIconCircle(systemName: sp.symbol, tone: sp.tone) }
+                Text(sp?.text ?? title).font(.body.weight(.bold)).multilineTextAlignment(.leading)
+                    .foregroundColor(Bq.dynamic(light: fg, dark: 0xFCD34D))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.callout.weight(.semibold)).foregroundStyle(Bq.muted).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Bq.dynamic(light: bg, dark: 0x1C1917), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.dynamic(light: line, dark: 0x44403C), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -626,10 +690,11 @@ struct GardenDawnCard: View {
             }
         }
         .multilineTextAlignment(.center)
-        .foregroundStyle(Bq.dynamic(light: 0xA06B2A, dark: 0xFCD34D))
+        // 확정안 — 연속 기록은 블러시 자리. 다크는 예전 값 그대로
+        .foregroundStyle(Bq.dynamic(light: 0x9B4F5B, dark: 0xFCD34D))
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .background(Bq.dynamic(light: 0xFDF3E3, dark: 0x292524), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Bq.dynamic(light: 0xF7E7E5, dark: 0x292524), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -643,19 +708,18 @@ struct GardenDueRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center) {
                 Button(action: open) {
-                    HStack(spacing: 6) {
-                        GardenStageIcon(stage: item.stage, size: 16)
-                        (Text(item.reference).foregroundColor(Bq.title) + Text("  \(Garden.label(item.stage))").font(.callout).foregroundColor(Bq.muted))
-                            .font(GardenStyle.h2)
+                    HStack(spacing: 8) {
+                        GardenStageIcon(stage: item.stage, size: 18)
+                        Text(item.reference).font(GardenStyle.h2).foregroundColor(Bq.title)
+                        BqBadge(text: Garden.label(item.stage), tone: GardenStageIcon.tone(item.stage))
                     }
                 }
                 .buttonStyle(.plain)
                 Spacer()
                 Button(action: water) {
-                    Text("물주기").font(.callout.weight(.semibold)).foregroundColor(.white)
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .background(LinearGradient(gradient: Gradient(colors: [Bq.rgb(0x6F8B67), GardenStyle.sage600]), startPoint: .leading, endPoint: .trailing),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    Text("물주기").font(.callout.weight(.semibold)).foregroundColor(Bq.onAccent)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(Bq.accent, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("garden.water.\(item.verseId)")
@@ -666,8 +730,8 @@ struct GardenDueRow: View {
             .buttonStyle(.plain)
         }
         .padding(14)
-        .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line.opacity(0.5), lineWidth: 1))
+        .background(Bq.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.line.opacity(0.6), lineWidth: 1))
     }
 }
 
@@ -687,7 +751,7 @@ struct GardenPlantCell: View {
             }
             .padding(.horizontal, 8).padding(.vertical, 12)
             .frame(maxWidth: .infinity, minHeight: 110, alignment: .top)
-            .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -754,6 +818,8 @@ struct GardenReviewControls: View {
 /// 오늘 복습할 말씀 — 웹 components/ReviewQueue.tsx
 struct GardenReviewPanel: View {
     let queue: ReviewQueue
+    /// 절 번호 → 지금 단계(정원 요약에서). 없으면 그 줄의 단계 배지를 그리지 않는다
+    var stages: [Int: Int] = [:]
     @Environment(\.gardenGo) private var go
     @State private var page = 0
 
@@ -761,25 +827,39 @@ struct GardenReviewPanel: View {
         let pages = max(1, (queue.items.count + 4) / 5)
         let pg = min(max(page, 0), pages - 1)
         VStack(alignment: .leading, spacing: 12) {
-            Text("오늘 복습할 말씀").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Text("오늘 복습할 말씀").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if let total = queue.total, total > 0 { BqBadge(text: "\(total)절", tone: .bloom) }
+            }
             if queue.items.isEmpty {
                 Text("지금 복습할 말씀은 없어요. 다음 물 줄 시간을 기다리거나 새 말씀을 읽어 보세요.").font(.body).foregroundStyle(Bq.muted)
             }
             ForEach(Array(queue.items.dropFirst(pg * 5).prefix(5))) { item in
                 Button { go((item.href ?? "").isEmpty ? "/?retry=\(item.verseId)" : item.href ?? "") } label: {
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.reference).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(item.reference).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                                if let st = stages[item.verseId] { BqBadge(text: Garden.label(st), tone: GardenStageIcon.tone(st)) }
+                            }
                             Text(Garden.reasons(item)).font(.footnote).foregroundStyle(Bq.muted)
                         }
-                        Spacer()
-                        Text("다시 풀기").font(.footnote).foregroundStyle(Bq.accentStrong)
+                        Spacer(minLength: 8)
+                        // 확정안 — 잘리지 않는 세이지 알약(오른쪽 여백을 두어 떠 있는 음악 단추에 가리지 않게)
+                        Text("다시 풀기").font(.callout.weight(.bold)).foregroundStyle(Bq.onAccent)
+                            .padding(.horizontal, 14).frame(minHeight: 40)
+                            .background(Bq.accent, in: Capsule())
+                            .fixedSize()
                     }
-                    .padding(12)
+                    .padding(.vertical, 8)
+                    .padding(.leading, 4)
+                    .padding(.trailing, 2)
                     .frame(minHeight: 44)
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .overlay(alignment: .top) { Rectangle().fill(Bq.line.opacity(0.6)).frame(height: 1) }
             }
             GardenPager(page: pg, pages: pages, label: "오늘 복습할 말씀") { page = $0 }
             if let m = Garden.metric(queue.metric) { Text(m).font(.footnote).foregroundStyle(Bq.muted) }
@@ -812,9 +892,9 @@ struct GardenFaithTree: View {
                 HStack {
                     Text("믿음의 나무").font(Bq.display(20, relativeTo: .title3)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Text("열매 \(fruits.count.grouped)개").font(.body.weight(.bold)).foregroundColor(Bq.rgb(0x78350F))
+                    Text("열매 \(fruits.count.grouped)개").font(.body.weight(.bold)).foregroundColor(Bq.lilac)
                         .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Bq.rgb(0xFEF3C7), in: Capsule())
+                        .background(Bq.lilacSoft, in: Capsule())
                 }
                 Text("말씀 하나가 열매까지 자라면, 나무에도 열매 하나가 맺혀요.").font(.body).foregroundStyle(Bq.muted)
             }
@@ -832,8 +912,8 @@ struct GardenFaithTree: View {
             .padding(20)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Bq.dynamic(light: 0xFAF7EE, dark: 0x1C1917), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Bq.title.opacity(0.1), lineWidth: 1))
+        .background(Bq.dynamic(light: 0xFAF7EE, dark: 0x1C1917), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Bq.title.opacity(0.1), lineWidth: 1))
     }
 
     private func tree(_ shown: [PlantedItem]) -> some View {

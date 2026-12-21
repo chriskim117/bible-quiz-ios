@@ -192,8 +192,18 @@ enum GroupDate {
 struct GroupCardTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+        // 확정안 — 제목 앞 이모지는 색 원 선 아이콘으로(BqEmojiIcon)
+        if let sp = BqEmojiIcon.split(text) {
+            HStack(spacing: 10) {
+                BqIconCircle(systemName: sp.symbol, tone: sp.tone, size: 34)
+                Text(sp.text).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+            }
+            .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+        } else {
+            Text(text).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 }
 
@@ -255,18 +265,25 @@ struct GroupFold<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { open.toggle() } label: {
                 HStack(alignment: .center, spacing: 12) {
+                    // 확정안 — 색 원 아이콘 + 제목/설명 + 숫자 배지 + 꺾쇠
+                    let sp = BqEmojiIcon.split(title)
+                    if let sp { BqIconCircle(systemName: sp.symbol, tone: sp.tone) }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .center, spacing: 6) {
-                            Text(title).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+                            Text(sp?.text ?? title).font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.title)
+                                .multilineTextAlignment(.leading)
                             if let board, let count = badges.count(board) {
-                                Text("(\(count))").font(.subheadline.weight(.semibold)).foregroundStyle(Bq.muted)
+                                // 새 글이 있을 때만 블러시 — 평소 글 수는 옅은 배지(블러시는 「새것·알림 숫자」 자리에만)
+                                BqBadge(text: "\(count)", tone: badges.unread(board) ? .bloom : .plain)
                                 if badges.unread(board) { GroupNewBadge() }
                             }
                         }
                         if let hint { Text(hint).font(.subheadline).foregroundStyle(Bq.muted).multilineTextAlignment(.leading) }
                     }
                     Spacer(minLength: 0)
-                    Text("+").font(.title2).foregroundStyle(Bq.muted).rotationEffect(.degrees(open ? 45 : 0))
+                    Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(Bq.muted)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -336,7 +353,7 @@ struct GroupPill: View {
         Button(action: action) {
             Text(label).font(.callout.weight(on ? .bold : .regular))
                 .foregroundStyle(on ? Bq.onAccent : Bq.accentStrong)
-                .padding(.horizontal, 14).frame(minHeight: 40)
+                .padding(.horizontal, 14).frame(minHeight: 44)
                 .background(on ? Bq.accent : Bq.softPanel, in: Capsule())
                 .overlay(Capsule().stroke(Bq.line, lineWidth: on ? 0 : 1))
         }
