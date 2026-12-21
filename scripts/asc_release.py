@@ -20,6 +20,7 @@ BUILD = os.environ.get("BUILD", "").strip()
 WHATS_NEW = os.environ.get("WHATS_NEW", "").strip()
 KEYWORDS = os.environ.get("KEYWORDS", "").strip()
 APP_NAME = os.environ.get("APP_NAME", "").strip()
+SUBTITLE = os.environ.get("SUBTITLE", "").strip()
 STORE_LISTING = os.environ.get("STORE_LISTING", "").strip() == "yes"
 STORE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "store", "ko")
 # 6.9인치(1320×2868)는 ASC API 에서 APP_IPHONE_67 묶음으로 올린다 — 6.9 전용 값은 API 에 없다
@@ -113,6 +114,8 @@ def prepare():
         sys.exit(f"키워드 {len(KEYWORDS)}자 — 100자 이하만")
     if len(APP_NAME) > 30:
         sys.exit(f"앱 이름 {len(APP_NAME)}자 — 30자 이하만")
+    if len(SUBTITLE) > 30:
+        sys.exit(f"부제 {len(SUBTITLE)}자 — 30자 이하만")
     v = version_for(create=True)
     if v["상태"] not in EDITABLE:
         sys.exit(f"버전 {VERSION} 상태 {v['상태']} — 고칠 수 없는 상태라 멈춘다")
@@ -140,8 +143,8 @@ def prepare():
         swap_review_path(v["id"])
     if STORE_LISTING:
         store_listing(v["id"])
-    if APP_NAME:
-        # 이름은 버전이 아니라 앱 정보(appInfo)에 있다 — 출시 중인 것 말고 고칠 수 있는(새 버전에 딸린) 것에만
+    if APP_NAME or SUBTITLE:
+        # 이름·부제는 버전이 아니라 앱 정보(appInfo)에 있다 — 출시 중인 것 말고 고칠 수 있는(새 버전에 딸린) 것에만
         infos = call("GET", f"/v1/apps/{APP_ID}/appInfos?limit=5")["data"]
         live = {"READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "REMOVED_FROM_SALE", "DEVELOPER_REMOVED_FROM_SALE"}
         editable = [i for i in infos if (i["attributes"].get("appStoreState") or i["attributes"].get("state")) not in live]
@@ -149,9 +152,10 @@ def prepare():
             sys.exit("고칠 수 있는 앱 정보가 없다 — 이름은 새 버전이 「제출 준비 중」일 때만 바뀐다")
         ilocs = call("GET", f"/v1/appInfos/{editable[0]['id']}/appInfoLocalizations?limit=20")["data"]
         for l in [l for l in ilocs if l["attributes"]["locale"].startswith("ko")] or ilocs:
-            old = l["attributes"].get("name")
-            call("PATCH", f"/v1/appInfoLocalizations/{l['id']}", {"data": {"type": "appInfoLocalizations", "id": l["id"], "attributes": {"name": APP_NAME}}})
-            print(f"앱 이름 「{old}」 → 「{APP_NAME}」({l['attributes']['locale']})")
+            attrs = {k: val for k, val in (("name", APP_NAME), ("subtitle", SUBTITLE)) if val}
+            call("PATCH", f"/v1/appInfoLocalizations/{l['id']}", {"data": {"type": "appInfoLocalizations", "id": l["id"], "attributes": attrs}})
+            for k, val in attrs.items():
+                print(f"{'앱 이름' if k == 'name' else '부제'} 「{l['attributes'].get(k)}」 → 「{val}」({l['attributes']['locale']})")
     locs = call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations?limit=20")["data"]
     for l in locs:
         a = l["attributes"]
