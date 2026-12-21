@@ -499,7 +499,8 @@ struct QuizView: View {
         guard let key else { return }
         if firstCard == nil {
             firstCard = key
-            guard focusFirst else { return }
+            // 처음 설치한 기기(아직 한 번도 답하지 않음)는 홈에서도 첫 문제 카드로 — 「문제 먼저」(2026-12-21, FirstRun). 예전엔 환영 안내를 닫을 때 내려갔다
+            guard focusFirst || (home != nil && !FirstRun.shared.answered) else { return }
             Task {
                 for wait: UInt64 in [50, 350, 900] {
                     try? await Task.sleep(nanoseconds: wait * 1_000_000)
