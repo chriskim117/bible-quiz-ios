@@ -101,6 +101,12 @@ def version_for(create):
             return v
     if not create:
         return None
+    # 아직 내지 않은(거둔) 판이 남아 있으면 Apple 은 새 판을 만들지 못하게 한다 — 그 판의 번호를 바꿔 쓴다(12-23: 1.1.45 → 1.2.1)
+    for v in versions():
+        if v["상태"] in EDITABLE:
+            call("PATCH", f"/v1/appStoreVersions/{v['id']}", {"data": {"type": "appStoreVersions", "id": v["id"], "attributes": {"versionString": VERSION}}})
+            print(f"버전 {v['버전']} → {VERSION} 번호 바꿈")
+            return {**v, "버전": VERSION}
     r = call("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions", "attributes": {"platform": "IOS", "versionString": VERSION, "releaseType": RELEASE_TYPE},
                                                         "relationships": {"app": {"data": {"type": "apps", "id": APP_ID}}}}})
     print(f"버전 {VERSION} 만듦")
