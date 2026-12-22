@@ -250,7 +250,12 @@ struct ServiceNoticeBannerView: View {
 
 extension View {
     /// 화면 맨 위(상태 표시줄 아래)에 연결 끊김·로그인 끊김·서비스 공지를 얹는다
+    /// 12-22: safeAreaInset 은 TabView 안 NavigationStack 의 내비게이션 줄을 밀어 내리지 못했다 — 공지 띠가 제목·뒤로·「이 장 듣기」를
+    /// 덮어 누를 수 없었다(처리방침 공지가 걸린 뒤 CI testBibleOpenGenesisOneAndNext 가 잡았다). VStack 으로 띠 아래에 화면을 둔다.
     func bqGlobalBanners(openLogin: @escaping () -> Void = {}, go: ((String) -> Void)? = nil) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { GlobalBanners(openLogin: openLogin, go: go) }
+        VStack(spacing: 0) {
+            GlobalBanners(openLogin: openLogin, go: go)
+            self
+        }
     }
 }
