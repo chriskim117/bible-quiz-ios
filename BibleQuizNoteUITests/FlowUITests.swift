@@ -154,6 +154,9 @@ final class FlowUITests: XCTestCase {
         app.launchArguments = ["-startTab", "settings", "-onboarded", "YES", "-previewStoreBuy", "YES"]
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "내 이용권")).firstMatch
+        // 공지 띠가 걸리면 화면이 그만큼 내려가 이 줄이 첫 화면 밖에 있다(12-22 처리방침 공지) — 목록은 보이는 줄만 만든다
+        _ = app.staticTexts["설정"].waitForExistence(timeout: 20)
+        for _ in 0..<6 where !row.exists { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 20), "내 이용권 줄이 없다")
         row.tap()
         let monthly = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "/월")).firstMatch
@@ -272,6 +275,9 @@ final class FlowUITests: XCTestCase {
         app.launchArguments = ["-startTab", "settings", "-onboarded", "YES"]
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "내 이용권")).firstMatch
+        // 공지 띠가 걸리면 화면이 그만큼 내려가 이 줄이 첫 화면 밖에 있다(12-22 처리방침 공지) — 목록은 보이는 줄만 만든다
+        _ = app.staticTexts["설정"].waitForExistence(timeout: 20)
+        for _ in 0..<6 where !row.exists { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 20), "내 이용권 줄이 없다")
         row.tap()
         let redeem = app.descendants(matching: .any)["access.redeem"]
