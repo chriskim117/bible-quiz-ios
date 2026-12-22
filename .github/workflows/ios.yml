@@ -17,7 +17,8 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 40
+    # intel 실행기(arm64 대기 때 쓰는 대안)는 시험이 40분을 넘긴다(12-23 실측) — 그쪽만 늘린다
+    timeout-minutes: ${{ inputs.runner == 'macos-15-intel' && 75 || 40 }}
     steps:
       - uses: actions/checkout@v4
 

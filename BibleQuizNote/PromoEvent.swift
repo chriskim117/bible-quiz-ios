@@ -93,6 +93,11 @@ enum PromoRules {
     static let applying = "구독권을 적용하고 있어요…"
     static let checking = "정답을 확인하고 있어요…"
     static let signup = "가입하고 한 달 무료 받기"
+    /// 손님이 처음 맞힌 바로 뒤 전체 화면 맨 위 한 줄(2026-12-23 광고 대책 — 이미 맞힌 사람에게 「하나만 맞히면」만 보이던 것). 안드로이드 PromoRules.JUST_CORRECT_*
+    static let justCorrectTitle = "🎉 방금 첫 문제를 맞혔어요"
+    static let justCorrectBody = "가입하면 오늘 맞힌 기록이 그대로 남아요."
+    /// 순수 판정(시험용) — 손님이고, 이 기기가 처음 맞혔고, 가입 단추를 보이는 화면일 때만
+    static func showJustCorrect(loggedIn: Bool, firstCorrect: Bool, signupShown: Bool) -> Bool { !loggedIn && firstCorrect && signupShown }
     /// 정답 화면의 손님 단추 — 안드로이드 EventQuiz 「로그인하고 받기」(전체 화면 첫 단추 「가입하고 한 달 무료 받기」와 다르다)
     static let loginToClaim = "로그인하고 받기"
     /// 로그인 뒤 「이어서 받기」 대상이 아니었다 — 안드로이드 PromoRules.NOT_ELIGIBLE_AFTER_LOGIN 과 ResumeNotice 판
@@ -542,6 +547,15 @@ struct PromoEventFullScreen: View {
             Bq.page.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let e = banner.event, PromoRules.showJustCorrect(loggedIn: loggedIn, firstCorrect: FirstRun.shared.correct,
+                                                                         signupShown: PromoRules.fullScreenSignup(loggedIn: loggedIn, ui: model.eventUi(e.code))) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(PromoRules.justCorrectTitle).font(.headline).foregroundStyle(Bq.accentStrong)
+                            Text(PromoRules.justCorrectBody).font(.subheadline).foregroundStyle(Bq.body)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("promo.justCorrect")
+                    }
                     HomeBannerBody(banner: banner, go: go)
                     if let e = banner.event {
                         let ui = model.eventUi(e.code)

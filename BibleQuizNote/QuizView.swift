@@ -382,6 +382,8 @@ struct QuizHomeSlots {
     var footer: AnyView
     /// 머리줄 오른쪽 「?」(앱 사용 정보)
     var help: () -> Void
+    /// 「함께」 미리 보기 회원 — 「?」 대신 톱니(「도움말·설정」). 기본은 예전 그대로
+    var helpSettings = false
 }
 
 /// 첫 카드로 스크롤할지 — 구절을 집어 들어온 진입(쇼츠 「퀴즈로 풀어보기」·성경 「이 절 외우기」·다시 풀기·알림·모임 목표)은 첫 카드도 따라간다.
@@ -437,7 +439,7 @@ struct QuizView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let home { QuizHomeHeader(help: home.help); home.top }
+                    if let home { QuizHomeHeader(help: home.help, helpSettings: home.helpSettings); home.top }
                     controls
                     VStack(alignment: .leading, spacing: 16) {
                         if let n = model.todayProgress { QuizTodayProgressView(todayCount: n) }

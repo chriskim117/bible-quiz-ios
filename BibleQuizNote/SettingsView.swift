@@ -25,9 +25,18 @@ struct SettingsView: View {
     /// 바깥 링크·알림이 연 공통 화면(RootView.open → AppLinkInbox) — 도움말·고객지원·문의 내역·약관
     @ObservedObject private var inbox = AppLinkInbox.shared
 
-    init(openHome: @escaping () -> Void = {}, openPath: @escaping (String) -> Void = { _ in }) {
+    /// 「도움말·설정」 합친 화면의 닫기(「함께」 미리 보기 회원 — 하단 설정 탭 자리를 「함께」가 쓴다, Together.swift).
+    /// nil 이면(판정 false) 지금 설정 탭 그대로다 — 아래 body 의 else 갈래가 예전 화면 그 자체다.
+    var close: (() -> Void)? = nil
+    /// 합친 화면의 두 칸 — 설정(첫 칸) · 사용법. 설정 탭에서는 쓰지 않는다
+    @State private var segment: String
+
+    init(openHome: @escaping () -> Void = {}, openPath: @escaping (String) -> Void = { _ in },
+         close: (() -> Void)? = nil, startSegment: String = HelpSettings.settings) {
         self.openHome = openHome
         self.openPath = openPath
+        self.close = close
+        _segment = State(initialValue: startSegment)
     }
 
     private var version: String {
@@ -38,6 +47,50 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            Group {
+                if let close {
+                    // 「도움말·설정」 — 위 두 칸 「설정 · 사용법」. 설정 칸은 설정 탭의 목록 그대로, 사용법 칸은 앱 사용 정보 화면(HelpView) 그대로다
+                    VStack(spacing: 0) {
+                        TogetherSegments(items: HelpSettings.segments, selection: $segment, idPrefix: "helpSettings.tab")
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                        if segment == HelpSettings.help {
+                            HelpView(title: TogetherCopy.helpSettings)
+                        } else {
+                            settingsList
+                        }
+                    }
+                    .background(Bq.page.ignoresSafeArea())
+                    // 맨 위 「도움말·설정」 글씨는 뺐다(12-23 사용자 지시) — 「닫기」만 남는다
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("닫기", action: close).accessibilityIdentifier("helpSettings.close")
+                        }
+                    }
+                } else {
+                    settingsList.navigationTitle("설정")
+                }
+            }
+            .commonDestinations()
+            .task {
+                await auth.refresh(shared: true)
+                bgm.sync()
+            }
+        }
+        .environment(\.bqGo, BqGoAction(run: handle))
+        .onReceive(inbox.$settings.compactMap { $0 }) { p in
+            inbox.settings = nil
+            path = NavigationPath()
+            guard let r = CommonRoute(path: p) else { return }
+            // 합친 화면에서는 도움말(/help)이 「사용법」 칸이다 — 같은 화면을 한 겹 더 쌓지 않는다
+            if close != nil, let seg = HelpSettings.segment(for: r) { segment = seg; if seg == HelpSettings.help { return } }
+            path.append(r)
+        }
+        .bqAppearance()
+    }
+
+    /// 설정 목록 — 설정 탭과 「도움말·설정」의 설정 칸이 같은 목록을 쓴다(항목이 빠질 수 없다)
+    private var settingsList: some View {
             List {
                 // 안드로이드 SettingsScreen 「계정과 약관」 — 계정 일은 따로 된 「내 계정」 화면에(손님이면 그 자리에 로그인 화면)
                 Section {
@@ -201,33 +254,26 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Bq.page.ignoresSafeArea())
-            .navigationTitle("설정")
-            .commonDestinations()
-            .task {
-                await auth.refresh(shared: true)
-                bgm.sync()
-            }
             .refreshable { await auth.refresh() }
-        }
-        .environment(\.bqGo, BqGoAction(run: handle))
-        .onReceive(inbox.$settings.compactMap { $0 }) { p in
-            inbox.settings = nil
-            path = NavigationPath()
-            if let r = CommonRoute(path: p) { path.append(r) }
-        }
-        .bqAppearance()
     }
 
     /// 화면 안 링크 — 공통 화면은 쌓고, 설정·계정·로그인은 이 화면 맨 위(계정 칸)로, 첫 화면은 홈 탭으로
     private func handle(_ p: String) {
-        if let r = CommonRoute(path: p) { path.append(r); return }
+        if let r = CommonRoute(path: p) {
+            // 합친 화면: 도움말은 「사용법」 칸으로(쌓지 않는다)
+            if close != nil, r == .help { path = NavigationPath(); segment = HelpSettings.help; return }
+            path.append(r)
+            return
+        }
         path = NavigationPath()
+        if close != nil { segment = HelpSettings.settings }
         if p == "/" { openHome() }
     }
 
     /// 안내 줄 — NavigationLink(value:) 와 같은 길(path 에 쌓기). 목록이 붙이는 chevron 대신 GO 알약을 단다(12-15 시안 6번)
     private func route(_ title: String, _ r: CommonRoute) -> some View {
-        Button { path.append(r) } label: {
+        // 합친 화면에서는 「앱 사용 정보」 줄이 「사용법」 칸으로 넘긴다(같은 화면을 한 겹 더 쌓지 않는다). 설정 탭에서는 예전 그대로 쌓는다
+        Button { if close != nil, r == .help { segment = HelpSettings.help } else { path.append(r) } } label: {
             HStack {
                 Text(title).foregroundStyle(Bq.body)
                 Spacer(minLength: 8)
@@ -247,6 +293,27 @@ struct SettingsView: View {
         }
         .tint(Bq.accent)
         .accessibilityIdentifier(id)
+    }
+}
+
+/// 「도움말·설정」 합친 화면의 두 칸(2026-12-22 사용자 지시) — 설정(첫 칸) · 사용법
+enum HelpSettings {
+    static let settings = "settings"
+    static let help = "help"
+    static let segments: [(id: String, label: String)] = [(settings, "설정"), (help, "사용법")]
+
+    /// 공통 경로가 도착할 칸 — 도움말(/help)은 사용법 칸, 그 밖(계정·로그인·구독·결제 내역·문의·약관)은 설정 칸 위에 그 화면을 쌓는다
+    static func segment(for route: CommonRoute) -> String? {
+        route == .help ? help : settings
+    }
+
+    /// 처음 열 칸 — /help·/help-settings?tab=help 는 사용법, 그 밖은 설정
+    static func startSegment(_ path: String?) -> String {
+        guard let path else { return settings }
+        let comps = URLComponents(string: path)
+        if comps?.path == "/help" { return help }
+        if comps?.path == "/help-settings", comps?.queryItems?.contains(where: { $0.name == "tab" && $0.value == "help" }) == true { return help }
+        return settings
     }
 }
 

@@ -48,6 +48,14 @@ final class PromoEventTests: XCTestCase {
         XCTAssertFalse(BannerRules.renderable(noCode, placement: BannerRules.popup))
     }
 
+    /// 첫 정답 한 줄(2026-12-23) — 손님이 처음 맞혔고 가입 단추가 보일 때만. 회원·아직 못 맞힘·퀴즈 화면은 아님
+    func testJustCorrectLineOnlyForGuestAfterFirstCorrect() {
+        XCTAssertTrue(PromoRules.showJustCorrect(loggedIn: false, firstCorrect: true, signupShown: true))
+        XCTAssertFalse(PromoRules.showJustCorrect(loggedIn: true, firstCorrect: true, signupShown: true))
+        XCTAssertFalse(PromoRules.showJustCorrect(loggedIn: false, firstCorrect: false, signupShown: true))
+        XCTAssertFalse(PromoRules.showJustCorrect(loggedIn: false, firstCorrect: true, signupShown: false))
+    }
+
     func testValidCodeAndPaths() {
         XCTAssertTrue(PromoRules.validCode("OPEN_2026-a"))
         XCTAssertFalse(PromoRules.validCode(""))
