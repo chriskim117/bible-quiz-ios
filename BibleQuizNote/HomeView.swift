@@ -121,6 +121,8 @@ struct HomeView: View {
     var openShorts: (() -> Void)? = nil
     /// 앱 안 경로 열기(배너 단추·「이어서 하기」 코스) — 넘기지 않으면 탭 구조의 경로 열기(RootView.open)로 보낸다(PushRouter 를 거친다)
     var openPath: ((String) -> Void)? = nil
+    /// 「함께」 미리 보기 회원(판정 true)에게만 넘긴다 — 머리줄 「?」가 톱니가 되어 「도움말·설정」을 연다. nil 이면 예전 그대로 「?」→앱 사용 정보
+    var openHelpSettings: (() -> Void)? = nil
 
     @StateObject private var model = HomeModel()
     @StateObject private var banners = HomeBannersModel()
@@ -162,7 +164,9 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             QuizView(entry: launch.entry, focusFirstCard: launch.focus,
                      home: QuizHomeSlots(top: AnyView(topSection), bottom: AnyView(bottomSection),
-                                         footer: AnyView(HelpBusinessFooter()), help: { path.append(CommonRoute.help) }))
+                                         footer: AnyView(HelpBusinessFooter()),
+                                         help: { if let open = openHelpSettings { open() } else { path.append(CommonRoute.help) } },
+                                         helpSettings: openHelpSettings != nil))
             .id(launch.id)
             .commonDestinations()
             .task {
@@ -606,6 +610,8 @@ enum HomeDeeper {
 struct QuizHomeHeader: View {
     var subtitle = "오늘도 한 구절, 마음에 심어요"
     let help: () -> Void
+    /// 「함께」 미리 보기 회원 — 톱니 모양·접근성 이름 「도움말·설정」. false 면 예전 「?」 그대로
+    var helpSettings = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -622,7 +628,7 @@ struct QuizHomeHeader: View {
             }
             Spacer(minLength: 0)
             Button(action: help) {
-                Image(systemName: "questionmark.circle")
+                Image(systemName: helpSettings ? "gearshape" : "questionmark.circle")
                     .font(.system(size: 20, weight: .medium))
                     // 12-10 사용자 지시(3차): 이름 칩과 같은 초록(웹 bg-sage-500 text-white · 안드 Sage500)
                     .foregroundStyle(Color.white)
@@ -631,7 +637,7 @@ struct QuizHomeHeader: View {
                     .shadow(color: Bq.rgb(0x2C3627).opacity(0.18), radius: 4, y: 2)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("앱 사용 정보")
+            .accessibilityLabel(helpSettings ? "도움말·설정" : "앱 사용 정보")
             .accessibilityIdentifier("home.help")
         }
         .padding(.top, 4)

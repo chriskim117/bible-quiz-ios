@@ -182,6 +182,8 @@ final class HelpModel: ObservableObject {
 }
 
 struct HelpView: View {
+    /// 내비게이션 줄 제목 — 「도움말·설정」의 사용법 칸으로 실릴 때만 바꾼다(기본은 예전 그대로 「앱 사용 정보」)
+    var title = "앱 사용 정보"
     @StateObject private var model = HelpModel()
     @State private var open: Set<String> = []
     @State private var input = ""
@@ -268,7 +270,7 @@ struct HelpView: View {
             }
             .background(Bq.page.ignoresSafeArea())
         }
-        .navigationTitle("앱 사용 정보")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.help == nil { await model.load() } }
         .refreshable { await model.load() }
@@ -282,7 +284,11 @@ struct HelpView: View {
                 ForEach(items, id: \.0) { id, label in
                     Button {
                         open.insert(id)
-                        withAnimation { proxy.scrollTo(id, anchor: .top) }
+                        // 펼친 내용이 그려진 뒤에 옮긴다 — 같은 순간에 옮기면 펼치기만 하고 그 자리로 가지 않을 수 있다(12-23 안드 신고와 같은 증상 예방)
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 80_000_000)
+                            withAnimation { proxy.scrollTo(id, anchor: .top) }
+                        }
                     } label: {
                         Text(label).font(.body).foregroundStyle(Bq.body)
                             .padding(.horizontal, 12).frame(minHeight: 44)

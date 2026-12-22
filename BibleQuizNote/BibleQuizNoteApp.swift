@@ -22,8 +22,10 @@ struct BibleQuizNoteApp: App {
 }
 
 /// 하단 탭 — 안드로이드 BottomBar.kt 와 같은 순서(정원 · 모임 · 홈 · 성경 · 설정). 퀴즈는 홈에서 띄운다.
+/// together 는 「함께」 미리 보기 판정이 true 인 회원에게만 설정 자리에 들어간다(TogetherGate.tabs — false 면 목록이 예전 그대로).
 enum AppTab: String, Hashable {
     case garden, group, home, bible, settings
+    case together
 }
 
 /// 말씀 쇼츠 한 번 열기 — 들어온 곳(홈 카드·성경 구절·링크)마다 새로
@@ -63,6 +65,8 @@ enum AppRoute: Equatable {
     case group(String)
     /// 계정 복구(/recover) — 토큰은 링크의 해시로만 온다(RecoveryLink). 경로만 오면 「유효한 링크로 다시」 안내
     case recover
+    /// 「함께」 탭(/together…) — of(_:) 는 이 값을 내지 않는다. 판정이 true 일 때 resolve(_:together:) 만 낸다(Together.swift)
+    case together(String)
 
     static func of(_ path: String) -> AppRoute {
         // 짧은 주소 /v/<code>(공유 착륙, 말씀 순환 3단계) — 그 절 퀴즈 + 초대
@@ -97,13 +101,13 @@ struct RootView: View {
     /// 시뮬레이터 화면 캡처(CI)가 탭을 고를 수 있게 — `-startTab quiz` 같은 실행 인자. 평소에는 홈.
     /// 옛 값 quiz 는 홈(안의 퀴즈 첫 카드)으로, stats 는 정원으로 간다.
     private static let startArg = UserDefaults.standard.string(forKey: "startTab")
-    @State private var tab: AppTab = {
-        switch startArg {
-        case "quiz", "shorts", nil: return .home
-        case "stats": return .garden
-        case let raw?: return AppTab(rawValue: raw) ?? .home
-        }
-    }()
+    @State private var tab: AppTab = TogetherGate.startTab(startArg)
+    /// 「함께」 미리 보기 판정(GET /api/me/previews) — 기본 false. false·오류·오프라인이면 아래 화면은 예전 그대로다
+    @ObservedObject private var preview = TogetherPreview.shared
+    /// 화면에 적용한 판정 — 설정 탭을 보고 있는 동안에는 켜지 않는다(로그인 직후 보던 화면이 사라지지 않게). 끄는 것은 바로
+    @State private var togetherOn = false
+    /// 「도움말·설정」(판정 true 일 때 설정 탭 대신) — 처음 열 칸
+    @State private var helpSettings: HelpSettingsLaunch?
     /// 홈 안 퀴즈 — CI 캡처(-startTab quiz)는 첫 카드부터 보이게
     @State private var homeQuiz = QuizLaunch(focus: startArg == "quiz" ? true : nil)
     @State private var bibleIncoming: String?
@@ -127,15 +131,23 @@ struct RootView: View {
                      openJourney: { open("/journey") },
                      // 안드로이드 HomeTopSection — 로그인했으면 내 계정, 아니면 로그인 화면
                      openAccount: { open(AuthModel.shared.user != nil ? "/account" : "/login") },
-                     openShorts: { shorts = ShortsLaunch() })
+                     openShorts: { shorts = ShortsLaunch() },
+                     // 판정 true 일 때만 — 머리줄 「?」가 톱니(「도움말·설정」)가 된다. false 면 nil(예전 그대로)
+                     openHelpSettings: homeHelpSettings)
                 .tabItem { Label("홈", systemImage: "house") }
                 .tag(AppTab.home)
             BibleBooksView(openPath: { open($0) }, incoming: $bibleIncoming)
                 .tabItem { Label("성경", systemImage: "book") }
                 .tag(AppTab.bible)
-            SettingsView(openHome: { tab = .home }, openPath: { open($0) })
-                .tabItem { Label("설정", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+            if togetherOn {
+                TogetherHomeView(openHelpSettings: { helpSettings = HelpSettingsLaunch() }, openPath: { open($0) })
+                    .tabItem { Label(TogetherCopy.tab, systemImage: "heart") }
+                    .tag(AppTab.together)
+            } else {
+                SettingsView(openHome: { tab = .home }, openPath: { open($0) })
+                    .tabItem { Label("설정", systemImage: "gearshape") }
+                    .tag(AppTab.settings)
+            }
         }
         .tint(Bq.accent)
         .environment(\.textScale, TextScale.resolve(textScaleRaw))
@@ -152,10 +164,24 @@ struct RootView: View {
             ShortsView(start: launch.start, video: launch.video, close: { shorts = nil }, openLogin: { shorts = nil; open("/login") })
                 .environment(\.textScale, TextScale.resolve(textScaleRaw))
         }
+        // 「도움말·설정」 — 판정 true 인 회원의 설정 화면(설정 탭 자리는 「함께」가 쓴다). 설정 목록·사용법 화면을 그대로 싣는다
+        .fullScreenCover(item: $helpSettings) { launch in
+            SettingsView(openHome: { helpSettings = nil; tab = .home },
+                         openPath: { p in helpSettings = nil; open(p) },
+                         close: { helpSettings = nil },
+                         startSegment: launch.segment)
+                .environment(\.textScale, TextScale.resolve(textScaleRaw))
+        }
         // 공유받은 영상 때문에 가입하러 갔다가 로그인되면 그 영상으로 다시(12-14, ShortsPendingLink)
         .onReceive(AuthModel.shared.$me) { me in
             if me?.user != nil, let p = ShortsPendingLink.take() { open(p) }
         }
+        // 「함께」 판정 — 로그인 정보가 바뀔 때마다(계정별 메모라 같은 계정이면 다시 묻지 않는다). 손님·실패는 false
+        .onReceive(AuthModel.shared.$me) { me in
+            Task { await preview.sync(me: me) }
+        }
+        .onReceive(preview.$together) { applyTogether($0) }
+        .onChange(of: tab) { _ in applyTogether(preview.together) }
         // 계정 복구 — 어느 탭 위에서든 시트로. 복구되면 설정 탭(계정 칸)으로
         .sheet(item: $recover) { launch in
             AccountRecoverView(token: launch.token,
@@ -206,7 +232,21 @@ struct RootView: View {
                 }
             }
         }
-        switch AppRoute.of(path) {
+        // 판정이 false 면 resolve 는 AppRoute.of 그 자체다
+        switch AppRoute.resolve(path, together: togetherOn) {
+        case .tab(.settings) where togetherOn:
+            // 설정 탭이 없다 — 「도움말·설정」을 연다(/help-settings?tab=help 는 사용법 칸)
+            shorts = nil
+            openHelpSettings(path)
+        case .settings(let p) where togetherOn:
+            shorts = nil
+            openHelpSettings(p)
+            AppLinkInbox.shared.settings = p
+        case .together(let p):
+            shorts = nil
+            helpSettings = nil
+            tab = .together
+            AppLinkInbox.shared.together = p
         case .tab(let t):
             // 쇼츠 위에서 다른 탭으로 가면 덮개를 닫는다. 「/」(퀴즈로 돌아가기)는 홈 탭 — 퀴즈가 홈 안에 있다
             shorts = nil
@@ -243,6 +283,37 @@ struct RootView: View {
             recover = RecoveryLaunch(token: nil)
         }
     }
+
+    /// 홈 머리줄 단추가 열 「도움말·설정」 — 판정이 적용됐을 때만 있다(없으면 홈은 예전 「?」)
+    private var homeHelpSettings: (() -> Void)? {
+        guard togetherOn else { return nil }
+        return { helpSettings = HelpSettingsLaunch() }
+    }
+
+    /// 「도움말·설정」을 연다 — 이미 열려 있으면 그대로 두고(쌓을 경로는 우편함으로 간다) 처음이면 맞는 칸으로
+    private func openHelpSettings(_ path: String) {
+        if helpSettings == nil { helpSettings = HelpSettingsLaunch(segment: HelpSettings.startSegment(path)) }
+    }
+
+    /// 판정을 화면에 적용한다. false 는 바로(탭이 사라지므로 자리를 옮긴다), true 는 설정 탭을 보고 있지 않을 때만
+    private func applyTogether(_ on: Bool) {
+        if !on {
+            guard togetherOn else { return }
+            // 「도움말·설정」을 보던 중이면(로그아웃 등) 되살아난 설정 탭으로, 「함께」를 보던 중이면 홈으로
+            let wasInSettings = helpSettings != nil
+            helpSettings = nil
+            togetherOn = false
+            if wasInSettings { tab = .settings } else if tab == .together { tab = .home }
+        } else if !togetherOn, tab != .settings {
+            togetherOn = true
+        }
+    }
+}
+
+/// 「도움말·설정」 한 번 열기 — 처음 보일 칸(설정·사용법)
+struct HelpSettingsLaunch: Identifiable, Equatable {
+    let id = UUID()
+    var segment = HelpSettings.settings
 }
 
 private struct TextScaleKey: EnvironmentKey {

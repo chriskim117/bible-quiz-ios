@@ -83,15 +83,9 @@ struct AccountSection: View {
     /// 로그인한 사람의 칸 — 안드로이드 AccountScreen 의 2)~8)
     @ViewBuilder
     private func memberSections(_ me: MeResponse) -> some View {
-        Section("출석 · 달란트") {
-            if let t = extras.talents {
-                AttendanceTalentsView(talents: t, busy: extras.busy, error: extras.attendNotice) {
-                    Task { await extras.attend() }
-                }
-            } else if !extras.failed.contains("talents") {
-                Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted)
-            }
-            if !extras.failed.isEmpty && extras.failed != ["briefing"] {
+        // 불러오기 실패 안내는 맨 위에 남긴다(달란트 칸은 12-23 사용자 지시로 「내 선물권」 아래로 옮겼다)
+        if !extras.failed.isEmpty && extras.failed != ["briefing"] {
+            Section {
                 Text("일부 계정 정보를 불러오지 못했어요. 다시 확인해 주세요.").font(.footnote).foregroundStyle(Bq.amberFg)
                 Button("계정 정보 다시 불러오기") { Task { await extras.load(loggedIn: true) } }
                     .accessibilityIdentifier("account.reload")
@@ -130,6 +124,16 @@ struct AccountSection: View {
         Section { BriefingDisclosure(model: extras) }
         // 5-1) 내 선물권 — 웹에서 산 선물권 코드의 조회·전달만(안드로이드 MyGiftPassesCard, 사기·가격은 없다)
         MyGiftPassesSection()
+        // 5-1b) 출석 · 달란트 — 12-23 사용자 지시로 「내 선물권」 아래(안드로이드 Account.kt 와 같은 순서)
+        Section("출석 · 달란트") {
+            if let t = extras.talents {
+                AttendanceTalentsView(talents: t, busy: extras.busy, error: extras.attendNotice) {
+                    Task { await extras.attend() }
+                }
+            } else if !extras.failed.contains("talents") {
+                Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted)
+            }
+        }
         // 5-2) 보관함 — 2027 나의 말씀(뽑은 사람만, 뽑기는 홈 배너에서만). 불러오기는 AccountView 가 들어올 때마다 한다
         NewYearWordLockerSection(model: NewYearWordModel.shared)
         // 6) 결제와 문의 — 문의 답변은 문의 내역으로 온다, 로그인 없이 되는 길은 고객지원.

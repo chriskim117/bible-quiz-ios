@@ -12,6 +12,8 @@ final class AppLinkInbox: ObservableObject {
     @Published var garden: String?
     /// 설정 탭 스택에 쌓을 경로 — CommonRoute(도움말·고객지원·문의 내역·약관). 아니면 설정 첫 화면
     @Published var settings: String?
+    /// 「함께」 탭 스택에 쌓을 경로(/together/…) — 판정이 true 인 회원에게만 쓰인다(TogetherRoute)
+    @Published var together: String?
 }
 
 /// 초대 링크(/?ref=CODE) — 웹 InviteCatcher·안드로이드 HomeViewModel.claimInvite 와 같은 조건(앞뒤 공백을 떼고 3~12자).

@@ -156,7 +156,11 @@ final class FlowUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "내 이용권")).firstMatch
         // 공지 띠가 걸리면 화면이 그만큼 내려가 이 줄이 첫 화면 밖에 있다(12-22 처리방침 공지) — 목록은 보이는 줄만 만든다
         _ = app.staticTexts["설정"].waitForExistence(timeout: 20)
-        for _ in 0..<6 where !row.exists { app.swipeUp() }
+        // 제목이 먼저 뜨고 목록 줄은 조금 뒤에 생긴다 — 먼저 기다린 뒤에야 쓸어 찾는다(12-23 CI: 첫 화면에 있던 줄을 지나쳐 끝까지 내려갔다)
+        if !row.waitForExistence(timeout: 8) {
+            for _ in 0..<6 where !row.exists { app.swipeUp() }
+            for _ in 0..<8 where !row.exists { app.swipeDown() }
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 20), "내 이용권 줄이 없다")
         row.tap()
         let monthly = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "/월")).firstMatch
@@ -214,8 +218,10 @@ final class FlowUITests: XCTestCase {
         var swipes = 0
         while !normal.waitForExistence(timeout: 2) && swipes < 8 { app.swipeUp(); swipes += 1 }
         XCTAssertTrue(normal.exists, "글자 크기 「보통」 칸이 없다")
-        XCTAssertTrue(app.buttons["settings.textScale.large"].exists)
-        XCTAssertTrue(app.buttons["settings.textScale.xlarge"].exists)
+        // 공지 띠가 걸리면 이 줄이 화면 경계에 걸쳐 세 칸이 다 만들어지지 않는다(12-23 CI, 약관 개정 공지) — 한 번 더 올리고 기다린다
+        if !app.buttons["settings.textScale.xlarge"].waitForExistence(timeout: 3) { app.swipeUp() }
+        XCTAssertTrue(app.buttons["settings.textScale.large"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.textScale.xlarge"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["settings.textScale.small"].exists, "「작게」가 남아 있다")
         XCTAssertTrue(normal.isSelected, "옛 「작게」 저장값이 「보통」으로 읽히지 않는다")
         XCTAssertTrue(app.staticTexts["이 기기에만 저장돼요."].exists)
@@ -277,8 +283,17 @@ final class FlowUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "내 이용권")).firstMatch
         // 공지 띠가 걸리면 화면이 그만큼 내려가 이 줄이 첫 화면 밖에 있다(12-22 처리방침 공지) — 목록은 보이는 줄만 만든다
         _ = app.staticTexts["설정"].waitForExistence(timeout: 20)
-        for _ in 0..<6 where !row.exists { app.swipeUp() }
+        // 제목이 먼저 뜨고 목록 줄은 조금 뒤에 생긴다 — 먼저 기다린 뒤에야 쓸어 찾는다(12-23 CI: 첫 화면에 있던 줄을 지나쳐 끝까지 내려갔다)
+        if !row.waitForExistence(timeout: 8) {
+            for _ in 0..<6 where !row.exists { app.swipeUp() }
+            for _ in 0..<8 where !row.exists { app.swipeDown() }
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 20), "내 이용권 줄이 없다")
+        // 공지 띠가 걸리면 이 줄이 하단 탭 막대 뒤에 걸려 누름이 탭 막대로 간다(12-23 CI) — 공지를 닫고, 가려져 있으면 한 번 더 올린다
+        let closeNotice = app.buttons["공지 닫기"]
+        if closeNotice.exists { closeNotice.tap() }
+        let tabBarTop = app.buttons["gearshape"].exists ? app.buttons["gearshape"].frame.minY : .greatestFiniteMagnitude
+        if !row.isHittable || row.frame.maxY > tabBarTop - 8 { app.swipeUp() }
         row.tap()
         let redeem = app.descendants(matching: .any)["access.redeem"]
         for _ in 0..<6 where !redeem.exists { app.swipeUp() }
