@@ -63,10 +63,12 @@ final class KakaoTalkLoginTests: XCTestCase {
 
     func testServer503FallsBackToBrowserOthersFinish() {
         XCTAssertEqual(KakaoTalkLogin.afterServer(.http(status: 503, error: nil)), .browser)
-        XCTAssertEqual(KakaoTalkLogin.afterServer(.http(status: 400, error: nil)), .finish)
+        XCTAssertEqual(KakaoTalkLogin.afterServer(.http(status: 400, error: nil)), .browser)
+        XCTAssertEqual(KakaoTalkLogin.afterServer(.http(status: 403, error: nil)), .browser)
+        XCTAssertEqual(KakaoTalkLogin.afterServer(.http(status: 500, error: nil)), .browser)
         XCTAssertEqual(KakaoTalkLogin.afterServer(.http(status: 409, error: nil)), .finish)
         XCTAssertEqual(KakaoTalkLogin.afterServer(.ok(status: 200, data: Data(#"{"path":"/?login=ok"}"#.utf8))), .finish)
-        XCTAssertEqual(KakaoTalkLogin.afterServer(.network(message: "x")), .finish)
+        XCTAssertEqual(KakaoTalkLogin.afterServer(.network(message: "x")), .browser)
     }
 
     @MainActor

@@ -332,6 +332,7 @@ final class QuizModel: ObservableObject {
                 // 앱 안 평점 요청(2026-12-15) — 맞힌 결과에서만, 규칙은 ReviewPromptRule
                 if grade.isCorrect { ReviewPrompt.afterCorrect() }
                 // 첫 실행 순서(2026-12-21, FirstRun.swift) — 첫 답·첫 정답을 기록해 환영 안내·이벤트 화면·알림 질문을 그 뒤로
+                SignupNudge.shared.record(isCorrect: grade.isCorrect) // 가입 다시 권하기(1.2.3) — FirstRun 보다 먼저(같은 순간 처음 맞힘을 함께 센다)
                 FirstRun.shared.record(isCorrect: grade.isCorrect)
             } else {
                 state = .question(quiz, answers: answers, submitting: false, note: Self.generic)

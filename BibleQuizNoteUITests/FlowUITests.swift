@@ -44,6 +44,11 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["quiz.result"].waitForExistence(timeout: 30), "채점 결과가 뜨지 않았다")
         shot("quiz-result")
 
+        // 처음 맞히면 알림 사전 안내 창이 어느 화면에서든 뜬다(12-23 「어느 탭에서든 바로 묻기」) — 첫 문제가 창세기 1:1 로 고정돼
+        // 첫 보기가 정답일 때가 생겼다. 창을 닫고 이어 간다(언제 뜨는가는 GrowthTests.testPushPrimeOnlyBeforeSystemPrompt 가 잠근다)
+        let prime = app.alerts["내일 이 시간에 다음 말씀 문제를 보내 드릴까요?"]
+        if prime.waitForExistence(timeout: 3) { prime.buttons["다음에"].tap() }
+
         app.buttons["quiz.next"].tap()
         XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 30), "다음 문제가 뜨지 않았다")
     }

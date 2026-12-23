@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct GardenDue: Decodable { var due: Int? }
 
@@ -140,6 +141,7 @@ struct HomeView: View {
     @ObservedObject private var nicknamePrompt = NicknamePromptModel.shared
     /// 로그인 직후·초대 착륙 상자(HomeLanding.swift) — 안드로이드 HomeTopSection 맨 위
     @ObservedObject private var landing = HomeLandingModel.shared
+    /// 알림 사전 안내(1.2.3, SignupNudge.swift 의 PushPrime) — 창은 RootView 가 띄운다(PushPrimeGate)
     @State private var path = NavigationPath()
     /// 다시 보일 때 새로 읽기(안드로이드 OnReturn) — 첫 등장은 .task 가 읽는다
     @State private var appeared = false
@@ -178,11 +180,13 @@ struct HomeView: View {
                 async let b: Void = banners.load()
                 async let m: Void = model.load()
                 async let n: Void = newYearWord.load()
+                async let t: Void = DailyTriviaModel.shared.load()
                 if !auth.loaded { await auth.refresh(shared: true) }
                 saveAccountSnapshot()
                 await m
                 await b
                 await n
+                await t
             }
             .onAppear {
                 // 한 번 보인 로그인·초대 상자는 다시 돌아오면 걷는다
@@ -303,7 +307,10 @@ struct HomeView: View {
             guard pushAskReady else { return }
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled, pushAskReady else { return }
-            await PushFirstRun.onLaunch()
+            // 1.2.3(12-23): 시스템 창 앞에 사전 안내(PushPrime) — 「좋아요」일 때만 시스템 창. 이미 허용된 기기는 창 없이 등록만
+            let status = PushPermission(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
+            if PushPrime.shouldShow(asked: PushPrefs.autoAsked, enabled: PushPrefs.enabled, notAsked: status == .notAsked) { PushPrimeGate.shared.show = true }
+            else { await PushFirstRun.onLaunch() }
         }
         .bqAppearance()
     }
@@ -317,8 +324,9 @@ struct HomeView: View {
         async let m: Void = model.load()
         async let a: Void = auth.refresh(shared: true)
         async let n: Void = newYearWord.load()
+        async let t: Void = DailyTriviaModel.shared.load()
         if loadBanners { await banners.load() }
-        _ = await (m, a, n)
+        _ = await (m, a, n, t)
         saveAccountSnapshot()
     }
 
@@ -403,7 +411,15 @@ struct HomeView: View {
     private var topSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HomeLandingBoxes(model: landing, nickname: auth.user?.nickname)
-            ForEach(HomeSection.top, id: \.self) { section($0) }
+            ForEach(HomeSection.top, id: \.self) { s in
+                section(s)
+                if s == .account {
+                    // 가입 다시 권하기(1.2.3, SignupNudge.swift) — 맞힌 손님에게 하루 한 번까지
+                    if auth.loaded && auth.user == nil { SignupNudgeCard(loggedIn: false) { go("/login") } }
+                    // 오늘의 성경 상식(1.2.3, DailyTrivia.swift) — 서버 스위치가 꺼져 있으면 높이 0
+                    DailyTriviaCard(go: go)
+                }
+            }
         }
     }
 

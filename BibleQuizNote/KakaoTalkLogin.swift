@@ -99,10 +99,14 @@ enum KakaoTalkLogin {
         return s.isEmpty ? "unknown" : s
     }
 
-    /// 서버 답을 받은 뒤 — 503(이 서버에선 꺼짐)이면 브라우저 로그인으로, 그 밖은 답의 path 로 끝낸다
+    /// 서버 답을 받은 뒤 — 성공과 409(차단·전환 한도, 브라우저로 가도 같은 결과)만 답의 path 로 끝내고,
+    /// 토큰 거절(400: 키·앱 ID 어긋남 등)·403·429·서버 오류·네트워크는 브라우저 로그인으로 이어 간다(12-23, 안드로이드 browserAfter 와 같다)
     enum AfterServer: Equatable { case browser, finish }
     static func afterServer(_ r: ApiResult) -> AfterServer {
-        if case .http(let status, _) = r, status == 503 { return .browser }
-        return .finish
+        switch r {
+        case .ok: return .finish
+        case .http(let status, _): return status == 409 ? .finish : .browser
+        default: return .browser
+        }
     }
 }

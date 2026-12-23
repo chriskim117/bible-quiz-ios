@@ -78,6 +78,8 @@ enum AppRoute: Equatable {
             // 퀴즈 진입(오답 다시 풀기·고른 절·모임 목표·오늘의 퀴즈 알림·모드) — 안드로이드 NativeRoutes QUIZ_KEYS 와 같다.
             // 해석은 QuizEntry.parse(알림 링크가 틀리면 .invalid 로 문장을 보인다). 첫 문제를 집지 않는 진입(모드만·new 만)은 평소 출제
             let items = comps?.queryItems ?? []
+            // 오늘의 성경 상식 알림(1.2.3) — /?trivia=1&dailyQuiz=… : 새 앱은 홈(맨 위 상식 카드). dailyQuiz 는 옛 앱이 그 절 빈칸으로 열라고 실은 것
+            if q["trivia"] == "1" { return .tab(.home) }
             if items.contains(where: { QuizEntry.routeKeys.contains($0.name) }) { return .quiz(QuizEntry.parse(items)) }
             return .tab(.home)
         }
@@ -116,6 +118,8 @@ struct RootView: View {
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @ObservedObject private var push = PushRouter.shared
     @ObservedObject private var onboardingState = Onboarding.shared
+    /// 첫 정답 뒤 알림 사전 안내 — 어느 탭에서든 이 자리에서 띄운다(12-23, SignupNudge.swift)
+    @ObservedObject private var pushPrime = PushPrimeGate.shared
 
     var body: some View {
         TabView(selection: $tab) {
@@ -150,6 +154,10 @@ struct RootView: View {
             }
         }
         .tint(Bq.accent)
+        .alert(PushPrime.title, isPresented: $pushPrime.show) {
+            Button(PushPrime.later, role: .cancel) { PushPrefs.autoAsked = true }
+            Button(PushPrime.yes) { Task { await PushFirstRun.onLaunch() } }
+        } message: { Text(PushPrime.body) }
         .environment(\.textScale, TextScale.resolve(textScaleRaw))
         .bqGlobalBanners(openLogin: { open("/login") }, go: { open($0) })
         .bqAppearance()

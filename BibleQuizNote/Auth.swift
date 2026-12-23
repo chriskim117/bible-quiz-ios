@@ -240,7 +240,7 @@ final class AuthModel: ObservableObject {
             fallBackToBrowser(reason: KakaoTalkLoginBridge.lastFailure ?? "unknown")
         case .token(let token):
             let r = await api.postJSON(KakaoTalkLogin.path, KakaoTalkLogin.body(token, next: nil))
-            if KakaoTalkLogin.afterServer(r) == .browser { return fallBackToBrowser(reason: "server_503") }
+            if KakaoTalkLogin.afterServer(r) == .browser { return fallBackToBrowser(reason: { if case .http(let s, _) = r { return "server_\(s)" }; return "server_network" }()) }
             await finishExchange(r)
         }
     }
