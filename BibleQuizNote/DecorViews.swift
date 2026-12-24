@@ -140,6 +140,16 @@ enum DecorText {
         default: return "달란트로 정원에 풀과 꽃을 심을 수 있어요."
         }
     }
+    /// 꾸미기 카드 설명의 첫 줄 — 늘 보인다(2026-12-24 「설명 줄이기」, 안드로이드 DecorIntro.lead 와 같이 hint 그대로)
+    static func lead(_ place: String) -> String { hint(place) }
+    /// 나머지 설명 — 「자세히」를 눌러야 보인다. 모으는 법·지금 살 수 있는 수·놓이는 방식(안드로이드 DecorIntro.detail 과 같은 문장)
+    static func detail(_ place: String, affordable: Int) -> String {
+        let placing = place == XmasRoom.place ? "장식은 트리의 정해진 자리에 걸려요." : "새 장식은 크기와 간격에 맞춰 놓여요. 많이 놓으면 일부 겹칠 수 있어요."
+        return "출석 +50 · 퀴즈 1문제 +10 — 보통 하루 150쯤 모여요. 지금 살 수 있는 것 \(affordable)개. \(placing)"
+    }
+    /// 처음에는 접혀 있다
+    static let detailOpenDefault = false
+    static func detailToggleLabel(open: Bool) -> String { open ? "접기" : "자세히" }
     /** 가장 가까운 장식까지 남은 달란트 안내(웹 DecorPanel) */
     static func affordHint(_ item: DecorItem, balance: Int, pro: Bool) -> String {
         let cost = item.cost ?? 0
@@ -629,6 +639,8 @@ struct DecorCanvas: View {
 /// 꾸미기 — 웹 DecorPanel. 구독 전이면 잠김 안내와 예시 그림(앱 호스트는 소비 전용 문구)
 struct DecorPanel: View {
     @ObservedObject var model: DecorModel
+    /// 긴 설명 펼침 — 기본 접힘(DecorText.detailOpenDefault), 「자세히」/「접기」
+    @State private var detailOpen = DecorText.detailOpenDefault
 
     var body: some View {
         if model.failed {
@@ -667,15 +679,26 @@ struct DecorPanel: View {
         let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
         // 성탄 거실은 자리가 정해져 있다 — 정돈이 없고, 아이템마다 남은 자리를 센다(웹 DecorPanel)
         let xmas = model.place == XmasRoom.place
-        let placing = xmas ? "장식은 트리의 정해진 자리에 걸려요." : "새 장식은 크기와 간격에 맞춰 놓여요. 많이 놓으면 일부 겹칠 수 있어요."
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(DecorText.title(model.place)).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("달란트 \(balance.grouped) · 놓은 것 \(d.placed.count)/\(cap)").font(.callout).foregroundStyle(Bq.muted)
             }
-            Text("\(DecorText.hint(model.place)) 출석 +50 · 퀴즈 1문제 +10 — 보통 하루 150쯤 모여요. 지금 살 수 있는 것 \(affordable)개. \(placing)")
-                .font(.footnote).foregroundStyle(Bq.muted)
+            // 첫 문장만 — 나머지는 「자세히」를 눌러야 펼쳐진다(2026-12-24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(detailOpen ? "\(DecorText.lead(model.place)) \(DecorText.detail(model.place, affordable: affordable))" : DecorText.lead(model.place))
+                    .font(.footnote).foregroundStyle(Bq.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { detailOpen.toggle() } label: {
+                    Text(DecorText.detailToggleLabel(open: detailOpen))
+                        .font(.callout.weight(.medium)).foregroundStyle(Bq.accentStrong).underline()
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("decor.detailToggle")
+            }
             if !xmas {
                 Button(model.busy ? "정돈 중…" : "자동 정돈 · 무료") { Task { await model.arrange() } }
                     .buttonStyle(SecondaryButtonStyle())

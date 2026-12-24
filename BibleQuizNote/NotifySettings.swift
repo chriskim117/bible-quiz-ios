@@ -7,6 +7,7 @@ import SwiftUI
 //    PUT  /api/notify/daily-quiz  {enabled, hour 0…23, minute ∈ {0,15,30,45}} → {ok, enabled, hour, minute, pushReady}  (그 밖의 값은 400)
 //  - GET  /api/notify/kinds → {reviewReminder, groupNews}  (행이 없으면 둘 다 true)
 //    PUT  /api/notify/kinds  {reviewReminder, groupNews} → {ok, reviewReminder, groupNews}
+//    2026-12-24: 「모임 새 글」 groupPost 가 더해졌다. 옛 서버는 주지 않는다 — 없으면 행을 숨기고 PUT 에도 싣지 않는다(서버는 선택 필드로 받는다).
 // 설정은 세션(계정 데이터 세션) 단위라 계정을 따라다닌다. 푸시 구독이 없으면 시각을 정해도 보낼 수단이 없어 pushReady 로 안내한다.
 
 /// GET·PUT /api/notify/daily-quiz 응답. 빠진 필드는 서버 기본값(꺼짐·오전 8시 00분), 모르는 필드는 무시한다.
@@ -56,18 +57,26 @@ enum DailyQuizTime {
 struct NotifyKinds: Decodable, Equatable {
     var reviewReminder = true
     var groupNews = true
+    /// 모임 새 글(12-24) — 서버가 주지 않으면 nil(행을 숨긴다). 다른 둘과 달리 기본값으로 채우지 않는다
+    var groupPost: Bool? = nil
 
-    enum CodingKeys: String, CodingKey { case reviewReminder, groupNews }
-    init(reviewReminder: Bool = true, groupNews: Bool = true) {
-        self.reviewReminder = reviewReminder; self.groupNews = groupNews
+    enum CodingKeys: String, CodingKey { case reviewReminder, groupNews, groupPost }
+    init(reviewReminder: Bool = true, groupNews: Bool = true, groupPost: Bool? = nil) {
+        self.reviewReminder = reviewReminder; self.groupNews = groupNews; self.groupPost = groupPost
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         reviewReminder = try c.decodeIfPresent(Bool.self, forKey: .reviewReminder) ?? true
         groupNews = try c.decodeIfPresent(Bool.self, forKey: .groupNews) ?? true
+        groupPost = try c.decodeIfPresent(Bool.self, forKey: .groupPost)
     }
 
-    var body: [String: Any] { ["reviewReminder": reviewReminder, "groupNews": groupNews] }
+    /// PUT 본문 — groupPost 는 서버에서 받은 경우에만 싣는다(옛 서버에 모르는 값을 보내지 않는다)
+    var body: [String: Any] {
+        var b: [String: Any] = ["reviewReminder": reviewReminder, "groupNews": groupNews]
+        if let groupPost { b["groupPost"] = groupPost }
+        return b
+    }
 }
 
 /// 화면 문장 — 안드로이드 SettingsScreen.kt 와 같은 말. 알림 종류 제목·설명은 lib/notify-kinds-copy.ts(웹·안드로이드)와 같다.
@@ -76,6 +85,8 @@ enum NotifyCopy {
     static let reviewBody = "물 줄 말씀 알림, 주간 정원 브리핑, 새벽 물주기 연속 지키기, 큰 절기 시작"
     static let groupTitle = "모임·친구 소식"
     static let groupBody = "암송 부탁, 내 암송을 들어줌, 모임·골든벨 시작, 초장 소식"
+    static let groupPostTitle = "모임 새 글"
+    static let groupPostBody = "내가 속한 모임 게시판에 새 글이 올라오면 알려 드려요. 내가 쓴 글은 알리지 않아요."
 
     static let saveFailed = "저장하지 못했어요. 기존 설정을 유지했으니 다시 시도해 주세요."
     static let dailyTitle = "오늘의 퀴즈 받기"
@@ -184,8 +195,10 @@ final class NotifyKindsController: ObservableObject {
         ui.value = next; ui.saving = true; ui.notice = nil
         var saved: NotifyKinds?
         if case .ok(_, let data) = await client.put(Self.path, next.body) { saved = ApiClient.decode(NotifyKinds.self, data) }
-        if let saved {
-            ui.value = saved; ui.notice = NotifyCopy.kindSaved(changedTitle, on: on)
+        if var kept = saved {
+            // 저장 응답에 groupPost 가 빠져도 받은 적이 있으면 행을 지우지 않는다
+            if kept.groupPost == nil { kept.groupPost = next.groupPost }
+            ui.value = kept; ui.notice = NotifyCopy.kindSaved(changedTitle, on: on)
         } else {
             ui.value = prev; ui.notice = NotifyCopy.saveFailed
         }
@@ -257,6 +270,12 @@ struct NotifyKindsSettingView: View {
             row(NotifyCopy.groupTitle, NotifyCopy.groupBody, v.groupNews, saving: s.saving, id: "notify.kinds.group") { on in
                 var n = v; n.groupNews = on
                 Task { await c.save(n, changedTitle: NotifyCopy.groupTitle, on: on) }
+            }
+            if let post = v.groupPost {
+                row(NotifyCopy.groupPostTitle, NotifyCopy.groupPostBody, post, saving: s.saving, id: "notify.kinds.groupPost") { on in
+                    var n = v; n.groupPost = on
+                    Task { await c.save(n, changedTitle: NotifyCopy.groupPostTitle, on: on) }
+                }
             }
             if let notice = s.notice { Text(notice).foregroundStyle(Bq.muted) }
         } else {

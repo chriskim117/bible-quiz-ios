@@ -184,6 +184,8 @@ final class HelpModel: ObservableObject {
 struct HelpView: View {
     /// 내비게이션 줄 제목 — 「도움말·설정」의 사용법 칸으로 실릴 때만 바꾼다(기본은 예전 그대로 「앱 사용 정보」)
     var title = "앱 사용 정보"
+    /// 「도움말·설정」에서 실릴 때 스크롤 맨 위에 얹는 두 칸 단추(내용과 함께 올라간다) — 그 밖에는 없다
+    var header: AnyView? = nil
     @StateObject private var model = HelpModel()
     @State private var open: Set<String> = []
     @State private var input = ""
@@ -195,6 +197,7 @@ struct HelpView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let header { header }
                     VStack(spacing: 6) {
                         Text("앱 사용 정보").font(Bq.display(26, relativeTo: .title)).foregroundStyle(Bq.title)
                         Text("찾는 기능을 누르면 그 설명으로 바로 가요.").font(.body).foregroundStyle(Bq.muted)

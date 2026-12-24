@@ -111,6 +111,32 @@ struct GroupNewsPage: Decodable, Equatable {
     var total: Int?
     var pageCount: Int?
     var news: [GroupNewsItem]?
+    /// 이 모임의 새 글 알림을 껐는가(12-24) — 옛 서버는 주지 않는다(nil 이면 단추를 숨긴다)
+    var pushMuted: Bool?
+}
+
+/// PUT /api/group/news/push 응답 { muted }
+struct GroupNewsPushReply: Decodable, Equatable { var muted: Bool? }
+
+/// 모임별 새 글 알림 단추(12-24) — 문구·요청 모양. 웹·안드로이드와 글자 그대로
+enum GroupNewsPush {
+    static let path = "/api/group/news/push"
+    static let onLabel = "🔔 새 글 알림 켜짐"
+    static let offLabel = "🔕 새 글 알림 꺼짐"
+    static let turnedOff = "이 모임의 새 글 알림을 껐어요"
+    static let turnedOn = "이 모임의 새 글 알림을 켰어요"
+    static let failed = "잠시 후 다시 시도해 주세요"
+    /// 읽어 주는 이름·값 — 「새 글 알림, 켜짐」
+    static let accessibilityName = "새 글 알림"
+    /// 안내 한 줄이 머무는 시간(나노초)
+    static let noticeNanos: UInt64 = 3_000_000_000
+
+    static func label(muted: Bool) -> String { muted ? offLabel : onLabel }
+    static func notice(muted: Bool) -> String { muted ? turnedOff : turnedOn }
+    static func accessibilityValue(muted: Bool) -> String { muted ? "꺼짐" : "켜짐" }
+    static func body(muted: Bool) -> [String: Any] { ["muted": muted] }
+    /// 저장 뒤 상태 — 서버 응답의 muted, 응답에 없으면 보낸 값
+    static func saved(_ reply: GroupNewsPushReply?, sent: Bool) -> Bool { reply?.muted ?? sent }
 }
 
 struct GroupNewsReply: Decodable, Equatable { var news: GroupNewsItem? }
@@ -138,6 +164,8 @@ struct GroupNewsClient {
     }
     func remove(_ id: String) async -> ApiResult { await send("DELETE", Self.path, ["id": id]) }
     func report(_ id: String, reason: String) async -> ApiResult { await send("POST", "\(Self.path)/report", ["id": id, "reason": reason]) }
+    /// 이 모임의 새 글 알림 끄기·켜기 — 고른 모임(x-bq-group)은 GroupApi 가 붙인다
+    func setPushMuted(_ muted: Bool) async -> ApiResult { await send("PUT", GroupNewsPush.path, GroupNewsPush.body(muted: muted)) }
 
     /// 작성자 차단 — /api/blocks 에 이 글 id 를 싣는다(상대 회원 id 를 화면에 내지 않는다).
     /// 결과는 UserBlockClient.block 과 같은 갈래로 나눈다.
@@ -177,6 +205,12 @@ final class GroupNewsModel: ObservableObject {
     func clearEditError() { editError = nil; editErrorId = nil }
     /// 신고·차단·내리기 결과 안내
     @Published var notice: String?
+    /// 이 모임의 새 글 알림을 껐는가 — nil 이면(옛 서버) 단추를 숨긴다
+    @Published private(set) var pushMuted: Bool?
+    /// 단추 옆에 잠깐 보이는 한 줄
+    @Published private(set) var pushNotice: String?
+    private var pushBusy = false
+    private var pushNoticeSeq = 0
 
     private let client: GroupNewsClient
     /// 닉네임 확정 창(409 NICKNAME_REQUIRED) — nil 이면 앱 공용(NicknamePromptModel.shared). 시험은 바꿔 끼운다
@@ -200,6 +234,8 @@ final class GroupNewsModel: ObservableObject {
             pageCount = max(1, p.pageCount ?? 1)
             total = p.total ?? items.count
             isLeader = p.isLeader == true
+            // 저장하는 사이에 읽은 값으로 덮지 않는다
+            if !pushBusy { pushMuted = p.pushMuted }
             failed = false
             moreFailed = false
             received = true
@@ -268,6 +304,35 @@ final class GroupNewsModel: ObservableObject {
         return false
     }
 
+    /// 새 글 알림 단추 — 바로 바꾸고 저장한다. 실패하면 되돌린다
+    func togglePush() async {
+        guard let prev = pushMuted, !pushBusy else { return }
+        let next = !prev
+        pushBusy = true
+        pushMuted = next
+        showPushNotice(GroupNewsPush.notice(muted: next))
+        let r = await client.setPushMuted(next)
+        pushBusy = false
+        if GroupApi.isOk(r) {
+            pushMuted = GroupNewsPush.saved(GroupApi.decode(GroupNewsPushReply.self, r), sent: next)
+        } else {
+            pushMuted = prev
+            showPushNotice(GroupNewsPush.failed)
+        }
+    }
+
+    /// 한 줄을 띄우고 잠깐 뒤 지운다 — 그 사이 새 문장이 뜨면 그 문장은 건드리지 않는다
+    private func showPushNotice(_ message: String) {
+        pushNoticeSeq += 1
+        let seq = pushNoticeSeq
+        pushNotice = message
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: GroupNewsPush.noticeNanos)
+            guard let self else { return }
+            if self.pushNoticeSeq == seq { self.pushNotice = nil }
+        }
+    }
+
     func remove(_ id: String) async {
         guard !busy else { return }
         busy = true; notice = nil
@@ -331,6 +396,7 @@ struct GroupNewsView: View {
                 }
             } else {
                 // 알림 띠는 작성 칸 위(안드로이드 GroupNews: 실패 → 안내 → 작성 칸 → 목록)
+                pushRow
                 if model.failed { Text(GroupNewsText.failed).font(.subheadline).foregroundStyle(Bq.muted) }
                 if let n = model.notice { Text(n).font(.subheadline).foregroundStyle(Bq.muted).accessibilityIdentifier("group.news.notice.text") }
                 composer
@@ -340,6 +406,36 @@ struct GroupNewsView: View {
         .task { await model.load() }
         .onChange(of: model.total) { v in onCount(v) }
         .accessibilityIdentifier("group.news")
+    }
+
+    /// 게시판 머리 오른쪽의 알약 단추(12-24) — 이 모임의 새 글 알림 켜기·끄기. 서버가 pushMuted 를 안 주면 숨긴다.
+    /// 접힘 칸 제목 줄은 통째로 단추(GroupFold)라 그 안에 넣지 못하고, 펼친 내용 맨 윗줄 오른쪽에 둔다
+    @ViewBuilder private var pushRow: some View {
+        if let muted = model.pushMuted {
+            HStack(alignment: .center, spacing: 8) {
+                if let n = model.pushNotice {
+                    Text(n).font(.subheadline).foregroundStyle(Bq.muted)
+                        .multilineTextAlignment(.leading)
+                        .accessibilityIdentifier("group.news.push.notice")
+                }
+                Spacer(minLength: 0)
+                Button { Task { await model.togglePush() } } label: {
+                    Text(GroupNewsPush.label(muted: muted))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(muted ? Bq.muted : Bq.accentStrong)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(muted ? Bq.card : Bq.leaf, in: Capsule())
+                        .overlay(Capsule().stroke(Bq.line, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(GroupNewsPush.accessibilityName)
+                .accessibilityValue(GroupNewsPush.accessibilityValue(muted: muted))
+                .accessibilityIdentifier("group.news.push")
+            }
+        }
     }
 
     /// 안드로이드 NewsComposer — 입력 → (리더만) 공지 스위치 → 글자 수 + 「올리기」 한 줄 → 실패 문장

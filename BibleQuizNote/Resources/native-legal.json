@@ -19,7 +19,7 @@
     "lib/business-info.ts": "1eaee158b7d82f9cc73e0edfbe4ec7aa544c275f275541dfa9be953983098548",
     "lib/constants.ts": "09b82be6908af40e631305c49e99f276492357098c02d108aaab55688b8ec02d",
     "lib/distribution.ts": "e00255526f5fcf5a52e657c709ea535b398e09fa2e3f99ce9fff00eeeb3541da",
-    "lib/help-content.ts": "3d6adabca2d4303cf8496b0f59db7f8397a679e3a78e6ee52b80c99e90740daa",
+    "lib/help-content.ts": "24588830284ab66e9bcd9400449f39e503d5026d14a7ebeafa7c88b5b1bec951",
     "lib/page-metadata.ts": "147afec4977e69c6b976a7bfb35d8f808062aa6a3254b59357229cb263442c57",
     "lib/payment/annual-refund.ts": "36a9e7d40fb918a9fd93b20bf9d9d54892d3c0e6bef9f2e2bfe5d1bf979d60f5",
     "lib/payment/order-kind.ts": "b8c5cac5bb46be598c34fc0dd0e3a5a36b6e2780f6545c5ed917e25a7e37b32f",
@@ -5883,6 +5883,14 @@
           "runs": [
             {
               "text": "📢 공유 게시판에는 구절과 상관없이 모임에 알릴 내용을 남겨요. 조원 누구나 무료로 쓸 수 있고, 내 글은 고치거나 내릴 수 있어요."
+            }
+          ]
+        },
+        {
+          "tag": "li",
+          "runs": [
+            {
+              "text": "공유 게시판에 새 글이 올라오면 모임 사람들에게 새 글 알림이 가요(내가 쓴 글은 알리지 않아요). 끄는 곳은 두 곳이에요 — 그 모임만 끄려면 공유 게시판 위의 「🔔 새 글 알림 켜짐」 단추를 누르고, 모든 모임을 한꺼번에 끄려면 설정 > 알림에서 「모임 새 글」을 꺼요."
             }
           ]
         },

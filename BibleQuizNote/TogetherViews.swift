@@ -127,6 +127,8 @@ struct TogetherSegments: View {
 
     private static let edge = Bq.dynamic(light: 0x84927B, dark: 0x57534E)
     private static let subOn = Bq.dynamic(light: 0xDCE6D3, dark: 0x263223)
+    /// 큰 단추의 고른 면 — sage-500(12-24 저녁 사용자 지시 「색톤이 너무 진해」로 accent(sage-600)보다 한 단계 연하게). 테두리는 accent
+    private static let mainOn = Bq.dynamic(light: 0x5F7D58, dark: 0xA9BBA0)
 
     var body: some View {
         HStack(spacing: sub ? 8 : 10) {
@@ -139,8 +141,8 @@ struct TogetherSegments: View {
                         .foregroundStyle(on ? (sub ? Bq.title : Bq.onAccent) : Bq.accentStrong)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? (sub ? TogetherSegments.subOn : Bq.accent) : Bq.card, in: shape)
-                        .overlay(shape.strokeBorder(on ? (sub ? Bq.accent : Bq.accentStrong) : TogetherSegments.edge, lineWidth: on && sub ? 2 : 1.5))
+                        .background(on ? (sub ? TogetherSegments.subOn : TogetherSegments.mainOn) : Bq.card, in: shape)
+                        .overlay(shape.strokeBorder(on ? Bq.accent : TogetherSegments.edge, lineWidth: on && sub ? 2 : 1.5))
                         .shadow(color: .black.opacity(on && sub ? 0 : 0.12), radius: on ? 2 : 1, y: 1)
                         .contentShape(shape)
                 }

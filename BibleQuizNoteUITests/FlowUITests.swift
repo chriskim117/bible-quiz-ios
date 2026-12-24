@@ -49,16 +49,26 @@ final class FlowUITests: XCTestCase {
         let prime = app.alerts["내일 이 시간에 다음 말씀 문제를 보내 드릴까요?"]
         if prime.waitForExistence(timeout: 3) { prime.buttons["다음에"].tap() }
 
-        app.buttons["quiz.next"].tap()
+        // 안내 창이 3초보다 늦게 뜨면 「다음」이 가려져 못 누른다(12-24 CI 에서 한 번 — not hittable). 누를 수 있을 때까지 기다리며 늦게 뜬 창은 닫는다.
+        // 15초 안에 끝내 안 열리면 아래 tap 이 실패해 진짜 가림은 그대로 잡힌다
+        let next = app.buttons["quiz.next"]
+        let deadline = Date().addingTimeInterval(15)
+        while !(next.exists && next.isHittable) && Date() < deadline {
+            if prime.exists { prime.buttons["다음에"].tap() }
+            usleep(300_000)
+        }
+        next.tap()
         XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 30), "다음 문제가 뜨지 않았다")
     }
 
     func testReciteHintAndSubmit() {
         let app = XCUIApplication()
-        app.launchArguments = ["-startTab", "quiz", "-onboarded", "YES"]
+        // 첫 채점 전 손님에게는 모드 전환을 숨긴다(12-24) — 앞선 시험이 남긴 저장값과 무관하게 「첫 채점을 지난 기기」로 연다
+        app.launchArguments = ["-startTab", "quiz", "-onboarded", "YES", "-firstRun.answered", "YES"]
         app.launch()
-        let recite = app.segmentedControls.buttons["암송 모드"]
-        XCTAssertTrue(recite.waitForExistence(timeout: 30))
+        // 모드 전환은 떨어진 알약 둘(「함께」 단추 시안 A, 12-24) — 예전엔 segmentedControls 였다
+        let recite = app.buttons["quiz.mode.recite"]
+        XCTAssertTrue(recite.waitForExistence(timeout: 30), "암송 모드 단추가 없다")
         recite.tap()
 
         let hint = app.buttons["recite.hintButton"]

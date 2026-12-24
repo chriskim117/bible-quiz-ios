@@ -446,7 +446,8 @@ struct HomeView: View {
     }
 
     private func accountChip(nick: String?, open: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // 손님 안내는 칩 오른쪽 한 줄(2026-12-24 「홈 첫 화면 덜어내기」 — 예전엔 칩 아래 두 줄 문단). 좁으면 글만 줄바꿈되고 칩은 밀리지 않는다
+        HStack(alignment: .center, spacing: 10) {
             Button(action: open) {
                 HStack(spacing: 8) {
                     Image(systemName: "person").font(.system(size: 17, weight: .semibold)) // 이모지는 검게 그려진다 — 칩 글자색(흰색)을 따르는 기호로(12-09)
@@ -461,9 +462,12 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(nick.map { "내 계정 — \($0)" } ?? "로그인")
+            .layoutPriority(1)
             if nick == nil {
-                (Text("지금 푸는 기록과 달란트는 ") + Text("이 기기에").bold() + Text(" 쌓여요. 로그인하면 계정으로 옮겨져 다른 기기에서도 이어서 볼 수 있어요."))
-                    .font(.body).foregroundColor(Bq.muted)
+                Text(HomeGuestCopy.loginHint)
+                    .font(.subheadline).foregroundStyle(Bq.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("home.guestHint")
             }
         }
     }
@@ -658,4 +662,9 @@ struct QuizHomeHeader: View {
         }
         .padding(.top, 4)
     }
+}
+
+/// 홈 손님 안내 — 로그인 칩 오른쪽 한 줄(2026-12-24, 웹·안드로이드와 같은 문장)
+enum HomeGuestCopy {
+    static let loginHint = "로그인하면 기록이 이어져요"
 }

@@ -23,10 +23,15 @@ final class FirstRun: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let legacy = defaults.bool(forKey: Onboarding.introKey) || defaults.bool(forKey: "push.autoAsked")
-        let a = Self.initial(stored: defaults.object(forKey: Self.answeredKey) as? Bool, legacyUser: legacy)
-        let c = Self.initial(stored: defaults.object(forKey: Self.correctKey) as? Bool, legacyUser: legacy)
+        let a = Self.initial(stored: Self.stored(defaults, Self.answeredKey), legacyUser: legacy)
+        let c = Self.initial(stored: Self.stored(defaults, Self.correctKey), legacyUser: legacy)
         answered = a; correct = c
         defaults.set(a, forKey: Self.answeredKey); defaults.set(c, forKey: Self.correctKey)
+    }
+
+    /// 저장값 읽기 — 없으면 nil. 실행 인자(-firstRun.answered YES, UI 시험)는 글자로 들어오므로 `as? Bool` 이 아니라 bool(forKey:) 로 읽는다
+    nonisolated static func stored(_ defaults: UserDefaults, _ key: String) -> Bool? {
+        defaults.object(forKey: key) == nil ? nil : defaults.bool(forKey: key)
     }
 
     /// 순수 판정(시험용) — 저장값이 없을 때 기존 사용자면 지난 것으로
@@ -35,6 +40,12 @@ final class FirstRun: ObservableObject {
     nonisolated static func popupAllowed(loggedIn: Bool, correct: Bool) -> Bool { loggedIn || correct }
     /// 순수 판정(시험용) — 알림 권한을 지금 물어도 되는가
     nonisolated static func pushAskReady(correct: Bool, introSeen: Bool, overlayOpen: Bool) -> Bool { correct && introSeen && !overlayOpen }
+    /// 순수 판정(시험용) — 퀴즈의 「빈칸 퀴즈·암송 모드」 전환과 출제 범위를 보이는가(2026-12-24 「홈 첫 화면 덜어내기」).
+    /// 아직 한 번도 채점받지 않은 손님에게만 숨긴다. 회원·첫 채점 뒤에는 늘 보이고,
+    /// 깊은 링크(절을 집어 들어온 진입 hasEntry, 암송 모드로 연 화면 recite)에서도 숨기지 않는다.
+    nonisolated static func quizControlsVisible(loggedIn: Bool, answered: Bool, hasEntry: Bool, recite: Bool) -> Bool {
+        loggedIn || answered || hasEntry || recite
+    }
 
     /// 채점 결과를 받을 때마다 부른다 — 한 번 참이 되면 그대로
     func record(isCorrect: Bool) {
