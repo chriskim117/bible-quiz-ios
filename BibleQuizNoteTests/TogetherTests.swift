@@ -143,6 +143,58 @@ final class TogetherTests: XCTestCase {
         XCTAssertFalse(preview.together, "로그아웃하면 지금 탭으로 돌아간다")
     }
 
+    // 마지막 「참」을 단말에 남긴다(12-24) — 앱을 켤 때 답을 기다리는 동안 예전 탭이 보였다 바뀌던 것
+    @MainActor
+    func testPreviewKeepsLastTrueAcrossLaunches() async {
+        let api = stubClient()
+        let name = "together-keep-\(UUID().uuidString)"
+        let keep = UserDefaults(suiteName: name)!
+        defer { keep.removePersistentDomain(forName: name) }
+        G3Stub.routes["GET /api/me/previews"] = [(200, #"{"together":true}"#), (500, "{}"), (200, #"{"together":false}"#)]
+        let first = TogetherPreview(keep: keep)
+        XCTAssertFalse(first.together, "남긴 것이 없으면 기본은 false")
+        await first.sync(me: me("MD8CUBU8"), api: api)
+        XCTAssertTrue(first.together)
+        XCTAssertEqual(keep.string(forKey: TogetherPreview.keepKey), "MD8CUBU8")
+
+        // 앱을 껐다 켰다 — 요청 없이 첫 그림부터 참, 로그인 정보가 오기 전(nil)에도 그대로
+        let second = TogetherPreview(keep: keep)
+        XCTAssertTrue(second.together)
+        await second.sync(me: nil, api: api)
+        XCTAssertTrue(second.together)
+        // 같은 계정으로 확인됐는데 답을 못 받았다(500) — 남긴 참을 그대로 쓴다
+        await second.sync(me: me("MD8CUBU8"), api: api)
+        XCTAssertTrue(second.together)
+        XCTAssertEqual(keep.string(forKey: TogetherPreview.keepKey), "MD8CUBU8")
+
+        // 서버가 아니오라고 답하면 지운다
+        let third = TogetherPreview(keep: keep)
+        XCTAssertTrue(third.together)
+        await third.sync(me: me("MD8CUBU8"), api: api)
+        XCTAssertFalse(third.together)
+        XCTAssertNil(keep.string(forKey: TogetherPreview.keepKey))
+    }
+
+    @MainActor
+    func testKeptTrueIsNotUsedForOtherAccountOrGuest() async {
+        let api = stubClient()
+        let name = "together-keep-\(UUID().uuidString)"
+        let keep = UserDefaults(suiteName: name)!
+        defer { keep.removePersistentDomain(forName: name) }
+        keep.set("MD8CUBU8", forKey: TogetherPreview.keepKey)
+        G3Stub.routes["GET /api/me/previews"] = [(500, "{}")]
+        // 다른 계정 — 답을 기다리는 동안에도, 답을 못 받아도 앞 계정의 기록으로 열지 않는다
+        let other = TogetherPreview(keep: keep)
+        await other.sync(me: me("BBBB2222"), api: api)
+        XCTAssertFalse(other.together)
+        // 손님으로 확인되면(로그아웃) 바로 false 이고 남긴 것도 지운다
+        let guest = TogetherPreview(keep: keep)
+        XCTAssertTrue(guest.together)
+        await guest.sync(me: me(nil), api: api)
+        XCTAssertFalse(guest.together)
+        XCTAssertNil(keep.string(forKey: TogetherPreview.keepKey))
+    }
+
     // MARK: 경로
 
     func testTogetherRouteParsing() {

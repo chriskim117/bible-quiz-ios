@@ -89,6 +89,14 @@ def status():
     out["최근 빌드"] = [{"판": pre.get(((b.get("relationships", {}).get("preReleaseVersion") or {}).get("data") or {}).get("id")),
                      "빌드": b["attributes"]["version"], "처리": b["attributes"]["processingState"], "만료": b["attributes"]["expired"],
                      "올림": b["attributes"]["uploadedDate"]} for b in r["data"]]
+    # 판마다 화면 크기별 스크린샷 묶음(스토어가 어느 묶음을 보이는지 가르는 데 쓴다 — 12-24: 6.9 는 새것인데 6.3 묶음이 옛것으로 남아 있었다)
+    shots = {}
+    for v in out["버전"][:3]:
+        for l in call("GET", f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations?limit=20")["data"]:
+            sets = call("GET", f"/v1/appStoreVersionLocalizations/{l['id']}/appScreenshotSets?limit=20&include=appScreenshots&fields[appScreenshots]=fileName,imageAsset")
+            names = {x["id"]: (x["attributes"].get("fileName"), (x["attributes"].get("imageAsset") or {}).get("width"), (x["attributes"].get("imageAsset") or {}).get("height")) for x in sets.get("included", [])}
+            shots[f"{v['버전']} {l['attributes']['locale']}"] = {x["attributes"]["screenshotDisplayType"]: [list(names.get(d["id"], (d["id"],))) for d in ((x.get("relationships", {}).get("appScreenshots") or {}).get("data") or [])] for x in sets["data"]}
+    out["스크린샷 묶음"] = shots
     s = call("GET", f"/v1/reviewSubmissions?filter[app]={APP_ID}&filter[platform]=IOS&limit=5", ok_missing=True)
     if s:
         out["심사 제출 묶음"] = [{"id": x["id"], "상태": x["attributes"].get("state"), "제출": x["attributes"].get("submittedDate")} for x in s["data"]]
@@ -210,6 +218,13 @@ def store_listing(vid):
         print(f"설명 {len(desc)}자·프로모션 텍스트 {len(promo)}자 넣음({l['attributes']['locale']})")
         sets = call("GET", f"/v1/appStoreVersionLocalizations/{l['id']}/appScreenshotSets?limit=20")["data"]
         cur = [x for x in sets if x["attributes"]["screenshotDisplayType"] == SHOT_TYPE]
+        # 다른 아이폰 크기 묶음은 지운다 — 남아 있으면 스토어가 그 크기 기기·웹에 옛 그림을 보인다
+        # (12-24: 6.3인치 APP_IPHONE_61 에 12-07 의 6장이 남아 Play 와 달랐다). 지우면 애플이 6.9인치 것을 줄여 쓴다.
+        for other in sets:
+            t = other["attributes"]["screenshotDisplayType"]
+            if t != SHOT_TYPE and t.startswith("APP_IPHONE_"):
+                call("DELETE", f"/v1/appScreenshotSets/{other['id']}")
+                print(f"다른 크기 묶음 {t} 지움")
         if cur:
             set_id = cur[0]["id"]
             for old in call("GET", f"/v1/appScreenshotSets/{set_id}/appScreenshots?limit=20")["data"]:
@@ -235,6 +250,10 @@ def store_listing(vid):
         if order != [os.path.basename(p) for p in shots]:
             sys.exit(f"스크린샷 순서가 다르다: {order}")
         print(f"스크린샷 {len(ids)}장 올림·처리 끝·순서 확인: {order}")
+        left = [x["attributes"]["screenshotDisplayType"] for x in call("GET", f"/v1/appStoreVersionLocalizations/{l['id']}/appScreenshotSets?limit=20")["data"]]
+        if [t for t in left if t.startswith("APP_IPHONE_") and t != SHOT_TYPE]:
+            sys.exit(f"다른 아이폰 크기 묶음이 남았다: {left}")
+        print(f"남은 묶음: {left}")
 
 
 def review_notes(vid):

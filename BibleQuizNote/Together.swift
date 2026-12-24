@@ -39,17 +39,38 @@ enum TogetherGate {
 
 /// 이 계정에 「함께」가 열렸는가 — 계정(회원 코드)별로 메모하고 계정이 바뀌면 버린다(계획 원칙 7).
 /// 손님은 묻지 않는다. 실패·오프라인·옛 서버는 false 이고 메모하지 않는다.
+///
+/// **마지막 「참」은 단말에 남긴다(2026-12-24 사용자 지시).** 전 회원 공개 뒤, 앱을 켤 때마다 로그인 정보와 판정이 오기 전
+/// 예전 탭(설정·?)이 보였다가 바뀌었다. `keep` 이 있으면 남긴 「참」으로 첫 그림을 그리고 확인은 뒤에서 한다 —
+/// 같은 계정이고 답을 못 받으면 그대로 쓰고, 다른 계정·손님·서버의 「아니오」면 지운다. `keep` 이 없으면(시험) 예전 규칙 그대로다.
 @MainActor
 final class TogetherPreview: ObservableObject {
-    static let shared = TogetherPreview()
+    static let shared = TogetherPreview(keep: UserDefaults.standard)
 
-    @Published private(set) var together = false
+    /// 마지막으로 「참」을 받은 계정(회원 코드)을 남기는 자리
+    static let keepKey = "together.preview.owner"
+    private let keep: UserDefaults?
+    /// 앱을 켤 때 단말에서 읽은 「참」의 주인 — 서버 답으로 확인하기 전까지만 쓴다
+    private var seeded: String?
+
+    @Published private(set) var together: Bool
     private var memo: (userCode: String, together: Bool)?
+
+    init(keep: UserDefaults? = nil) {
+        self.keep = keep
+        let owner = keep?.string(forKey: TogetherPreview.keepKey)
+        seeded = (owner?.isEmpty == false) ? owner : nil
+        together = seeded != nil
+    }
     /// 지금 판정을 기다리는 계정(없으면 nil) — 기다리는 사이 계정이 바뀌면 늦게 온 답을 버린다
     private var current: String?
 
     func sync(me: MeResponse?, api: ApiClient = .shared) async {
+        // 로그인 정보가 아직 안 왔다(앱을 막 켰다·오프라인) — 남긴 「참」으로 그린 화면을 그대로 둔다
+        if me == nil, seeded != nil { return }
         guard let code = me?.user?.userCode, !code.isEmpty else {
+            // 손님으로 확인됐다(로그아웃 포함) — 남긴 것도 지운다
+            if me != nil { seeded = nil; keep?.removeObject(forKey: TogetherPreview.keepKey) }
             current = nil
             memo = nil
             if together { together = false }
@@ -61,8 +82,11 @@ final class TogetherPreview: ObservableObject {
         }
         // 같은 계정의 판정을 이미 기다리는 중이면 또 묻지 않는다
         if current == code { return }
-        // 다른 계정의 판정을 들고 있지 않는다
-        if together { together = false }
+        // 다른 계정의 판정을 들고 있지 않는다. 같은 계정의 남긴 「참」은 답을 기다리는 동안 그대로 쓴다
+        if seeded != code {
+            seeded = nil
+            if together { together = false }
+        }
         current = code
         let v = TogetherGate.verdict(await api.get(TogetherGate.path))
         // 기다리는 사이 계정이 바뀌었으면(로그아웃·다른 계정) 늦게 온 답을 버린다
@@ -71,11 +95,14 @@ final class TogetherPreview: ObservableObject {
         // 답을 못 받았으면 false 인 채로 두고 메모하지 않는다 — 다음 로그인 정보 갱신 때 다시 묻는다
         guard let v else { return }
         memo = (code, v)
+        seeded = nil
+        if v { keep?.set(code, forKey: TogetherPreview.keepKey) }
+        else if keep?.string(forKey: TogetherPreview.keepKey) == code { keep?.removeObject(forKey: TogetherPreview.keepKey) }
         if together != v { together = v }
     }
 
     /// 시험용
-    func reset() { memo = nil; current = nil; together = false }
+    func reset() { memo = nil; current = nil; seeded = nil; together = false; keep?.removeObject(forKey: TogetherPreview.keepKey) }
 }
 
 // MARK: 경로

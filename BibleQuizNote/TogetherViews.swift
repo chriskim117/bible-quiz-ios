@@ -115,32 +115,40 @@ struct TogetherTag: View {
     }
 }
 
-/// 두 칸 고르기(칼럼·후원 이야기 / 목사님 칼럼·성경 인물)
+/// 두 칸 고르기(칼럼·후원 이야기 / 목사님 칼럼·성경 인물 / 설정·사용법) — 떨어진 단추 둘(2026-12-24 사용자 결정 「시안 A」:
+/// 연한 바탕 위 흰 알약은 단추로 안 보였다). `sub` 는 칼럼 안의 아래 칸(둥근 네모).
+/// · 위 칸: 고른 쪽 진한 세이지 면 + 흰 글자, 안 고른 쪽 흰 면 + 진한 테두리 + 진한 글자
+/// · 아래 칸: 고른 쪽 진한 연두 면 + 굵은 세이지 테두리, 안 고른 쪽 흰 면 + 진한 테두리 + 옅은 그림자
 struct TogetherSegments: View {
     let items: [(id: String, label: String)]
     @Binding var selection: String
     let idPrefix: String
+    var sub = false
+
+    private static let edge = Bq.dynamic(light: 0x84927B, dark: 0x57534E)
+    private static let subOn = Bq.dynamic(light: 0xDCE6D3, dark: 0x263223)
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: sub ? 8 : 10) {
             ForEach(items, id: \.id) { item in
                 let on = item.id == selection
+                let shape = RoundedRectangle(cornerRadius: sub ? 14 : 22, style: .continuous)
                 Button { selection = item.id } label: {
                     Text(item.label)
                         .font(.callout.weight(.bold))
-                        .foregroundStyle(on ? Bq.title : Bq.muted)
+                        .foregroundStyle(on ? (sub ? Bq.title : Bq.onAccent) : Bq.accentStrong)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Bq.card : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
+                        .background(on ? (sub ? TogetherSegments.subOn : Bq.accent) : Bq.card, in: shape)
+                        .overlay(shape.strokeBorder(on ? (sub ? Bq.accent : Bq.accentStrong) : TogetherSegments.edge, lineWidth: on && sub ? 2 : 1.5))
+                        .shadow(color: .black.opacity(on && sub ? 0 : 0.12), radius: on ? 2 : 1, y: 1)
+                        .contentShape(shape)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("\(idPrefix).\(item.id)")
             }
         }
-        .padding(4)
-        .background(Bq.softPanel, in: Capsule())
     }
 }
 
@@ -328,7 +336,7 @@ struct TogetherHomeView: View {
                     if tab == "stories" {
                         TogetherSeriesList()
                     } else {
-                        TogetherSegments(items: [("pastor", "목사님 칼럼"), ("figures", "성경 인물")], selection: $sub, idPrefix: "together.sub")
+                        TogetherSegments(items: [("pastor", "목사님 칼럼"), ("figures", "성경 인물")], selection: $sub, idPrefix: "together.sub", sub: true)
                         if sub == "figures" { TogetherFiguresView() } else { TogetherPastorList() }
                     }
                 }

@@ -107,7 +107,8 @@ struct RootView: View {
     /// 「함께」 미리 보기 판정(GET /api/me/previews) — 기본 false. false·오류·오프라인이면 아래 화면은 예전 그대로다
     @ObservedObject private var preview = TogetherPreview.shared
     /// 화면에 적용한 판정 — 설정 탭을 보고 있는 동안에는 켜지 않는다(로그인 직후 보던 화면이 사라지지 않게). 끄는 것은 바로
-    @State private var togetherOn = false
+    /// 처음 값은 단말에 남긴 지난번 판정 — 답을 기다리는 동안 예전 탭이 보였다 바뀌지 않게(12-24)
+    @State private var togetherOn = TogetherPreview.shared.together
     /// 「도움말·설정」(판정 true 일 때 설정 탭 대신) — 처음 열 칸
     @State private var helpSettings: HelpSettingsLaunch?
     /// 홈 안 퀴즈 — CI 캡처(-startTab quiz)는 첫 카드부터 보이게
