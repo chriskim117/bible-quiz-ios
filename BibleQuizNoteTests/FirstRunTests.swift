@@ -39,6 +39,28 @@ final class FirstRunTests: XCTestCase {
         XCTAssertTrue(g.answered); XCTAssertTrue(g.correct)
     }
 
+    /// 홈 첫 화면 덜어내기(2026-12-24) — 아직 채점받지 않은 손님에게만 모드 전환·출제 범위를 숨긴다
+    func testQuizControlsHiddenOnlyForGuestBeforeFirstGrade() {
+        XCTAssertFalse(FirstRun.quizControlsVisible(loggedIn: false, answered: false, hasEntry: false, recite: false), "첫 실행 손님 — 문제 먼저")
+        XCTAssertTrue(FirstRun.quizControlsVisible(loggedIn: false, answered: true, hasEntry: false, recite: false), "첫 채점 뒤에는 보인다")
+        XCTAssertTrue(FirstRun.quizControlsVisible(loggedIn: true, answered: false, hasEntry: false, recite: false), "회원은 늘 보인다")
+        XCTAssertTrue(FirstRun.quizControlsVisible(loggedIn: false, answered: false, hasEntry: true, recite: false), "절을 집어 들어온 깊은 링크는 숨기지 않는다")
+        XCTAssertTrue(FirstRun.quizControlsVisible(loggedIn: false, answered: false, hasEntry: false, recite: true), "암송 모드로 열린 화면은 숨기지 않는다")
+        XCTAssertEqual(QuizView.modeItems.map { $0.id }, ["quiz", "recite"])
+        XCTAssertEqual(QuizView.modeItems.map { $0.label }, ["빈칸 퀴즈", "암송 모드"])
+    }
+
+    /// 저장값은 Bool 로도, 실행 인자가 넣는 글자(「YES」)로도 읽힌다 — UI 시험이 -firstRun.answered YES 로 첫 채점을 지난 기기를 만든다
+    func testStoredReadsBoolAndArgumentString() {
+        let d = UserDefaults(suiteName: "FirstRunTests.\(UUID().uuidString)")!
+        XCTAssertNil(FirstRun.stored(d, FirstRun.answeredKey))
+        d.set(false, forKey: FirstRun.answeredKey)
+        XCTAssertEqual(FirstRun.stored(d, FirstRun.answeredKey), false)
+        d.set("YES", forKey: FirstRun.answeredKey)
+        XCTAssertEqual(FirstRun.stored(d, FirstRun.answeredKey), true)
+        XCTAssertTrue(FirstRun(defaults: d).answered)
+    }
+
     func testLegacyUserIsPastFirstRun() {
         let d = UserDefaults(suiteName: "FirstRunTests.\(UUID().uuidString)")!
         d.set(true, forKey: Onboarding.introKey)

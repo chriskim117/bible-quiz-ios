@@ -362,12 +362,21 @@ final class Bgm: ObservableObject {
 
 /// 떠 있는 배경 음악 단추(안드로이드 BgmFloatingButton) — 48 원형, 켜져 있으면 왼쪽에 「♪ 곡 이름」 알약.
 /// 설정의 「찬송가 배경 음악」 스위치와 같은 저장값을 바꾼다. 큰 글자에서는 알약을 숨긴다.
+/// 배경 음악이 꺼져 있으면 그리지 않는다(2026-12-24 사용자 지시) — 켜는 길은 설정 › 소리 「배경 음악」 스위치(BgmFloating.visible).
 struct BgmFloatingButton: View {
     @ObservedObject private var bgm = Bgm.shared
     @AppStorage(SoundPrefs.bgmKey) private var on = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // 빈 ZStack 도 화면에 남아 .task(저장값과 재생 맞추기)는 단추가 숨어 있어도 돈다
+        ZStack {
+            if BgmFloating.visible(enabled: on, phase: bgm.phase) { button }
+        }
+        .task { bgm.sync() }
+    }
+
+    private var button: some View {
         HStack(spacing: 8) {
             if on, bgm.phase == .playing, let t = bgm.title, typeSize < .accessibility1 {
                 Text("♪ \(t)")
@@ -393,6 +402,14 @@ struct BgmFloatingButton: View {
             .accessibilityLabel(on ? "배경 음악 끄기" : "배경 음악 켜기")
             .accessibilityIdentifier("bgm.toggle")
         }
-        .task { bgm.sync() }
+    }
+}
+
+/// 떠 있는 음악 단추를 그리는가 — 순수 판정(시험용).
+/// 배경 음악을 켰으면(재생 중·준비 중·영상 보는 동안 쉬는 중·끊김·오류 모두) 보이고, 꺼져 있으면 숨긴다.
+/// 저장값은 꺼졌는데 소리가 아직 나는 틈(재생 중·준비 중)에는 끌 길이 남도록 보인다.
+enum BgmFloating {
+    static func visible(enabled: Bool, phase: BgmPhase) -> Bool {
+        enabled || phase == .playing || phase == .loading
     }
 }

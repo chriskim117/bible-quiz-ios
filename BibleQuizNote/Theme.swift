@@ -29,6 +29,8 @@ enum Bq {
     /// 주 버튼 글자 — 다크 모드의 버튼 바탕(sage-300)은 밝아 흰 글자가 안 읽힌다(2026-11-27 시뮬레이터 캡처)
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1C2618)
     static let line = dynamic(light: 0xE2D9CA, dark: 0x44403C)
+    /// 나란한 선택 단추의 안 고른 칸 테두리(sage-400, 다크 stone-600) — 「함께」 단추 시안 A(TogetherSegments.edge)와 같은 값
+    static let segmentEdge = dynamic(light: 0x84927B, dark: 0x57534E)
     static let amberBg = dynamic(light: 0xFFFBEB, dark: 0x461901)
     static let amberFg = dynamic(light: 0x78350F, dark: 0xFDE68A)
     static let good = dynamic(light: 0x3A5036, dark: 0xCFDCC7)
@@ -456,27 +458,46 @@ struct BibleCopyrightNotice: View {
     }
 }
 
-/// 글자 크기 세 칸 — 안드로이드 SettingsScreen Segments(같은 너비·같은 높이, 고른 칸은 채운 녹색)
+/// 설정 화면의 나란한 선택 단추 묶음(밝기 모드·글자 크기) — 같은 너비·같은 높이(안드로이드 SettingsScreen Segments).
+/// 고른 칸은 진한 초록 면 + 흰 글자, 안 고른 칸은 카드 면 + sage-400 테두리 1.5 + 진한 초록 글자(2026-12-24 시안 A 통일).
+/// 식별자는 "\(idPrefix).\(id)".
+struct SettingSegments: View {
+    let items: [(id: String, label: String)]
+    let selected: String
+    let idPrefix: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(items, id: \.id) { item in
+                let on = item.id == selected
+                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                Button { pick(item.id) } label: {
+                    Text(item.label).font(.body.weight(.semibold))
+                        .foregroundStyle(on ? Bq.onAccent : Bq.accentStrong)
+                        .lineLimit(2).multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(on ? Bq.accent : Bq.card, in: shape)
+                        .overlay(shape.strokeBorder(Bq.segmentEdge, lineWidth: on ? 0 : 1.5))
+                        .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("\(idPrefix).\(item.id)")
+            }
+        }
+    }
+}
+
+/// 글자 크기 세 칸(보통·크게·아주 크게) — 식별자 settings.textScale.<값>
 struct TextScaleSegments: View {
     @Binding var selection: String
 
     var body: some View {
-        let current = TextScale.resolve(selection)
-        HStack(spacing: 8) {
-            ForEach(TextScale.allCases) { s in
-                Button { selection = s.rawValue } label: {
-                    Text(s.label).font(.body.weight(.semibold))
-                        .foregroundStyle(s == current ? Bq.onAccent : Bq.accentStrong)
-                        .lineLimit(2).multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(s == current ? Bq.accent : Bq.softPanel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: s == current ? 0 : 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(s == current ? .isSelected : [])
-                .accessibilityIdentifier("settings.textScale.\(s.rawValue)")
-            }
-        }
+        SettingSegments(items: TextScale.allCases.map { (id: $0.rawValue, label: $0.label) },
+                        selected: TextScale.resolve(selection).rawValue,
+                        idPrefix: "settings.textScale",
+                        pick: { selection = $0 })
     }
 }
 

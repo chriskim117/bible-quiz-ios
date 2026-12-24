@@ -120,6 +120,26 @@ final class CommonTests: XCTestCase {
         XCTAssertEqual(Bgm.reshuffle([BgmTrack(file: "a.mp3")], last: "a.mp3").count, 1)
     }
 
+    /// 떠 있는 음표 단추(2026-12-24) — 배경 음악이 꺼져 있으면 그리지 않는다. 켜는 길은 설정 › 소리
+    func testBgmFloatingButtonHiddenWhileOff() {
+        XCTAssertFalse(BgmFloating.visible(enabled: false, phase: .off), "꺼져 있으면 숨긴다")
+        for phase in [BgmPhase.off, .loading, .playing, .paused, .interrupted, .error] {
+            XCTAssertTrue(BgmFloating.visible(enabled: true, phase: phase), "켰으면 재생 중·쉬는 중 모두 보인다 — \(phase)")
+        }
+        XCTAssertTrue(BgmFloating.visible(enabled: false, phase: .playing), "소리가 나는 동안은 끌 길을 남긴다")
+        XCTAssertFalse(BgmFloating.visible(enabled: false, phase: .paused))
+    }
+
+    /// 설정의 나란한 선택 단추(2026-12-24) — 밝기 모드는 세 칸 중 하나가 늘 골라져 있다
+    func testThemeSegmentAlwaysHasSelection() {
+        XCTAssertEqual(AppTheme.options.map { $0.0 }, ["light", "dark", "system"])
+        XCTAssertEqual(AppTheme.selected("light"), "light")
+        XCTAssertEqual(AppTheme.selected("dark"), "dark")
+        XCTAssertEqual(AppTheme.selected("system"), "system")
+        XCTAssertEqual(AppTheme.selected("sepia"), "system", "모르는 저장값은 시스템")
+        XCTAssertEqual(HomeGuestCopy.loginHint, "로그인하면 기록이 이어져요")
+    }
+
     // MARK: 번역본 나란히 읽기
 
     func testEditionReplyValidation() throws {

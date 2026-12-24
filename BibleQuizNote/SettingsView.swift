@@ -142,11 +142,15 @@ struct SettingsView: View {
                 // 입구는 내 계정 「구독」 칸의 「🎟️ 선물권·초대권 코드가 있으세요?」(2026-12-19 사용자 결정으로 iOS 에도 되살림).
 
                 Section {
-                    Picker("밝기 모드", selection: $theme) {
-                        ForEach(AppTheme.options, id: \.0) { v, label in Text(label).tag(v) }
+                    // 밝기 모드 — 글자 크기와 같은 나란한 세 칸(2026-12-24, 예전엔 시스템 segmented Picker). 식별자 settings.theme.<값>
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("밝기 모드").font(.body.weight(.medium)).foregroundStyle(Bq.title)
+                        SettingSegments(items: AppTheme.options.map { (id: $0.0, label: $0.1) },
+                                        selected: AppTheme.selected(theme),
+                                        idPrefix: "settings.theme",
+                                        pick: { theme = $0 })
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("밝기 모드")
+                    .padding(.vertical, 4)
                     Text("시스템을 고르면 휴대폰의 밝기 설정을 따라가요.").font(.footnote).foregroundStyle(Bq.muted)
                     // 안드로이드 SettingsScreen — 「글자 크기」 나란한 세 칸(보통·크게·아주 크게) + 「이 기기에만 저장돼요.」
                     VStack(alignment: .leading, spacing: 8) {
@@ -334,6 +338,11 @@ enum AppTheme {
     static let key = "theme"
     static let system = "system"
     static let options: [(String, String)] = [("light", "라이트"), ("dark", "다크"), ("system", "시스템")]
+
+    /// 저장값이 고르고 있는 칸 — 모르는 값은 「시스템」(scheme 이 nil 을 주는 것과 같은 뜻)
+    static func selected(_ raw: String) -> String {
+        options.contains(where: { $0.0 == raw }) ? raw : system
+    }
 
     static func scheme(_ raw: String) -> ColorScheme? {
         switch raw {
