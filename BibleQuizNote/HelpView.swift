@@ -197,9 +197,10 @@ struct HelpView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let header { header }
                     VStack(spacing: 6) {
                         Text("앱 사용 정보").font(Bq.display(26, relativeTo: .title)).foregroundStyle(Bq.title)
+                        // 두 칸 단추는 제목 바로 아래(12-24 밤 사용자 지시 — 제목이 맨 위)
+                        if let header { header.padding(.vertical, 4) }
                         Text("찾는 기능을 누르면 그 설명으로 바로 가요.").font(.body).foregroundStyle(Bq.muted)
                     }
                     .multilineTextAlignment(.center)

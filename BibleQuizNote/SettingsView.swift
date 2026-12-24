@@ -98,7 +98,18 @@ struct SettingsView: View {
             List {
                 if close != nil {
                     Section {
-                        segmentsRow
+                        // 로고·「설정」 제목이 맨 위, 두 칸 단추는 그 아래(12-24 밤 사용자 지시 — 안드로이드 SettingsScreen 과 같은 순서)
+                        VStack(spacing: 10) {
+                            HStack(spacing: 10) {
+                                Image("BrandMark").resizable().scaledToFit().frame(width: 36, height: 36)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                    .accessibilityHidden(true)
+                                Text("설정").font(Bq.display(26, relativeTo: .title)).foregroundStyle(Bq.title)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            .frame(maxWidth: .infinity)
+                            segmentsRow
+                        }
                     }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
