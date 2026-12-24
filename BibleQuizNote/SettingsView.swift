@@ -50,11 +50,10 @@ struct SettingsView: View {
             Group {
                 if let close {
                     // 「도움말·설정」 — 위 두 칸 「설정 · 사용법」. 설정 칸은 설정 탭의 목록 그대로, 사용법 칸은 앱 사용 정보 화면(HelpView) 그대로다
+                    // 두 칸 단추는 위에 고정하지 않고 각 칸의 스크롤 맨 위에 실어 내용과 함께 올라간다(12-24 저녁 사용자 지시)
                     VStack(spacing: 0) {
-                        TogetherSegments(items: HelpSettings.segments, selection: $segment, idPrefix: "helpSettings.tab")
-                            .padding(.horizontal, 16).padding(.vertical, 8)
                         if segment == HelpSettings.help {
-                            HelpView(title: TogetherCopy.helpSettings)
+                            HelpView(title: TogetherCopy.helpSettings, header: AnyView(segmentsRow))
                         } else {
                             settingsList
                         }
@@ -90,8 +89,20 @@ struct SettingsView: View {
     }
 
     /// 설정 목록 — 설정 탭과 「도움말·설정」의 설정 칸이 같은 목록을 쓴다(항목이 빠질 수 없다)
+    /// 「도움말·설정」 위 두 칸 「설정 · 사용법」 — 목록·사용법 화면의 첫 줄로 실린다
+    private var segmentsRow: some View {
+        TogetherSegments(items: HelpSettings.segments, selection: $segment, idPrefix: "helpSettings.tab")
+    }
+
     private var settingsList: some View {
             List {
+                if close != nil {
+                    Section {
+                        segmentsRow
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                }
                 // 안드로이드 SettingsScreen 「계정과 약관」 — 계정 일은 따로 된 「내 계정」 화면에(손님이면 그 자리에 로그인 화면)
                 Section {
                     Text("출석·달란트, 구독, 결제 내역, 문의 내역, 고객지원은 계정 화면에 있어요.")
@@ -142,11 +153,15 @@ struct SettingsView: View {
                 // 입구는 내 계정 「구독」 칸의 「🎟️ 선물권·초대권 코드가 있으세요?」(2026-12-19 사용자 결정으로 iOS 에도 되살림).
 
                 Section {
-                    Picker("밝기 모드", selection: $theme) {
-                        ForEach(AppTheme.options, id: \.0) { v, label in Text(label).tag(v) }
+                    // 밝기 모드 — 글자 크기와 같은 나란한 세 칸(2026-12-24, 예전엔 시스템 segmented Picker). 식별자 settings.theme.<값>
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("밝기 모드").font(.body.weight(.medium)).foregroundStyle(Bq.title)
+                        SettingSegments(items: AppTheme.options.map { (id: $0.0, label: $0.1) },
+                                        selected: AppTheme.selected(theme),
+                                        idPrefix: "settings.theme",
+                                        pick: { theme = $0 })
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("밝기 모드")
+                    .padding(.vertical, 4)
                     Text("시스템을 고르면 휴대폰의 밝기 설정을 따라가요.").font(.footnote).foregroundStyle(Bq.muted)
                     // 안드로이드 SettingsScreen — 「글자 크기」 나란한 세 칸(보통·크게·아주 크게) + 「이 기기에만 저장돼요.」
                     VStack(alignment: .leading, spacing: 8) {
@@ -334,6 +349,11 @@ enum AppTheme {
     static let key = "theme"
     static let system = "system"
     static let options: [(String, String)] = [("light", "라이트"), ("dark", "다크"), ("system", "시스템")]
+
+    /// 저장값이 고르고 있는 칸 — 모르는 값은 「시스템」(scheme 이 nil 을 주는 것과 같은 뜻)
+    static func selected(_ raw: String) -> String {
+        options.contains(where: { $0.0 == raw }) ? raw : system
+    }
 
     static func scheme(_ raw: String) -> ColorScheme? {
         switch raw {

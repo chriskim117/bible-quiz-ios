@@ -413,12 +413,17 @@ struct QuizView: View {
     /// 처음 뜬 카드 — 두 번째 카드부터는 늘 화면 안으로 따라간다
     @State private var firstCard: String?
     @ObservedObject private var onboarding = Onboarding.shared
+    /// 첫 채점 전 손님에게는 모드 전환·출제 범위를 숨긴다(FirstRun.quizControlsVisible, 2026-12-24)
+    @ObservedObject private var firstRun = FirstRun.shared
+    @ObservedObject private var auth = AuthModel.shared
     @Environment(\.dismiss) private var dismiss
     /** 오답 다시 풀기처럼 다른 화면이 띄운 퀴즈 — 바깥이 NavigationStack 을 준다 */
     private let embedded: Bool
     /** 홈 안의 퀴즈(안드로이드 HomeScreen → QuizScreen) — 머리줄·위아래 칸을 함께 그리고 내비게이션 막대를 숨긴다 */
     private let home: QuizHomeSlots?
     private let focusFirst: Bool
+    /// 절을 집어 들어온 진입인가(깊은 링크·다시 풀기·모임 목표…) — 그러면 첫 실행이어도 모드·범위를 숨기지 않는다
+    private let hasEntry: Bool
     private static let cardAnchor = "quiz.cardAnchor"
 
     /// embedded: 바깥이 NavigationStack 을 줄 때 true(홈에서 띄운 퀴즈·오답 다시 풀기). 주지 않으면 entry 가 있을 때만 true.
@@ -430,6 +435,7 @@ struct QuizView: View {
         self.home = home
         self.embedded = home != nil || (embedded ?? (entry != nil))
         focusFirst = focusFirstCard ?? QuizFocus.firstCard(entry)
+        hasEntry = entry != nil
     }
 
     var body: some View {
@@ -485,16 +491,19 @@ struct QuizView: View {
 
     /// 빈칸/암송 전환·출제 범위 — 안드로이드 QuizScreen Controls 처럼 어느 진입이든 늘 보인다(2026-12-19 「iOS 는 안드와 같게」).
     /// 예전엔 다시 풀기·암송하기·고른 절 진입에서 숨겼다(56c69823 의 에이전트 판단, 사용자 결정 기록 없음). 바꾸면 첫 문제의 진입은 버리고 평소 출제(QuizModel.setMode·setScope)
+    /// 예외 하나(2026-12-24 사용자 지시): 아직 한 번도 채점받지 않은 손님의 평소 출제 — FirstRun.quizControlsVisible 이 가른다
     static func showsControls(entry: QuizEntry?) -> Bool { true }
 
+    /// 모드 두 칸 — 「함께」의 큰 단추(TogetherSegments)와 같은 모양(2026-12-24 시안 A). 식별자는 quiz.mode.quiz · quiz.mode.recite
+    static let modeItems: [(id: String, label: String)] = [("quiz", "빈칸 퀴즈"), ("recite", "암송 모드")]
+
     @ViewBuilder private var controls: some View {
-        Picker("모드", selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } })) {
-            Text("빈칸 퀴즈").tag("quiz")
-            Text("암송 모드").tag("recite")
+        if FirstRun.quizControlsVisible(loggedIn: auth.user != nil, answered: firstRun.answered, hasEntry: hasEntry, recite: model.mode == "recite") {
+            TogetherSegments(items: Self.modeItems,
+                             selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } }),
+                             idPrefix: "quiz.mode")
+            scopePicker
         }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("quiz.mode")
-        scopePicker
     }
 
     /// 새 카드가 뜨면 화면 안으로 — 처음 연 문제는 집어 들어온 진입일 때만(늦게 차오르는 위쪽 칸에 밀리지 않게 몇 번 더), 두 번째부터는 늘

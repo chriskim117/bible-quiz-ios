@@ -197,6 +197,23 @@ final class GardenTests: XCTestCase {
         XCTAssertEqual(DecorText.bought(star, place: "garden"), "금빛 별 장식을 놓았어요")
     }
 
+    /// 꾸미기 설명 줄이기(2026-12-24) — 첫 줄만 보이고 나머지는 「자세히」, 기본 접힘
+    func testDecorDetailFoldedByDefault() {
+        XCTAssertFalse(DecorText.detailOpenDefault, "처음에는 접혀 있다")
+        XCTAssertEqual(DecorText.detailToggleLabel(open: false), "자세히")
+        XCTAssertEqual(DecorText.detailToggleLabel(open: true), "접기")
+        XCTAssertEqual(DecorText.lead("garden"), "달란트로 정원에 풀과 꽃을 심을 수 있어요.")
+        XCTAssertEqual(DecorText.lead("meadow"), "출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요.")
+        XCTAssertEqual(DecorText.lead("stones"), "달란트로 들판에 풀과 꽃을 심을 수 있어요.")
+        XCTAssertEqual(DecorText.detail("garden", affordable: 3),
+                       "출석 +50 · 퀴즈 1문제 +10 — 보통 하루 150쯤 모여요. 지금 살 수 있는 것 3개. 새 장식은 크기와 간격에 맞춰 놓여요. 많이 놓으면 일부 겹칠 수 있어요.")
+        XCTAssertEqual(DecorText.detail(XmasRoom.place, affordable: 0),
+                       "출석 +50 · 퀴즈 1문제 +10 — 보통 하루 150쯤 모여요. 지금 살 수 있는 것 0개. 장식은 트리의 정해진 자리에 걸려요.")
+        for place in ["garden", "season", "meadow", "stones", XmasRoom.place] {
+            XCTAssertFalse(DecorText.lead(place).contains("하루 150"), "첫 줄에 긴 설명이 섞이지 않는다 — \(place)")
+        }
+    }
+
     func testDecorShareDecodesAndNextPathIsLocal() throws {
         let s = try JSONDecoder().decode(DecorShareInfo.self, from: data(#"{"place":"garden","placeName":"말씀의 절기 정원"}"#))
         XCTAssertEqual(s.placeName, "말씀의 절기 정원")

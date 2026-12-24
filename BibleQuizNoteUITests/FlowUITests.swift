@@ -55,10 +55,12 @@ final class FlowUITests: XCTestCase {
 
     func testReciteHintAndSubmit() {
         let app = XCUIApplication()
-        app.launchArguments = ["-startTab", "quiz", "-onboarded", "YES"]
+        // 첫 채점 전 손님에게는 모드 전환을 숨긴다(12-24) — 앞선 시험이 남긴 저장값과 무관하게 「첫 채점을 지난 기기」로 연다
+        app.launchArguments = ["-startTab", "quiz", "-onboarded", "YES", "-firstRun.answered", "YES"]
         app.launch()
-        let recite = app.segmentedControls.buttons["암송 모드"]
-        XCTAssertTrue(recite.waitForExistence(timeout: 30))
+        // 모드 전환은 떨어진 알약 둘(「함께」 단추 시안 A, 12-24) — 예전엔 segmentedControls 였다
+        let recite = app.buttons["quiz.mode.recite"]
+        XCTAssertTrue(recite.waitForExistence(timeout: 30), "암송 모드 단추가 없다")
         recite.tap()
 
         let hint = app.buttons["recite.hintButton"]
