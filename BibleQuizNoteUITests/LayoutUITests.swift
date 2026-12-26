@@ -135,7 +135,7 @@ final class LayoutUITests: XCTestCase {
     private static let member = ["-uiFixture", "member", "-onboarded", "YES"]
 
     func testZMemberScreens() {
-        // 회원 대역의 문제는 「소리로 듣기」를 이미 들은 구독 회원 꼴이다 — 비활성 단추와 절반 안내 상자까지 폭을 잰다
+        // 회원 대역의 문제는 「소리로 듣기」를 이미 들은 구독 회원 꼴이다 — 「다시 듣기」 단추(들은 뒤에도 누를 수 있다)와 절반 안내 상자까지 폭을 잰다
         let home = open("member-home", Self.member + ["-startTab", "home"])
         XCTAssertTrue(home.descendants(matching: .any)["quiz.listen.half"].waitForExistence(timeout: 5) || home.staticTexts["소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요."].exists,
                       "회원 홈 문제에 「소리로 듣기」 절반 안내 상자가 없다")

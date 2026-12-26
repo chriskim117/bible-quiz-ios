@@ -225,6 +225,27 @@ final class ParityG1Tests: XCTestCase {
         XCTAssertFalse(QuizRestart.afterCancel(wanted: false), "화면이 그냥 사라진 것이면 다시 걸지 않는다")
     }
 
+    /// 화면의 .task 가 전환 도중 취소돼도(정원 「첫 구절 심으러 가기」 — 새 판 + 탭 이동) 출제는 끝까지 간다.
+    /// kick() 이 띄운 출제는 부른 쪽 Task 의 취소를 물려받지 않는다(1.2.7(44) 실기기 재신고, 2026-12-26 밤)
+    @MainActor
+    func testKickSurvivesCallerCancellation() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingURLProtocol.self]
+        let api = ApiClient(origin: URL(string: "https://example.invalid")!, session: URLSession(configuration: config), warmPath: nil)
+        let model = QuizModel(api: api, drafts: nil)
+        // 화면의 .task 를 흉내 — kick 을 부르고 곧바로 취소된다
+        let viewTask = Task { @MainActor in model.kick() }
+        viewTask.cancel()
+        await viewTask.value
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(model.hasStarted, "부른 쪽이 취소돼도 출제는 돌고 있어야 한다 — 취소 갈래로 물러나면 로딩에서 멈춘다")
+        XCTAssertEqual(model.state, .loading)
+        // 다시 불려도(onAppear) 한 번만 받는다
+        model.kick()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(model.hasStarted)
+    }
+
     // MARK: R1-04 — 인증서 공유 임시 파일
 
     func testCertLeftoverFileUsesStagedWhenItemCleared() {
