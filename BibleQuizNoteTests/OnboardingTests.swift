@@ -71,7 +71,7 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(reopened.isSeen(.journeyFirst))
         XCTAssertTrue(d.bool(forKey: "onboarding.seeded.2"), "다시 보기 뒤 seed 가 기록을 덮지 않게")
         XCTAssertEqual(OnboardingIntroView.limitLine(nil), nil)
-        XCTAssertEqual(OnboardingIntroView.limitLine(true), "하루 3구절씩 무료예요.")
+        XCTAssertEqual(OnboardingIntroView.limitLine(true), "하루 10구절씩 무료예요.")
     }
 
     /// 화면에 붙인 키(안드로이드 ScreenHint·rememberHint 자리와 같은 22곳) — 모두 공용 안내로 풀리고, 22종을 빠짐없이 덮는다

@@ -4,8 +4,8 @@ import Foundation
 ///
 /// 예전 첫 실행은 알림 권한 → 오픈 이벤트 전체 화면 → 8단계 환영 안내 → 첫 문제 순으로 창이 세 겹이었다(12-21 운영 DB: 새 기기 13대 중 답 3·로그인 시작 1).
 /// 이제 이 기기가 **처음 답하기 전**에는 아무 창도 띄우지 않는다:
-///  - 환영 안내: 첫 답(맞든 틀리든)을 낸 뒤.
-///  - 오픈 이벤트 전체 화면(손님): 처음 **맞힌** 뒤. 회원은 예전처럼 바로.
+///  - 환영 안내: 자동으로 띄우지 않는다(2026-12-26) — 첫 답 때 본 것으로 적고, 설정 「앱 사용법 다시 보기」로만 뜬다.
+///  - 오픈 이벤트 전체 화면·홈 팝업(손님): 맞힌 적이 있고 **세 번째 답** 뒤(2026-12-26, 예전엔 처음 맞힌 바로 뒤). 회원은 예전처럼 바로.
 ///  - 알림 권한: 처음 맞힌 뒤, 다른 창(이벤트·환영 안내·팝업)이 모두 닫혔을 때 한 번(PushFirstRun 이 한 번만 묻는다).
 ///
 /// 저장은 UserDefaults `firstRun.answered`·`firstRun.correct`. 이 판을 처음 받는 기존 사용자(환영 안내를 이미 봤거나 알림을 이미 물은 기기)는
@@ -15,9 +15,14 @@ final class FirstRun: ObservableObject {
     static let shared = FirstRun()
     static let answeredKey = "firstRun.answered"
     static let correctKey = "firstRun.correct"
+    static let gradedKey = "firstRun.graded"
+    /// 이벤트·홈 팝업은 이만큼 답한 뒤에
+    nonisolated static let popupAfter = 3
 
     @Published private(set) var answered: Bool
     @Published private(set) var correct: Bool
+    /// 채점받은 횟수 — popupAfter 까지만 센다
+    @Published private(set) var graded: Int
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -25,7 +30,9 @@ final class FirstRun: ObservableObject {
         let legacy = defaults.bool(forKey: Onboarding.introKey) || defaults.bool(forKey: "push.autoAsked")
         let a = Self.initial(stored: Self.stored(defaults, Self.answeredKey), legacyUser: legacy)
         let c = Self.initial(stored: Self.stored(defaults, Self.correctKey), legacyUser: legacy)
-        answered = a; correct = c
+        let g = Self.initialGraded(stored: defaults.object(forKey: Self.gradedKey) == nil ? nil : defaults.integer(forKey: Self.gradedKey), correct: c)
+        answered = a; correct = c; graded = g
+        defaults.set(g, forKey: Self.gradedKey)
         defaults.set(a, forKey: Self.answeredKey); defaults.set(c, forKey: Self.correctKey)
     }
 
@@ -36,8 +43,10 @@ final class FirstRun: ObservableObject {
 
     /// 순수 판정(시험용) — 저장값이 없을 때 기존 사용자면 지난 것으로
     nonisolated static func initial(stored: Bool?, legacyUser: Bool) -> Bool { stored ?? legacyUser }
-    /// 순수 판정(시험용) — 손님의 이벤트 전체 화면은 처음 맞힌 뒤에만. 회원은 그대로
-    nonisolated static func popupAllowed(loggedIn: Bool, correct: Bool) -> Bool { loggedIn || correct }
+    /// 순수 판정(시험용) — 손님의 이벤트 전체 화면·팝업은 맞힌 적이 있고 세 번 답한 뒤에만. 첫 정답 뒤에는 알림 안내 하나만 뜬다. 회원은 그대로
+    nonisolated static func popupAllowed(loggedIn: Bool, correct: Bool, graded: Int) -> Bool { loggedIn || (correct && graded >= popupAfter) }
+    /// 순수 판정(시험용) — 횟수가 없는 저장(이 판 전부터 쓰던 기기)은 이미 맞혔으면 다 센 것으로
+    nonisolated static func initialGraded(stored: Int?, correct: Bool) -> Int { stored ?? (correct ? popupAfter : 0) }
     /// 순수 판정(시험용) — 알림 권한을 지금 물어도 되는가
     nonisolated static func pushAskReady(correct: Bool, introSeen: Bool, overlayOpen: Bool) -> Bool { correct && introSeen && !overlayOpen }
     /// 순수 판정(시험용) — 퀴즈의 「빈칸 퀴즈·암송 모드」 전환과 출제 범위를 보이는가(2026-12-24 「홈 첫 화면 덜어내기」).
@@ -49,6 +58,7 @@ final class FirstRun: ObservableObject {
 
     /// 채점 결과를 받을 때마다 부른다 — 한 번 참이 되면 그대로
     func record(isCorrect: Bool) {
+        if graded < Self.popupAfter { graded += 1; defaults.set(graded, forKey: Self.gradedKey) }
         if answered && (correct || !isCorrect) { return }
         answered = true
         if isCorrect { correct = true }

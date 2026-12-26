@@ -29,24 +29,28 @@ final class FlowUITests: XCTestCase {
         // 빈칸마다 첫 보기를 고른다(맞고 틀림은 상관없다 — 채점 흐름만 본다)
         let first = app.buttons["quiz.choice.0.0"]
         XCTAssertTrue(first.waitForExistence(timeout: 30), "문제가 뜨지 않았다")
+        // 빈칸이 하나면 보기를 누르는 것이 곧 제출이다(2026-12-26) — 제출 단추는 빈칸이 둘 이상일 때만 누른다
+        let several = app.buttons["quiz.choice.1.0"].exists
         var no = 0
-        while app.buttons["quiz.choice.\(no).0"].exists {
+        while app.buttons["quiz.choice.\(no).0"].exists, no == 0 || several {
             app.buttons["quiz.choice.\(no).0"].tap()
             no += 1
         }
         XCTAssertGreaterThan(no, 0)
         shot("quiz-picked")
 
-        let submit = app.buttons["quiz.submit"]
-        XCTAssertTrue(submit.isEnabled, "보기를 다 골랐는데 채점 단추가 꺼져 있다")
-        submit.tap()
+        if several {
+            let submit = app.buttons["quiz.submit"]
+            XCTAssertTrue(submit.isEnabled, "보기를 다 골랐는데 채점 단추가 꺼져 있다")
+            submit.tap()
+        }
 
         XCTAssertTrue(app.descendants(matching: .any)["quiz.result"].waitForExistence(timeout: 30), "채점 결과가 뜨지 않았다")
         shot("quiz-result")
 
         // 처음 맞히면 알림 사전 안내 창이 어느 화면에서든 뜬다(12-23 「어느 탭에서든 바로 묻기」) — 첫 문제가 창세기 1:1 로 고정돼
         // 첫 보기가 정답일 때가 생겼다. 창을 닫고 이어 간다(언제 뜨는가는 GrowthTests.testPushPrimeOnlyBeforeSystemPrompt 가 잠근다)
-        let prime = app.alerts["내일 이 시간에 다음 말씀 문제를 보내 드릴까요?"]
+        let prime = app.alerts.matching(NSPredicate(format: "label CONTAINS %@", "다음 말씀 문제를 보내 드릴까요?")).firstMatch
         if prime.waitForExistence(timeout: 3) { prime.buttons["다음에"].tap() }
 
         // 안내 창이 3초보다 늦게 뜨면 「다음」이 가려져 못 누른다(12-24 CI 에서 한 번 — not hittable). 누를 수 있을 때까지 기다리며 늦게 뜬 창은 닫는다.

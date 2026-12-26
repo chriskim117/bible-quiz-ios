@@ -94,7 +94,7 @@ enum PromoRules {
     static let checking = "정답을 확인하고 있어요…"
     static let signup = "가입하고 한 달 무료 받기"
     /// 손님이 처음 맞힌 바로 뒤 전체 화면 맨 위 한 줄(2026-12-23 광고 대책 — 이미 맞힌 사람에게 「하나만 맞히면」만 보이던 것). 안드로이드 PromoRules.JUST_CORRECT_*
-    static let justCorrectTitle = "🎉 방금 첫 문제를 맞혔어요"
+    static let justCorrectTitle = "🎉 말씀 문제를 맞혔어요"
     static let justCorrectBody = "가입하면 오늘 맞힌 기록이 그대로 남아요."
     /// 순수 판정(시험용) — 손님이고, 이 기기가 처음 맞혔고, 가입 단추를 보이는 화면일 때만
     static func showJustCorrect(loggedIn: Bool, firstCorrect: Bool, signupShown: Bool) -> Bool { !loggedIn && firstCorrect && signupShown }

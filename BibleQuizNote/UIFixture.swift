@@ -22,7 +22,9 @@ enum UIFixture {
             json = #"{"loggedIn":true,"userCode":"UIFIXTURE","premium":false,"flock":{"sheep":0,"lambs":0,"flock":[]},"stage":{"label":"첫 양을 기다려요","next":{"label":"첫 양이 왔어요","remaining":1}}}"#
         case "/api/meadow/decor":
             let place = query.split(separator: "&").first { $0.hasPrefix("place=") }.map { String($0.dropFirst(6)) } ?? "garden"
-            json = "{\"premium\":false,\"place\":\"\(place)\",\"items\":[],\"placed\":[]}"
+            // 꾸미기는 누구나 무료다(2026-12-26) — 사는 목록이 회원 화면의 기본 모양이라 살 수 있는 것·모자란 것·놓은 것을 함께 준다
+            json = #"{"premium":true,"pro":true,"balance":1250,"max":40,"place":"PLACE","items":[{"id":"grass","label":"풀 포기","cost":100,"file":"grass.png","fallback":"🌿","size":9,"hint":"초장에 가장 먼저 자라는 것"},{"id":"flower","label":"들꽃","cost":200,"file":"flower.png","fallback":"🌼","size":8,"hint":"솔로몬의 영광보다 고운 백합화"},{"id":"olive","label":"감람나무","cost":3000,"file":"olive.png","fallback":"🌳","size":20,"hint":"하나님의 집에 있는 푸른 감람나무"}],"placed":[{"id":"d1","itemId":"grass","x":30,"y":70},{"id":"d2","itemId":"flower","x":62,"y":78}]}"#
+                .replacingOccurrences(of: "PLACE", with: place)
         case "/api/garden/summary":
             // 심은 말씀이 있는 정원 — 「단계별로 보기」·내 정원·복습 줄은 심은 말씀이 있어야 그려진다(12-26: 빈 정원만 찍혀 이 카드들이 검수에서 빠져 있었다)
             json = #"""

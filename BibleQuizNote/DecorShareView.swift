@@ -91,7 +91,7 @@ struct DecorShareView: View {
                             Task { if let next = await model.join() { go(next) } }
                         }
                         if let e = model.error { Text(e).font(.body).foregroundStyle(Bq.body) }
-                        Text("가입 후 무료로 말씀을 풀고 정원을 가꿔 보세요. 달란트 장식 꾸미기는 구독 회원 기능이에요. 새로 가입하면 초대한 친구의 초장에 함께 연결돼요.")
+                        Text("가입 후 무료로 말씀을 풀고 정원을 가꿔 보세요. 퀴즈로 모은 달란트로 장식도 놓을 수 있어요. 새로 가입하면 초대한 친구의 초장에 함께 연결돼요.")
                             .font(.body).foregroundStyle(Bq.muted)
                     }
                     GardenTextLink(title: "먼저 무료 말씀 퀴즈 둘러보기") { go("/") }

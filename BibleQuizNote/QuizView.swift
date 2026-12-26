@@ -289,6 +289,18 @@ final class QuizModel: ObservableObject {
         state = .question(quiz, answers: answers, submitting: false, note: nil)
     }
 
+    /// 화면에서 보기를 눌렀다 — 빈칸이 하나뿐이면 그대로 채점한다(2026-12-26, 안드로이드 pick). 실패하면 고른 답이 남아 제출 단추로 다시 낼 수 있다
+    func pick(blank no: Int, option: String) async {
+        choose(blank: no, option: option)
+        guard case .question(let quiz, _, let submitting, _) = state, !submitting, Self.tapSubmits(quiz) else { return }
+        await submit()
+    }
+
+    /// 보기를 누르는 것이 곧 제출인가 — 빈칸이 하나뿐인 빈칸 퀴즈
+    nonisolated static func tapSubmits(_ quiz: Quiz) -> Bool { quiz.mode != "recite" && quiz.blanks?.count == 1 }
+
+    static let tapSubmitsText = "맞는 말을 누르면 바로 채점해요"
+
     func type(_ text: String) {
         guard case .question(let quiz, _, let submitting, _) = state, quiz.mode == "recite", !submitting else { return }
         guard text != reciteText else { return }
@@ -425,6 +437,8 @@ final class QuizModel: ObservableObject {
                 if grade.isCorrect { ReviewPrompt.afterCorrect() }
                 // 첫 실행 순서(2026-12-21, FirstRun.swift) — 첫 답·첫 정답을 기록해 환영 안내·이벤트 화면·알림 질문을 그 뒤로
                 SignupNudge.shared.record(isCorrect: grade.isCorrect) // 가입 다시 권하기(1.2.3) — FirstRun 보다 먼저(같은 순간 처음 맞힘을 함께 센다)
+                // 환영 안내는 자동으로 띄우지 않는다(2026-12-26) — 첫 답 때 본 것으로 적어, 이것을 기다리는 안내 카드·알림 질문이 막히지 않게 한다
+                if !FirstRun.shared.answered { Onboarding.shared.dismissIntro() }
                 FirstRun.shared.record(isCorrect: grade.isCorrect)
             } else {
                 state = .question(quiz, answers: answers, submitting: false, note: Self.generic)
@@ -499,6 +513,7 @@ enum QuizFocus {
 struct QuizView: View {
     @StateObject private var model: QuizModel
     @Environment(\.textScale) private var scale
+    @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @State private var card: VerseCardTarget?
     /// 문제를 푸는 중 「다음 문제」 — 고른 보기·쓴 암송이 있으면 한 번 묻는다(안드로이드 QuizScreen confirmSkip)
     @State private var confirmSkip = false
@@ -541,6 +556,7 @@ struct QuizView: View {
                     if let home { QuizHomeHeader(help: home.help, helpSettings: home.helpSettings); home.top }
                     controls
                     VStack(alignment: .leading, spacing: 16) {
+                        if !controlsVisible { firstTextSize }
                         if let n = model.todayProgress { QuizTodayProgressView(todayCount: n) }
                         content
                         skipButton
@@ -564,6 +580,8 @@ struct QuizView: View {
             // 첫 방문 안내 「첫 구절 심으러 가기」를 누르면 문제 카드로 — 홈에서는 카드가 계정 줄·쇼츠 카드 아래라 첫 화면 밖이다
             .onChange(of: onboarding.introSeen) { seen in
                 guard seen, home != nil else { return }
+                // 첫 답 때 조용히 본 것으로 적힌 경우에는 결과 화면이 스스로 자리를 맞춘다
+                if case .result = model.state { return }
                 Task {
                     try? await Task.sleep(nanoseconds: 80_000_000)
                     withAnimation { proxy.scrollTo(Self.cardAnchor, anchor: .top) }
@@ -589,8 +607,20 @@ struct QuizView: View {
     /// 모드 두 칸 — 「함께」의 큰 단추(TogetherSegments)와 같은 모양(2026-12-24 시안 A). 식별자는 quiz.mode.quiz · quiz.mode.recite
     static let modeItems: [(id: String, label: String)] = [("quiz", "빈칸 퀴즈"), ("recite", "암송 모드")]
 
+    private var controlsVisible: Bool {
+        FirstRun.quizControlsVisible(loggedIn: auth.user != nil, answered: firstRun.answered, hasEntry: hasEntry, recite: model.mode == "recite")
+    }
+
+    /// 첫 화면 글자 크기 고르기(2026-12-26) — 아직 채점받지 않은 손님에게만, 문제 바로 위. 설정의 「글자 크기」와 같은 값
+    private var firstTextSize: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("글자 크기").font(.body).foregroundStyle(Bq.muted)
+            TextScaleSegments(selection: $textScaleRaw)
+        }
+    }
+
     @ViewBuilder private var controls: some View {
-        if FirstRun.quizControlsVisible(loggedIn: auth.user != nil, answered: firstRun.answered, hasEntry: hasEntry, recite: model.mode == "recite") {
+        if controlsVisible {
             TogetherSegments(items: Self.modeItems,
                              selection: Binding(get: { model.mode }, set: { m in Task { await model.setMode(m) } }),
                              idPrefix: "quiz.mode")
@@ -735,7 +765,7 @@ struct QuizView: View {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         ForEach(options, id: \.self) { option in
                             let picked = answers.indices.contains(no) && answers[no] == option
-                            Button { model.choose(blank: no, option: option) } label: {
+                            Button { Task { await model.pick(blank: no, option: option) } } label: {
                                 Text(QuizBlankText.choice(option, suffix: QuizBlankText.suffix(quiz, no)))
                                     .font(.system(size: scale.bodySize - 1, weight: picked ? .semibold : .regular))
                                     .foregroundStyle(picked ? Bq.onAccent : Bq.body)
@@ -754,8 +784,15 @@ struct QuizView: View {
             if let note { Text(note).font(.callout).foregroundStyle(Bq.bad) }
 
             // 확정안 B — 이 화면의 주 단추 한 곳에만 모서리 잎
-            submitButton(title: "제출하기", submitting: submitting, enabled: !answers.contains(where: { $0 == nil }))
-                .bqButtonLeaf()
+            // 한 번 눌러 채점하는 문제는 고르기 전에 꺼진 단추 대신 할 일을 말한다. 고른 뒤(채점 중·실패)에는 단추가 나온다
+            if QuizModel.tapSubmits(quiz), answers.allSatisfy({ $0 == nil }) {
+                Text(QuizModel.tapSubmitsText).font(.body).foregroundStyle(Bq.muted)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("quiz.tapSubmits")
+            } else {
+                submitButton(title: "제출하기", submitting: submitting, enabled: !answers.contains(where: { $0 == nil }))
+                    .bqButtonLeaf()
+            }
 
             // 「소리로 듣기」(2026-12-26) — 제출 단추 바로 아래. 서버가 listen 을 준 문제에서만 그려진다(암송에는 없다)
             QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting)
@@ -868,13 +905,12 @@ struct QuizView: View {
                     .foregroundStyle(grade.isCorrect ? Bq.good : Bq.muted)
                     .accessibilityIdentifier("quiz.score")
                 if let t = QuizResultCopy.talents(grade.talents) {
-                    Text(t.badge)
+                    Text(t)
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(Bq.accentStrong)
                         .padding(.horizontal, 14).padding(.vertical, 6)
                         .background(Bq.softPanel, in: Capsule())
                         .accessibilityIdentifier("quiz.talents")
-                    if let notice = t.notice { Text(notice).font(.footnote).foregroundStyle(Bq.muted) }
                 }
                 // 「소리로 듣기」로 풀어 절반만 모였다 — 달란트를 받는 사람이 맞혔을 때만(서버가 이미 절반으로 준다)
                 if QuizListenAidRules.showsResultLine(grade) {

@@ -53,7 +53,7 @@ struct Quiz: Decodable, Equatable {
 struct ListenAid: Decodable, Equatable {
     /// 이 문제에서 이미 들었는가(이어 받은 문제)
     var used: Bool? = nil
-    /// 듣고 맞히면 달란트가 절반이 되는 사람인가(달란트가 모이는 구독 회원만 true)
+    /// 듣고 맞히면 달란트가 절반이 되는 사람인가(달란트가 모이는 사람만 true — 2026-12-26 부터 누구나)
     var half: Bool? = nil
     /// 안 듣고 / 듣고 맞혔을 때의 달란트 — 화면이 숫자를 다시 적지 않는다
     var full: Int? = nil
@@ -72,7 +72,7 @@ struct GradedBlank: Decodable, Equatable {
 struct Talents: Decodable, Equatable {
     var earned: Int? = nil
     var balance: Int? = nil
-    /** 이 사람이 달란트를 모을 수 있는가(구독 회원) — false 면 결과에 TalentCopy.noticeFree(안드로이드 Talents.canEarn) */
+    /** 이 사람이 달란트를 모을 수 있는가 — 2026-12-26 부터 누구나 true(안드로이드 Talents.canEarn) */
     var canEarn: Bool? = nil
 }
 

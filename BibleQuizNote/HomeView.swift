@@ -281,9 +281,9 @@ struct HomeView: View {
         }
         // 이벤트 전체 화면은 환영 안내를 기다리지 않는다 — 로그인 상태(손님·회원)를 읽은 뒤, 닉네임 창이 떠 있지 않을 때
         .task(id: eventTrigger) {
-            // 손님은 처음 맞힌 뒤에만(FirstRun.popupAllowed) — 문제 먼저, 맞히면 「가입하고 한 달 무료」
+            // 손님은 세 번째 답 뒤에만(FirstRun.popupAllowed) — 첫 정답 뒤에는 알림 안내 하나만
             guard auth.loaded, banners.eventPopup != nil, !banners.eventOpen, !banners.resuming, !nicknamePrompt.isPresented,
-                  FirstRun.popupAllowed(loggedIn: auth.user != nil, correct: firstRun.correct) else { return }
+                  popupAllowed else { return }
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled, !nicknamePrompt.isPresented, !banners.resuming else { return }
             banners.openEvent(loggedIn: auth.user != nil)
@@ -297,7 +297,7 @@ struct HomeView: View {
         }
         // 팝업은 조건이 갖춰진 뒤 잠깐 쉬고 연다 — 같은 순간에 열리는 다른 판(환영 안내·닉네임 창)이 먼저 자리를 잡게(안드로이드와 같은 600ms)
         .task(id: popupTrigger) {
-            guard onboarding.introSeen, auth.loaded, banners.popup != nil, !banners.popupOpen, !banners.eventOpen, !nicknamePrompt.isPresented else { return }
+            guard onboarding.introSeen, auth.loaded, popupAllowed, banners.popup != nil, !banners.popupOpen, !banners.eventOpen, !nicknamePrompt.isPresented else { return }
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled, onboarding.introSeen, !nicknamePrompt.isPresented, !banners.eventOpen else { return }
             withAnimation { banners.openPopup() }
@@ -309,7 +309,7 @@ struct HomeView: View {
             guard !Task.isCancelled, pushAskReady else { return }
             // 1.2.3(12-23): 시스템 창 앞에 사전 안내(PushPrime) — 「좋아요」일 때만 시스템 창. 이미 허용된 기기는 창 없이 등록만
             let status = PushPermission(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
-            if PushPrime.shouldShow(asked: PushPrefs.autoAsked, enabled: PushPrefs.enabled, notAsked: status == .notAsked) { PushPrimeGate.shared.show = true }
+            if PushPrime.shouldShow(asked: PushPrefs.autoAsked, enabled: PushPrefs.enabled, notAsked: status == .notAsked) { PushPrimeGate.shared.open() }
             else { await PushFirstRun.onLaunch() }
         }
         .bqAppearance()
@@ -339,7 +339,12 @@ struct HomeView: View {
     }
 
     private var popupTrigger: String {
-        "\(onboarding.introSeen)|\(auth.loaded)|\(banners.popup.map(BannerRules.key) ?? "-")|\(nicknamePrompt.isPresented)|\(banners.eventOpen)"
+        "\(onboarding.introSeen)|\(auth.loaded)|\(banners.popup.map(BannerRules.key) ?? "-")|\(nicknamePrompt.isPresented)|\(banners.eventOpen)|\(popupAllowed)"
+    }
+
+    /// 이벤트 전체 화면·홈 팝업을 띄워도 되는가 — 손님은 세 번째 답 뒤
+    private var popupAllowed: Bool {
+        FirstRun.popupAllowed(loggedIn: auth.user != nil, correct: firstRun.correct, graded: firstRun.graded)
     }
 
     private var nicknameTrigger: String {
@@ -347,7 +352,7 @@ struct HomeView: View {
     }
 
     private var eventTrigger: String {
-        "\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(banners.eventPopup.map(BannerRules.key) ?? "-")|\(banners.eventOpen)|\(banners.resuming)|\(nicknamePrompt.isPresented)|\(firstRun.correct)"
+        "\(auth.loaded)|\(auth.user?.userCode ?? "-")|\(banners.eventPopup.map(BannerRules.key) ?? "-")|\(banners.eventOpen)|\(banners.resuming)|\(nicknamePrompt.isPresented)|\(popupAllowed)"
     }
 
     /// 알림 첫 질문(2026-12-21) — 처음 맞히고, 환영 안내·이벤트 화면·팝업·닉네임 창이 모두 닫혔을 때

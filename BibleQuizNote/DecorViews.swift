@@ -414,7 +414,7 @@ struct SeasonGardenCard: View {
     var body: some View {
         // 한 그릇에 .task 를 건다 — 정원 ↔ 거실로 갈래가 바뀌어도 다시 불러오지 않게
         VStack(alignment: .leading, spacing: 0) {
-            if !model.failed, let season = model.season, season.pro == true, let decor = model.decor,
+            if !model.failed, let season = model.season, let decor = model.decor,
                model.place == XmasRoom.place, let room = XmasRoom.room(season) {
                 XmasRoomCard(model: model, season: season.season ?? SeasonInfo(), room: room, decor: decor)
             } else {
@@ -430,22 +430,15 @@ struct SeasonGardenCard: View {
                 Text("정원 배경과 장식을 불러오지 못했어요. 심은 말씀과 물주기는 아래에서 계속 이용할 수 있어요.").font(.body).foregroundStyle(Bq.body)
                 Button("정원 배경 다시 불러오기") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
             } else if let season = model.season, let decor = model.decor {
-                if season.pro != true {
-                    Text("절기 정원").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
-                    Text("정원이 계절과 절기를 따라 옷을 갈아입어요. 사순절엔 색이 빠지고, 부활절 아침엔 한꺼번에 피고, 대림절엔 등을 하나씩 켭니다.")
-                        .font(.body).foregroundStyle(Bq.muted)
-                    SubscribeCta(from: "decor") { Task { await model.load() } }
-                } else {
-                    HStack {
-                        Text("절기 정원 · \(season.season?.label ?? "")").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        if season.season?.holy != true, let n = season.next { Text("\(n.label)까지 \(n.days)일").font(.footnote).foregroundStyle(Bq.muted) }
-                    }
-                    DecorCanvas(season: season.season ?? SeasonInfo(), decor: decor)
-                    if !decor.placed.isEmpty { Text("꾸민 것 \(decor.placed.count)개").font(.footnote).foregroundStyle(Bq.muted) }
-                    DecorPanel(model: model)
-                    DecorSharePanel(model: model)
+                HStack {
+                    Text("절기 정원 · \(season.season?.label ?? "")").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if season.season?.holy != true, let n = season.next { Text("\(n.label)까지 \(n.days)일").font(.footnote).foregroundStyle(Bq.muted) }
                 }
+                DecorCanvas(season: season.season ?? SeasonInfo(), decor: decor)
+                if !decor.placed.isEmpty { Text("꾸민 것 \(decor.placed.count)개").font(.footnote).foregroundStyle(Bq.muted) }
+                DecorPanel(model: model)
+                DecorSharePanel(model: model)
             } else {
                 Text("정원 배경을 불러오는 중…").font(.body).foregroundStyle(Bq.muted)
             }
@@ -636,7 +629,7 @@ struct DecorCanvas: View {
     }
 }
 
-/// 꾸미기 — 웹 DecorPanel. 구독 전이면 잠김 안내와 예시 그림(앱 호스트는 소비 전용 문구)
+/// 꾸미기 — 웹 DecorPanel. 누구나 무료다(2026-12-26)
 struct DecorPanel: View {
     @ObservedObject var model: DecorModel
     /// 긴 설명 펼침 — 기본 접힘(DecorText.detailOpenDefault), 「자세히」/「접기」
@@ -647,32 +640,7 @@ struct DecorPanel: View {
             Text(model.message ?? "장식을 불러오지 못했어요.").font(.body).foregroundStyle(Bq.body)
             Button("장식 다시 불러오기") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
         } else if let d = model.decor {
-            if d.premium != true { locked } else { panel(d) }
-        }
-    }
-
-    private var locked: some View {
-        let preview: (String, String) = model.place == XmasRoom.place ? ("xmas", "예시 화면: 성탄 거실의 큰 트리가 전구와 별, 방울, 양말, 촛불로 꾸며진 모습")
-            : model.place == "meadow" ? ("meadow", "예시 화면: 양과 나무, 바위와 들꽃, 등불로 가득 꾸며진 초장")
-            : model.place == "stones" ? ("stones", "예시 화면: 다시 세운 돌 들판이 나무와 풀꽃으로 꾸며진 모습")
-            : ("season", "예시 화면: 절기 정원이 제철 꽃과 장식으로 꾸며진 모습")
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(DecorText.title(model.place)).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
-            (Text("지금은 달란트가 모이지 않아요.").bold().foregroundColor(Bq.title)
-                + Text(" 달란트는 이용권이 있는 계정에서 쌓여요. \(DecorText.hint(model.place))").foregroundColor(Bq.muted))
-                .font(.body)
-            SubscribeCta(from: "decor") { Task { await model.load() } }
-            // 채우기(scaledToFill) 그림은 받은 칸보다 크게 자기 크기를 알린다 — 그대로 두면 화면보다 넓어져 카드·글이 좌우로 넘쳤다(12-26 실기기 신고).
-            // 칸 크기는 빈 색이 정하고 그림은 그 위에 얹어 잘라 낸다
-            Color.clear
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .overlay { GardenRemoteImage(path: "/previews/\(preview.0)-example.webp") }
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line, lineWidth: 1))
-                .accessibilityLabel(preview.1)
-            Text("이렇게 가득 꾸밀 수 있어요 · 실제 화면 예시").font(.body).foregroundStyle(Bq.muted)
+            panel(d)
         }
     }
 

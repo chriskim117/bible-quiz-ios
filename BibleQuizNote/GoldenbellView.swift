@@ -91,9 +91,7 @@ final class GoldenbellModel: ObservableObject {
     @Published var answerPending = false
     @Published var busy = false
     @Published var notice: String?
-    @Published var limitHit = false
     @Published var records: [GroupGoldenbellRecord]?
-    @Published var subscribed: Bool?
 
     private var poll: Task<Void, Never>?
     private var generation = 0
@@ -107,10 +105,7 @@ final class GoldenbellModel: ObservableObject {
         guard !started else { return }
         started = true
         if let room = GoldenbellResume.room, GoldenbellText.validCode(room) { connect(room, mine: generation) }
-        async let me = ApiClient.shared.get("/api/auth/me")
         async let rec = GroupApi.get("/api/goldenbell/records")
-        // 조회 실패는 「모름」(nil)으로 둔다 — 구독 회원에게 「구독부터」를 보이지 않는다(2026-12-06). 무료면 만들 때 서버가 403 으로 막는다
-        if let m = GroupApi.decode(MeResponse.self, await me) { subscribed = m.user?.plan != nil }
         if let r = GroupApi.decode(GoldenbellRecordsReply.self, await rec), r.group == true { records = r.records ?? [] }
     }
 
@@ -196,12 +191,10 @@ final class GoldenbellModel: ObservableObject {
         let roomCode = body["code"] as? String
         switch r {
         case .ok:
-            limitHit = false
             if let c = roomCode, (body["action"] as? String) != "join" { await refresh(c, mine: mine) }
             return (true, r)
-        case .http(let status, _):
+        case .http:
             notice = GroupApi.message(r, "실패했어요")
-            if status == 403 && GroupApi.code(r) == "PREMIUM_REQUIRED" { limitHit = true }
             return (false, nil)
         case .network:
             notice = "연결이 끊겼어요. 접수 상태를 확인한 뒤 다시 시도해주세요."
@@ -213,7 +206,6 @@ final class GoldenbellModel: ObservableObject {
     private func beginRoom() -> Int {
         leave()
         busy = true
-        limitHit = false
         return generation
     }
 
@@ -418,11 +410,9 @@ struct GoldenbellLobby: View {
         }
         GroupCard {
             Text("진행자로 방 만들기").bold().frame(maxWidth: .infinity)
-            Text(model.subscribed == true ? "구독 이용 중 — 바로 방을 만들 수 있어요" : "방 만들기는 베이직 구독부터예요")
+            // 손님이 누르면 서버가 「로그인이 필요해요」를 돌려주고 위쪽 안내로 보인다
+            Text("로그인한 회원이면 누구나 무료로 열 수 있어요")
                 .font(.subheadline).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
-            // 앱은 판매하지 않는다 — 한도 문장만(SubscriptionLimitNotice goldenbell 본문)
-            if model.limitHit { GroupNote(text: "골든벨 방 열기는 베이직 구독부터예요. 참여는 코드만 있으면 돼요.") }
-            if model.subscribed == false || model.limitHit { SubscribeCta(from: "goldenbell").frame(maxWidth: .infinity) }
             Toggle("이번 주 모임 목표 장에서만 출제", isOn: $useGoal).tint(Bq.accent)
             Button("새 골든벨 열기") { Task { await model.create(useGoal: useGoal) } }
                 .buttonStyle(SecondaryButtonStyle()).disabled(model.busy)
@@ -490,6 +480,15 @@ struct GoldenbellRoomView: View {
         }
         if let g = gb, let q = g.question, g.stateValue != "lobby" { question(g, q) }
         if gb?.stateValue == "ended" { GroupLink("골든벨 나가기") { model.leave() } }
+        // 참가자가 다음 방을 여는 사람이 되게(2026-12-26, 웹·안드로이드와 같은 문구) — 긴 점수판 위에
+        if gb?.stateValue == "ended", model.role == "player" {
+            GroupCard("우리 모임에서도 열어 보세요") {
+                Text("로그인한 회원이면 누구나 무료로 방을 열 수 있어요. 참가자는 설치도 가입도 없이 휴대폰으로 들어와요.")
+                Button("골든벨 방 열기") { model.leave() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("goldenbell.openOurs")
+            }
+        }
         if let g = gb, !(g.players ?? []).isEmpty { board(g) }
     }
 

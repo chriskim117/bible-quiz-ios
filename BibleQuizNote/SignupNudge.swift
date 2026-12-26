@@ -79,7 +79,29 @@ struct SignupNudgeCard: View {
 
 /// 알림 사전 안내(2026-12-23, 1.2.3) — 안드로이드 PushPrime.kt 와 같은 문구. 「좋아요」일 때만 시스템 창을 연다.
 enum PushPrime {
-    static let title = "내일 이 시간에 다음 말씀 문제를 보내 드릴까요?"
+    /// 약속하는 시각(2026-12-26, 안드로이드 PushPrime.promise 와 같은 규칙) — 화면이 말한 그 시각을 저장한다.
+    /// 조용한 시간(21시~9시)에는 보내지 않으므로 그때는 실제로 갈 시각을 말한다. 서버 계약: PUT /api/notify/daily-quiz promise
+    struct Promise: Equatable {
+        let hour: Int
+        let minute: Int
+        let tomorrow: Bool
+        let title: String
+        var body: [String: Any] { ["enabled": true, "hour": hour, "minute": minute, "promise": tomorrow ? "tomorrow" : "today"] }
+    }
+
+    /// 순수 판정(시험용) — 한국 시각 hour:minute 에 물을 때. 발송이 15분 칸이라 내림한다
+    static func promise(hour: Int, minute: Int) -> Promise {
+        if hour < 9 { return Promise(hour: 9, minute: 0, tomorrow: false, title: "오늘 아침 9시에 다음 말씀 문제를 보내 드릴까요?") }
+        if hour >= 21 { return Promise(hour: 20, minute: 0, tomorrow: true, title: "내일 저녁 8시에 다음 말씀 문제를 보내 드릴까요?") }
+        return Promise(hour: hour, minute: minute / 15 * 15, tomorrow: true, title: "내일 이 시간에 다음 말씀 문제를 보내 드릴까요?")
+    }
+
+    static func promiseNow(_ now: Date = Date()) -> Promise {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Seoul") ?? .current
+        let c = cal.dateComponents([.hour, .minute], from: now)
+        return promise(hour: c.hour ?? 9, minute: c.minute ?? 0)
+    }
     static let body = "하루 한 번, 오늘처럼 짧은 문제 하나를 알림으로 보내 드려요. 시간은 설정에서 언제든 바꾸거나 끌 수 있어요."
     static let yes = "좋아요"
     static let later = "다음에"
@@ -93,4 +115,11 @@ enum PushPrime {
 final class PushPrimeGate: ObservableObject {
     static let shared = PushPrimeGate()
     @Published var show = false
+    /// 창이 말한 약속 — 「좋아요」가 이 시각을 저장한다
+    private(set) var promise = PushPrime.promiseNow()
+
+    func open() {
+        promise = PushPrime.promiseNow()
+        show = true
+    }
 }

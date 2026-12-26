@@ -49,6 +49,9 @@ struct TalentsReply: Decodable, Equatable {
     var balance: Int
     var attendedToday: Bool
     var premium: Bool
+    /// 달란트가 모이는가 — 2026-12-26 부터 누구나 true. 값이 없던 서버면 구독 여부로 읽는다
+    var canEarn: Bool? = nil
+    var earns: Bool { canEarn ?? premium }
     var remaining: Remaining
 }
 
@@ -213,12 +216,12 @@ enum AccountLink {
     }
 }
 
-/// 웹 lib/constants.ts TALENT_NOTICE · TALENT_NOTICE_FREE (안드로이드 Account.kt TalentCopy 와 같은 문장)
+/// 웹 lib/constants.ts TALENT_NOTICE (안드로이드 Account.kt TalentCopy 와 같은 문장)
 enum TalentCopy {
     /// 달란트는 꾸미기 전용(2026-12-09)
     static let notice = "달란트로 초장·다시 세운 돌·절기 정원을 꾸며요 · 현금이나 유료 기능에는 쓸 수 없어요"
-    /// 초대 보상은 무료 이용자도 받는다(계약 talent-rewards-contract 2026-12-09)
-    static let noticeFree = "달란트는 구독 회원부터 모여요 · 친구 초대·오류 제보 보상은 누구나 받아요"
+    /// 초장 안내 뒤에 붙는 말 — 누구나 모은다(2026-12-26, 안드로이드 FOR_EVERYONE)
+    static let forEveryone = "달란트는 누구나 무료로 모을 수 있어요"
     /// 초장 초대 카드 아래 한 줄
     static let inviteReward = "친구가 링크로 들어오면 나와 친구 모두 +1000, 가입하면 모두 +3000 달란트 (들어온 보상은 하루 5명까지)"
     /// 초대받은 사람의 환영 안내에 덧붙이는 줄 — 서버 claim 응답 reward 가 계약 금액과 같을 때만(안드로이드 TalentCopy.inviteGiftLine)
@@ -234,7 +237,7 @@ enum TalentCopy {
     static let moreWaysTitle = "더 받는 법"
     static let moreWays = "연속 출석 7일 +300 · 30일 +1500 / 암송 완성 +100 / 모임 첫 글 +30 · 릴레이·골든벨 +50 · 우승 +300 / 여정 완주 +1000 · 절기 완주 +2000"
     static func earnLine(_ t: TalentsReply) -> String {
-        t.premium
+        t.earns
             ? (t.attendedToday ? "오늘 출석으로 50 달란트가 쌓였어요." : "출석하면 50 달란트가 쌓이고 그날이 출석표에 남아요.")
             : (t.attendedToday ? "오늘 출석이 기록에 남았어요 — 기록 화면의 출석표에서 볼 수 있어요." : "출석하면 그날이 기록에 남아요 — 기록 화면의 출석표에서 볼 수 있어요.")
     }
@@ -707,8 +710,8 @@ struct AttendanceTalentsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Label("\(talents.balance.formatted()) 달란트", systemImage: "circle.circle.fill")
                         .font(.headline).foregroundStyle(Bq.amberFg)
-                    // lib/talents/attendance-promise earnLine — 무료에게는 적지 않는다
-                    if talents.premium { Text("출석 +50 · 퀴즈 1문제 +10").font(.footnote).foregroundStyle(Bq.muted) }
+                    // lib/talents/attendance-promise earnLine — 적립되는 사람에게만(2026-12-26 부터 누구나)
+                    if talents.earns { Text("출석 +50 · 퀴즈 1문제 +10").font(.footnote).foregroundStyle(Bq.muted) }
                 }
                 Spacer()
                 if talents.attendedToday {
@@ -717,7 +720,7 @@ struct AttendanceTalentsView: View {
                         .background(Bq.softPanel, in: Capsule())
                 } else {
                     Button(action: attend) {
-                        Text(busy == "attend" ? "출석 중..." : (talents.premium ? "출석 체크 +50" : "출석 체크"))
+                        Text(busy == "attend" ? "출석 중..." : (talents.earns ? "출석 체크 +50" : "출석 체크"))
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Bq.onAccent)
                             .padding(.horizontal, 16).frame(minHeight: 44)
                             .background(Bq.accent, in: Capsule())
@@ -729,9 +732,9 @@ struct AttendanceTalentsView: View {
             }
             .accessibilityElement(children: .contain)
             Text(TalentCopy.earnLine(talents)).font(.callout).foregroundStyle(Bq.accent)
-            Text(talents.premium ? TalentCopy.notice : TalentCopy.noticeFree).font(.footnote).foregroundStyle(Bq.muted)
-            // 더 받는 법 — 적립 줄처럼 모을 수 있는 구독 회원에게만(안드로이드 AttendanceCard 와 같다)
-            if talents.premium {
+            Text(TalentCopy.notice).font(.footnote).foregroundStyle(Bq.muted)
+            // 더 받는 법 — 적립 줄처럼 모을 수 있는 사람에게만(안드로이드 AttendanceCard 와 같다)
+            if talents.earns {
                 Text(TalentCopy.moreWaysTitle).font(.callout.weight(.bold)).foregroundStyle(Bq.accent)
                 Text(TalentCopy.moreWays).font(.footnote).foregroundStyle(Bq.muted)
             }
