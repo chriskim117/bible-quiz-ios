@@ -101,7 +101,7 @@ struct RankingView: View {
     private func mineTile(_ value: String, _ label: String, _ href: String) -> some View {
         Button { go(href) } label: {
             VStack(spacing: 2) {
-                Text(value).font(.title3.weight(.bold)).foregroundStyle(Bq.accentStrong)
+                Text(value).font(.title3.weight(.bold)).foregroundStyle(Bq.accentStrong).lineLimit(1).minimumScaleFactor(0.7)
                 Text(label).font(.callout).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 80)

@@ -150,7 +150,7 @@ struct GardenDestination: View {
         case .advent: SeasonAdventView()
         case .decorShare(let token): DecorShareView(token: token)
         case .giftPass(let code, let ref): GardenGiftPassView(rawCode: code, ref: ref)
-        case .chapter(let b, let c): ChapterView(start: ChapterRef(bookId: b, chapter: c))
+        case .chapter(let b, let c): GardenChapterHost(ref: ChapterRef(bookId: b, chapter: c))
         }
     }
 }
@@ -413,6 +413,7 @@ struct GardenRemoteImage: View {
 
     var body: some View {
         if let bundled = BundledArt.image(path) {
+            // layout-ok: 부품 정의 — 쓰는 쪽이 크기를 못박는다(scripts/lint_layout.py 가 쓰는 자리마다 본다)
             if fill { Image(uiImage: bundled).resizable().scaledToFill() } else { Image(uiImage: bundled).resizable().scaledToFit() }
         } else {
             remote
@@ -422,6 +423,7 @@ struct GardenRemoteImage: View {
     private var remote: some View {
         AsyncImage(url: URL(string: ApiClient.shared.origin.absoluteString + path)) { phase in
             if let image = phase.image {
+                // layout-ok: 부품 정의 — 쓰는 쪽이 크기를 못박는다
                 if fill { image.resizable().scaledToFill() } else { image.resizable().scaledToFit() }
             } else if placeholder {
                 Bq.softPanel
@@ -487,5 +489,20 @@ enum GardenShareFile {
 
     static func remove(_ url: URL?) {
         if let url { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
+/// 정원 탭 안에서 여는 성경 장 — 장 화면은 성경 탭이 넣어 주는 두 객체(책 목록·기능 스위치)를 환경에서 찾는데,
+/// 정원 스택에는 그것이 없어 앱이 죽었다(12-26 화면 순회 시험에서 발견, 11-27 첫 판부터). 여기서 따로 만들어 넣는다.
+struct GardenChapterHost: View {
+    let ref: ChapterRef
+    @StateObject private var books = BooksModel()
+    @StateObject private var features = BibleFeatureStore()
+
+    var body: some View {
+        ChapterView(start: ref)
+            .environmentObject(books)
+            .environmentObject(features)
+            .task { await features.refresh() }
     }
 }

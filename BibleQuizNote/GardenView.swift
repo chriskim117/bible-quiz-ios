@@ -70,6 +70,8 @@ enum Garden {
             : "물 줄 때가 된 말씀을 정답으로 복습하면 한 단계 자라요. 각 말씀에 표시된 다음 물주기 시각을 확인해 주세요."
     }
 
+    /// 단계 카드 제목 — 안드로이드 GardenScreens·웹 app/garden 과 같은 글자
+    static let stageCardTitle = "단계별로 보기"
     static func growthSchedule(_ p: GardenGrowthPolicy?) -> String {
         p?.isSevenDay == true
             ? "씨앗 0일 → 새싹 1일 → 자람 3일 → 꽃 5일 → 열매 7일\n복습 간격 1·2·2·2일 · 열매 손질 30일\n오답이나 반복 풀이로 성장 기한이 당겨지지 않아요. 기존 말씀의 예정 시각은 유지돼요."
@@ -348,8 +350,6 @@ struct GardenHome: View {
             GardenFaithTree(fruits: fruits, page: $treePage).id(GardenFaithTree.anchorId)
             if let q = model.review { GardenReviewPanel(queue: q, stages: stages(s)) }
         } else {
-            // 확정안 — 「말씀이 자라는 길」이 이 화면의 대표 카드다(예전 「단계별로 보기」를 옮겨 그렸다)
-            stageCard(s)
             explainCard(due: due)
             summaryTiles(s, due: due.count, fruits: fruits.count)
             // 내 정원 듣기 — 안드로이드 PlaylistCard 와 같은 자리(요약 다음). 말씀 서재는 맨 위 그림으로 옮겼다(2026-12-01)
@@ -359,6 +359,9 @@ struct GardenHome: View {
             dueCard(s, due: due)
             plantsCard(s)
             GardenFaithTree(fruits: fruits, page: $treePage).id(GardenFaithTree.anchorId)
+            // 「단계별로 보기」 — 안드로이드·웹과 같은 이름·같은 자리(믿음의 나무 다음, 복습 목록 앞). 12-22 색감 작업 때 iOS 만
+            // 「말씀이 자라는 길」로 이름을 바꿔 맨 위로 올려, 안드로이드와 대조하면 빠진 것으로 보였다(12-26 사용자 신고)
+            stageCard(s)
             // 오늘 복습할 말씀 — 맨 아래(2026-12-01 사용자 지시)
             if let q = model.review { GardenReviewPanel(queue: q, stages: stages(s)) }
         }
@@ -503,12 +506,11 @@ struct GardenHome: View {
         .bqCard()
     }
 
-    /// 「말씀이 자라는 길」 — 씨앗→새싹→자람→꽃→열매 다섯 원을 선으로 잇는다. 원을 누르면 그 단계 목록(예전 「단계별로 보기」와 같은 곳).
-    /// 날짜는 서버가 7일 코스(isSevenDay)를 줄 때만 그 값(milestoneDays)으로 적는다 — 새 경계값을 만들지 않는다
+    /// 「단계별로 보기」 — 씨앗→새싹→자람→꽃→열매 다섯 원을 선으로 잇는다. 원을 누르면 그 단계 목록.
+    /// 원 아래에는 이름과 개수만 — 날짜는 아래 성장 일정 문장이 말한다(안드로이드와 같다)
     private func stageCard(_ s: GardenSummary) -> some View {
-        let days: [Int]? = (s.growthPolicy?.isSevenDay == true) ? s.growthPolicy?.milestoneDays : nil
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("말씀이 자라는 길").font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Garden.stageCardTitle).font(GardenStyle.h2).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 48) // 오른쪽 위 잔가지 자리
             ZStack(alignment: .top) {
@@ -521,9 +523,6 @@ struct GardenHome: View {
                             VStack(spacing: 3) {
                                 GardenStageIcon(stage: i, size: 26)
                                 Text(Garden.stageLabels[i]).font(.footnote.weight(.bold)).foregroundStyle(Bq.title)
-                                if let days, days.indices.contains(i) {
-                                    Text("\(days[i])일").font(.caption).foregroundStyle(Bq.muted)
-                                }
                                 Text("\(s.stageCounts.indices.contains(i) ? s.stageCounts[i] : 0)").font(.body.weight(.bold)).foregroundStyle(Bq.accentStrong)
                             }
                             .frame(maxWidth: .infinity, minHeight: 64)

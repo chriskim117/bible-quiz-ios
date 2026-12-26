@@ -65,7 +65,7 @@ struct SignupNudgeCard: View {
                 Text(SignupNudge.body).font(.body).foregroundColor(Bq.body)
                 HStack(spacing: 8) {
                     Button(SignupNudge.later) { nudge.dismissToday() }.buttonStyle(SecondaryButtonStyle())
-                    Button(SignupNudge.cta, action: signup).buttonStyle(PrimaryButtonStyle()).layoutPriority(1)
+                    Button(SignupNudge.cta, action: signup).buttonStyle(PrimaryButtonStyle())
                 }
                 .padding(.top, 6)
             }

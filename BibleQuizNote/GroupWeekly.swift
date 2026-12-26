@@ -691,7 +691,7 @@ struct GroupQtSection: View {
         }
         ForEach(v.verses ?? []) { verse in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verse.label).bold().frame(width: 28, alignment: .leading)
+                Text(verse.label).bold().fixedSize().frame(minWidth: 28, alignment: .leading)
                 Text(verse.text).font(Bq.display(16, relativeTo: .body)).foregroundStyle(Bq.body)
             }
         }

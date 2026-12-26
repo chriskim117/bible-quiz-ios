@@ -225,7 +225,9 @@ struct GardenMeadowView: View {
                         .background(Color.white.opacity(0.85), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .position(x: w - 80, y: 34)
+                // 가운데 좌표를 못박으면 글자가 커질 때 오른쪽이 그림 모서리에 잘린다 — 오른쪽 위 가장자리에 붙인다(12-26 검수)
+                .padding(12)
+                .frame(width: w, height: h, alignment: .topTrailing)
                 .zIndex(1001)
                 if placed.isEmpty {
                     Text(d.loggedIn == true ? "아직 초장이 비어 있어요. 친구를 초대하면 첫 양이 찾아와요." : "로그인하면 내 초장이 열려요.")
@@ -233,7 +235,8 @@ struct GardenMeadowView: View {
                         .shadow(color: .white.opacity(0.7), radius: 2, y: 1)
                         .multilineTextAlignment(.center)
                         .frame(width: max(w - 48, 0))
-                        .position(x: w / 2, y: h - 36)
+                        .padding(.bottom, 14)
+                        .frame(width: w, height: h, alignment: .bottom)
                 }
             }
         }

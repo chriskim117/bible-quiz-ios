@@ -776,7 +776,7 @@ struct ChapterView: View {
     }
 
     /// 큰 글자(접근성 크기) — 이전/다음 장을 ‹ › 로 줄이고 안내를 짧게(안드로이드 BqFontScale.large, 11-20 딥다이브 2번)
-    private var big: Bool { typeSize >= .accessibility1 }
+    private var big: Bool { typeSize >= .xxLarge } // 12-26 검수: xxLarge·xxxLarge 에서도 첫 줄이 줄 폭을 넘는다
 
     private func navButton(_ text: String, label: String, target: ChapterRef?) -> some View {
         Button {

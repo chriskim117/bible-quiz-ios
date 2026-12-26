@@ -218,10 +218,21 @@ struct RootView: View {
             if let p = BibleDeepLink.path(from: url) { open(p) }
         }
         .onReceive(push.$pendingPath) { path in
-            guard path != nil, let p = push.consume() else { return }
+            // @Published 는 값을 바꾸기 **전에** 알린다 — 여기서 push.consume() 으로 읽으면 아직 옛 값(nil)이라, 앱이 떠 있는 동안 들어온
+            // 경로(알림 누름)는 열리지 않고 남았다가 다음 경로 때 한 박자 늦게 열렸다(12-26 화면 순회 시험에서 발견). 알림으로 받은 값을 쓰고, 비우기는 값이 놓인 뒤에
+            guard let p = path else { return }
+            Task { @MainActor in push.consume() }
             open(p)
         }
         .task { WidgetCenter.shared.reloadAllTimelines() }
+        #if DEBUG
+        // 화면 시험 전용 — 실행 인자 `-openPath /help` 로 앱 경로 하나를 연다(알림을 눌러 들어온 것과 같은 길). 출시 빌드에는 없다
+        .task {
+            guard let p = UserDefaults.standard.string(forKey: "openPath"), p.hasPrefix("/") else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await PushRouter.shared.open(url: p)
+        }
+        #endif
         // 잠긴 기능 자리의 「구독하기」(SubscribeCta)를 보일지 — 서버 appleIap·App Store 상품을 한 번 읽어 둔다(10분 간격)
         .task { await SubscribeAvailability.shared.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in

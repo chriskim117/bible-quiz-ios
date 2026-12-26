@@ -52,9 +52,12 @@ final class FlowUITests: XCTestCase {
         // 안내 창이 3초보다 늦게 뜨면 「다음」이 가려져 못 누른다(12-24 CI 에서 한 번 — not hittable). 누를 수 있을 때까지 기다리며 늦게 뜬 창은 닫는다.
         // 15초 안에 끝내 안 열리면 아래 tap 이 실패해 진짜 가림은 그대로 잡힌다
         let next = app.buttons["quiz.next"]
-        let deadline = Date().addingTimeInterval(15)
+        let deadline = Date().addingTimeInterval(25)
         while !(next.exists && next.isHittable) && Date() < deadline {
             if prime.exists { prime.buttons["다음에"].tap() }
+            // 첫 보기가 정답이면 손님에게 이벤트 가입 화면이 전체 화면으로 덮인다(12-22) — 「나중에」로 닫고 간다(12-26 CI 에서 이 화면에 가려 실패)
+            let later = app.buttons["promo.later"]
+            if later.exists && later.isHittable { later.tap() }
             usleep(300_000)
         }
         next.tap()

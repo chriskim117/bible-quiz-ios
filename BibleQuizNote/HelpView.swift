@@ -662,9 +662,14 @@ struct HelpIntroVideoView: View {
             ZStack {
                 Bq.softPanel
                 if !model.ready || model.failed {
-                    AsyncImage(url: HelpIntroVideo.posterURL(ApiClient.shared.origin)) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: { Bq.softPanel }
+                    // 채우기 그림은 칸보다 큰 크기를 알릴 수 있다 — 칸은 빈 색이 잡고 그림은 얹어 자른다(12-26 초장 화면 넘침과 같은 꼴)
+                    Color.clear
+                        .overlay {
+                            AsyncImage(url: HelpIntroVideo.posterURL(ApiClient.shared.origin)) { img in
+                                img.resizable().scaledToFill()
+                            } placeholder: { Bq.softPanel }
+                        }
+                        .clipped()
                 }
                 if model.player != nil && !model.failed { HelpPlayerLayerView(player: model.player).opacity(model.ready ? 1 : 0) }
                 if !model.wanted && !model.failed {

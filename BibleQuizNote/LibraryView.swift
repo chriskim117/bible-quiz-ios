@@ -451,6 +451,8 @@ struct LibraryTrialView: View {
                     Text("체험 상태를 확인하고 있어요.").font(.body).foregroundStyle(Bq.muted)
                 }
             }
+            // 내용이 짧으면(손님의 로그인 안내 한 줄) 스크롤 영역이 내용 폭으로 줄어 화면 가운데 좁은 띠가 됐다(12-26 캡처 검수) — 폭을 끝까지
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
         .background(Bq.page.ignoresSafeArea())

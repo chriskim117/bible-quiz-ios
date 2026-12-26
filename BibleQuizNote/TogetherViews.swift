@@ -44,7 +44,7 @@ struct TogetherFace: View {
         Group {
             if let url = TogetherCopy.photoURL(photoUrl) {
                 AsyncImage(url: url) { phase in
-                    if let img = phase.image { img.resizable().scaledToFill() } else { initial }
+                    if let img = phase.image { img.resizable().scaledToFill() } else { initial } // layout-ok: 아래 Group 의 frame(size)+clipShape 가 잡는다
                 }
             } else {
                 initial

@@ -1000,6 +1000,7 @@ private struct ShortsVideoPageView: View {
                 }
                 .padding(20)
                 .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if locked {
                 // 무료 하루 3편을 다 봤다 — 포스터 위에 구독 안내(12-14 사용자 결정)
@@ -1011,6 +1012,7 @@ private struct ShortsVideoPageView: View {
                 }
                 .padding(20)
                 .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("shorts.video.locked")
             } else if state.failed {
@@ -1023,6 +1025,7 @@ private struct ShortsVideoPageView: View {
                 }
                 .padding(20)
                 .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack(alignment: .bottom, spacing: 8) {
