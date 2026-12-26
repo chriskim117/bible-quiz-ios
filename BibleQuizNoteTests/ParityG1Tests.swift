@@ -203,6 +203,28 @@ final class ParityG1Tests: XCTestCase {
         XCTAssertFalse(model.hasStarted, "다시 보일 때 start() 가 resume 으로 다시 받는다")
     }
 
+    /// 화면이 사라졌다가 곧바로 다시 나타나면 새 start() 가 취소보다 먼저 온다 — 그때도 다시 받아야 한다
+    /// (12-26: 정원 「첫 구절 심으러 가기」 뒤 「문제를 준비하고 있어요」에서 멈춤)
+    @MainActor
+    func testReappearDuringCancelledIssueStartsAgain() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingURLProtocol.self]
+        let api = ApiClient(origin: URL(string: "https://example.invalid")!, session: URLSession(configuration: config), warmPath: nil)
+        let model = QuizModel(api: api, drafts: nil)
+        let first = Task { await model.start() }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        // 다시 나타난 화면의 start() — 앞선 출제가 아직 돌고 있어 그냥 돌아온다
+        await model.start()
+        XCTAssertTrue(model.hasStarted)
+        first.cancel()
+        await first.value
+        // 취소 갈래가 다시 건 출제가 시작될 틈
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(model.hasStarted, "취소로 끝난 뒤 다시 받지 않으면 로딩에서 영영 멈춘다")
+        XCTAssertTrue(QuizRestart.afterCancel(wanted: true))
+        XCTAssertFalse(QuizRestart.afterCancel(wanted: false), "화면이 그냥 사라진 것이면 다시 걸지 않는다")
+    }
+
     // MARK: R1-04 — 인증서 공유 임시 파일
 
     func testCertLeftoverFileUsesStagedWhenItemCleared() {

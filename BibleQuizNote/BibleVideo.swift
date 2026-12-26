@@ -141,9 +141,14 @@ struct BibleDailyVideoCard: View {
             if let p = model.player, model.phase != .idle {
                 VideoPlayer(player: p)
             } else {
-                AsyncImage(url: URL(string: ApiClient.shared.origin.absoluteString + BibleDailyVideo.poster)) { img in
-                    img.resizable().scaledToFill()
-                } placeholder: { Color.black }
+                // 채우기 그림은 칸보다 큰 크기를 알릴 수 있다 — 칸은 빈 색이 잡고 그림은 얹어 자른다(12-26 초장 화면 넘침과 같은 꼴)
+                Color.clear
+                    .overlay {
+                        AsyncImage(url: URL(string: ApiClient.shared.origin.absoluteString + BibleDailyVideo.poster)) { img in
+                            img.resizable().scaledToFill()
+                        } placeholder: { Color.black }
+                    }
+                    .clipped()
                 Button { Task { await model.play() } } label: {
                     Image(systemName: "play.fill").font(.title).foregroundStyle(.white)
                         .frame(width: 64, height: 64).background(Color.white.opacity(0.25), in: Circle())

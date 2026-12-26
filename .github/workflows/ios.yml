@@ -18,9 +18,13 @@ jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-15' }}
     # intel 실행기(arm64 대기 때 쓰는 대안)는 시험이 40분을 넘긴다(12-23 실측) — 그쪽만 늘린다
-    timeout-minutes: ${{ inputs.runner == 'macos-15-intel' && 75 || 40 }}
+    timeout-minutes: ${{ inputs.runner == 'macos-15-intel' && 120 || 80 }}
     steps:
       - uses: actions/checkout@v4
+
+      # 화면 폭 결함을 낳는 꼴(크기를 못박지 않은 채우기 그림·여백 0 목록 줄)을 소스에서 먼저 거른다(2026-12-26)
+      - name: 화면 폭 린트
+        run: python3 scripts/lint_layout.py
 
       - name: Xcode 버전
         run: |
@@ -50,11 +54,30 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build
-          xcodebuild test -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
+          # 캡처 폴더는 환경 변수로 넘겨야 시험 실행기에 닿는다(TEST_RUNNER_ 접두사) — 빌드 설정 인자만으로는 안 닿았다(12-26 확인)
+          TEST_RUNNER_SHOTS_DIR="$GITHUB_WORKSPACE/build/shots" xcodebuild test -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build/dd -resultBundlePath build/test.xcresult \
             TEST_RUNNER_SHOTS_DIR="$GITHUB_WORKSPACE/build/shots" \
             CODE_SIGNING_ALLOWED=NO | tee build/test.log | grep -E "Test Case|error:|warning: .*\.swift|\*\* TEST" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" build/test.log
+
+      # 위 시험은 이름순 마지막 아이폰(지금은 iPhone SE — 가장 좁다)에서 돈다. 화면 폭 검사만 가장 큰 아이폰에서 한 번 더(2026-12-26)
+      - name: 큰 화면 폭 검사 (Pro Max)
+        run: |
+          set -o pipefail
+          BIG=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          c=[(rt,x) for rt,xs in d.items() if "iOS" in rt for x in xs if "Pro Max" in x["name"]]
+          c.sort(key=lambda p:(p[0],p[1]["name"]))
+          print(c[-1][1]["udid"] if c else "")')
+          if [ -z "$BIG" ] || [ "$BIG" = "${{ steps.sim.outputs.udid }}" ]; then echo "다른 크기 시뮬레이터가 없다 — 건너뜀"; exit 0; fi
+          xcrun simctl list devices | grep "$BIG"
+          TEST_RUNNER_SHOTS_DIR="$GITHUB_WORKSPACE/build/shots-big" xcodebuild test-without-building -project BibleQuizNote.xcodeproj -scheme BibleQuizNote \
+            -destination "id=$BIG" -derivedDataPath build/dd -resultBundlePath build/test-big.xcresult \
+            -only-testing:BibleQuizNoteUITests/LayoutUITests \
+            CODE_SIGNING_ALLOWED=NO | tee build/test-big.log | grep -E "Test Case|error:|\*\* TEST" || true
+          grep -q "\*\* TEST EXECUTE SUCCEEDED \*\*\|\*\* TEST SUCCEEDED \*\*" build/test-big.log
 
       - name: UI 시험 캡처 꺼내기
         if: always()
@@ -101,6 +124,8 @@ jobs:
           name: ios-build
           path: |
             build/shots
+            build/shots-big
             build/test.log
+            build/test-big.log
             build/BibleQuizNote-simulator.zip
           retention-days: 14

@@ -110,9 +110,12 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity)
                             segmentsRow
                         }
+                        // 목록 줄은 둥근 모서리로 내용을 잘라 낸다 — 줄 끝까지 닿은 단추의 오른쪽 테두리·그림자가 깎여 흐려졌다(12-26 실기기 신고).
+                        // 단추를 줄 가장자리에서 조금 떼어 테두리가 잘리는 자리 밖에 둔다
+                        .padding(.horizontal, 6).padding(.bottom, 6)
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)) // layout-ok: 안의 단추를 줄 끝에서 6pt 뗐다(위 padding)
                 }
                 // 안드로이드 SettingsScreen 「계정과 약관」 — 계정 일은 따로 된 「내 계정」 화면에(손님이면 그 자리에 로그인 화면)
                 Section {

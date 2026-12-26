@@ -136,6 +136,10 @@ final class ApiClient {
     }
 
     func get(_ path: String) async -> ApiResult {
+        #if DEBUG
+        // 화면 시험 전용 대역(-uiFixture member) — 출시 빌드에는 없다(UIFixture.swift)
+        if let canned = UIFixture.get(path) { return .ok(status: 200, data: canned) }
+        #endif
         if Self.publicCacheable(path) { return await sendPublic(request(path, method: "GET")) }
         return await send(request(path, method: "GET"))
     }
@@ -173,7 +177,11 @@ final class ApiClient {
     }
 
     func postJSON(_ path: String, _ body: [String: Any]) async -> ApiResult {
-        await sendJSON(path, method: "POST", body)
+        #if DEBUG
+        // 화면 시험 전용 대역(-uiFixture member) — 출시 빌드에는 없다(UIFixture.swift)
+        if let canned = UIFixture.post(path) { return .ok(status: 200, data: canned) }
+        #endif
+        return await sendJSON(path, method: "POST", body)
     }
 
     /// PUT — 알림 설정(/api/notify/daily-quiz·/api/notify/kinds) 저장. 안드로이드 ApiClient.putJson 과 같다.

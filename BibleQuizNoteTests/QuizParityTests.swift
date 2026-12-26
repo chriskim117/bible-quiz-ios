@@ -388,4 +388,165 @@ final class QuizParityTests: XCTestCase {
             XCTAssertEqual(CommonRoute(path: "/" + link.document), .legal(document: link.document, anchor: nil))
         }
     }
+
+    // MARK: 추가 ⑥ 빈칸 퀴즈 「소리로 듣기」(2026-12-26) — 문구는 웹·안드로이드와 한 글자도 다르지 않다
+
+    func testListenAidButtonLabels() {
+        typealias R = QuizListenAidRules
+        XCTAssertEqual(R.buttonLabel(.idle), "🔊 소리로 듣기 · 1번")
+        XCTAssertEqual(R.buttonLabel(.requesting), "🔊 듣는 중…")
+        XCTAssertEqual(R.buttonLabel(.playing), "🔊 듣는 중…")
+        XCTAssertEqual(R.buttonLabel(.done), "🔊 소리로 들었어요")
+        XCTAssertEqual(R.buttonLabel(.retry), "🔊 다시 듣기")
+        // 누를 수 있는 것은 듣기 전과 「다시 듣기」뿐, 채점 중에는 아니다
+        XCTAssertTrue(R.enabled(.idle, submitting: false))
+        XCTAssertTrue(R.enabled(.retry, submitting: false))
+        XCTAssertFalse(R.enabled(.idle, submitting: true))
+        for p in [R.Phase.requesting, .playing, .done] { XCTAssertFalse(R.enabled(p, submitting: false)) }
+        // 이어 받은 문제에서 이미 들었으면 처음부터 「들었어요」
+        XCTAssertEqual(R.initial(ListenAid(used: true, half: true, full: 10, reduced: 5)), .done)
+        XCTAssertEqual(R.initial(ListenAid(used: false, half: false, full: 10, reduced: 5)), .idle)
+        XCTAssertEqual(R.initial(ListenAid()), .idle)
+    }
+
+    func testListenAidHintLineAndHalfNotice() {
+        typealias R = QuizListenAidRules
+        XCTAssertEqual(R.hint(half: true, reduced: 5), "어려우면 들어 보세요 · 듣고 맞히면 달란트는 절반(+5)")
+        XCTAssertEqual(R.hint(half: true, reduced: nil), "어려우면 들어 보세요 · 듣고 맞히면 달란트는 절반(+5)")
+        XCTAssertEqual(R.hint(half: false, reduced: 5), "어려우면 말씀을 소리로 들어 보세요")
+        XCTAssertEqual(R.requestFail, "소리를 준비하지 못했어요. 잠시 후 다시 눌러 주세요.")
+        XCTAssertEqual(R.halfNotice, "소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요.")
+        // 안내 줄 — 듣기 전·듣는 중·다시 듣기에는 미리 알림, 다 들은 뒤에는 없다. 요청 실패 문구가 있으면 그 자리에
+        for p in [R.Phase.idle, .requesting, .playing, .retry] {
+            XCTAssertEqual(R.line(phase: p, half: true, reduced: 5, note: nil), R.hint(half: true, reduced: 5))
+        }
+        XCTAssertNil(R.line(phase: .done, half: true, reduced: 5, note: nil))
+        XCTAssertNil(R.line(phase: .done, half: false, reduced: 5, note: nil))
+        XCTAssertEqual(R.line(phase: .idle, half: true, reduced: 5, note: R.requestFail), R.requestFail)
+        // 호박 상자 — 다 들었고 달란트가 절반이 되는 사람에게만
+        XCTAssertTrue(R.showsHalfNotice(phase: .done, half: true))
+        XCTAssertFalse(R.showsHalfNotice(phase: .done, half: false), "달란트가 안 모이는 사람에게는 절반을 말하지 않는다")
+        for p in [R.Phase.idle, .requesting, .playing, .retry] { XCTAssertFalse(R.showsHalfNotice(phase: p, half: true)) }
+    }
+
+    func testListenAidAfterPlayback() {
+        typealias R = QuizListenAidRules
+        XCTAssertEqual(R.after(outcome: .ended, sounded: true), .done)
+        XCTAssertEqual(R.after(outcome: .ended, sounded: false), .done)
+        XCTAssertEqual(R.after(outcome: .failed, sounded: false), .retry, "시작도 못 하고 실패하면 다시 들을 수 있다")
+        XCTAssertEqual(R.after(outcome: .unavailable, sounded: false), .retry)
+        XCTAssertEqual(R.after(outcome: .stopped, sounded: true), .done, "듣다가 끊긴 것은 들은 것이다")
+        XCTAssertEqual(R.after(outcome: .stopped, sounded: false), .retry)
+        XCTAssertNil(R.after(outcome: .none, sounded: false))
+    }
+
+    func testListenAudioPath() {
+        typealias R = QuizListenAidRules
+        XCTAssertEqual(R.audioPath(audioUrl: "/api/tts?verseId=7&source=quiz-listen", verseId: 7),
+                       "/api/tts?verseId=7&source=quiz-listen&v=" + ttsURLVersion)
+        XCTAssertEqual(R.audioPath(audioUrl: "/api/tts?verseId=7&v=x", verseId: 7), "/api/tts?verseId=7&v=x")
+        // 모양이 다르면(없음·바깥 주소) 결과 낭독 경로로 — 앱 호스트 경로만 튼다
+        XCTAssertEqual(R.audioPath(audioUrl: nil, verseId: 7), TTSPath.quiz(7))
+        XCTAssertEqual(R.audioPath(audioUrl: "https://example.com/a.mp3", verseId: 7), TTSPath.quiz(7))
+        XCTAssertEqual(R.audioPath(audioUrl: "//example.com/api/tts?x", verseId: 7), TTSPath.quiz(7))
+    }
+
+    func testListenDecoding() throws {
+        let ref = #""reference":{"bookId":43,"bookName":"요한복음","chapter":3,"verse":16}"#
+        // listen 이 없는 응답(옛 서버·암송) — 지금처럼 풀리고 단추만 없다
+        let old = try XCTUnwrap(ApiClient.decode(Quiz.self, Data(#"{"attemptId":"a","mode":"quiz",\#(ref),"maskedText":"____ 사랑","choices":[["가","나"]]}"#.utf8)))
+        XCTAssertNil(old.listen)
+        let with = try XCTUnwrap(ApiClient.decode(Quiz.self, Data(#"{"attemptId":"a","mode":"quiz",\#(ref),"maskedText":"____ 사랑","choices":[["가","나"]],"listen":{"used":true,"half":true,"full":10,"reduced":5}}"#.utf8)))
+        XCTAssertEqual(with.listen, ListenAid(used: true, half: true, full: 10, reduced: 5))
+        // 칸이 빠져도 문제는 풀린다
+        let partial = try XCTUnwrap(ApiClient.decode(Quiz.self, Data(#"{"attemptId":"a",\#(ref),"maskedText":"x","listen":{"used":false}}"#.utf8)))
+        XCTAssertEqual(partial.listen, ListenAid(used: false))
+        // 채점 응답
+        let plain = try XCTUnwrap(ApiClient.decode(Grade.self, Data(#"{"score":100,"isCorrect":true,"verseText":"가","verseId":1}"#.utf8)))
+        XCTAssertNil(plain.listened)
+        let heard = try XCTUnwrap(ApiClient.decode(Grade.self, Data(#"{"score":100,"isCorrect":true,"verseText":"가","verseId":1,"listened":true,"talents":{"earned":5,"balance":15,"canEarn":true}}"#.utf8)))
+        XCTAssertEqual(heard.listened, true)
+        XCTAssertEqual(heard.talents?.earned, 5)
+        // 듣기 응답
+        let reply = try XCTUnwrap(ApiClient.decode(QuizListenReply.self, Data(#"{"verseId":7,"audioUrl":"/api/tts?verseId=7&source=quiz-listen","text":"태초에","listen":{"used":true,"half":false,"full":10,"reduced":5}}"#.utf8)))
+        XCTAssertEqual(reply.verseId, 7)
+        XCTAssertEqual(reply.listen?.used, true)
+        // 내 말씀 목록(kind=solved) 배지
+        let item = try XCTUnwrap(ApiClient.decode(MyListItem.self, Data(#"{"id":"s1","reference":"요 3:16","correct":true,"listened":true}"#.utf8)))
+        XCTAssertEqual(item.listened, true)
+        XCTAssertNil(try XCTUnwrap(ApiClient.decode(MyListItem.self, Data(#"{"id":"s1","reference":"요 3:16"}"#.utf8))).listened)
+        XCTAssertEqual(MyListCopy.listenedBadge, "소리로 들음")
+    }
+
+    func testListenResultLine() {
+        typealias R = QuizListenAidRules
+        XCTAssertEqual(R.resultLine, "소리로 듣고 맞혀서 절반만 모였어요")
+        let earner = Talents(earned: 5, balance: 15, canEarn: true)
+        XCTAssertTrue(R.showsResultLine(Grade(score: 100, isCorrect: true, verseText: "", verseId: 1, talents: earner, listened: true)))
+        XCTAssertFalse(R.showsResultLine(Grade(score: 100, isCorrect: true, verseText: "", verseId: 1, talents: earner)), "안 듣고 풀었다")
+        XCTAssertFalse(R.showsResultLine(Grade(score: 40, isCorrect: false, verseText: "", verseId: 1, talents: earner, listened: true)), "오답에는 모인 것이 없다")
+        XCTAssertFalse(R.showsResultLine(Grade(score: 100, isCorrect: true, verseText: "", verseId: 1,
+                                               talents: Talents(earned: 0, balance: 0, canEarn: false), listened: true)), "달란트가 안 모이는 사람")
+        XCTAssertFalse(R.showsResultLine(Grade(score: 100, isCorrect: true, verseText: "", verseId: 1, listened: true)), "달란트 칸이 없으면 말하지 않는다")
+    }
+
+    /// 모델 흐름 — 문제를 받으면 단추가 서고, 누르면 서버에 적은 뒤 틀 절을 돌려주고, 낭독이 끝나면 「들었어요」
+    func testListenModelFlow() async {
+        G3Stub.reset()
+        defer { G3Stub.reset() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [G3Stub.self]
+        let api = ApiClient(origin: URL(string: "https://g3-stub.invalid")!, session: URLSession(configuration: config), warmPath: nil)
+        let ref = #""reference":{"bookId":43,"bookName":"요한복음","chapter":3,"verse":16}"#
+        let quiz = #"{"attemptId":"a1","mode":"quiz",\#(ref),"maskedText":"____ 사랑","choices":[["가","나"]],"listen":{"used":false,"half":true,"full":10,"reduced":5}}"#
+        let plain = #"{"attemptId":"a2","mode":"quiz",\#(ref),"maskedText":"____ 사랑","choices":[["가","나"]]}"#
+        G3Stub.routes["POST /api/quiz"] = [(200, quiz), (200, plain)]
+        G3Stub.routes["POST /api/quiz/listen"] = [
+            (500, "{}"),
+            (409, #"{"error":"ALREADY_GRADED"}"#),
+            (200, #"{"verseId":7,"audioUrl":"/api/tts?verseId=7&source=quiz-listen","text":"태초에","listen":{"used":true,"half":true,"full":10,"reduced":5}}"#),
+        ]
+        let model = QuizModel(api: api, drafts: nil)
+        await model.next()
+        XCTAssertEqual(model.listen?.phase, .idle)
+        XCTAssertEqual(model.listen?.half, true)
+
+        // 서버 요청 실패 — 안내 줄 자리에 문구, 단추는 그대로
+        let failed = await model.requestListen()
+        XCTAssertNil(failed)
+        XCTAssertEqual(model.listen?.phase, .idle)
+        XCTAssertEqual(model.listen?.note, QuizListenAidRules.requestFail)
+
+        // 이미 채점됨(409) — 조용히
+        let graded = await model.requestListen()
+        XCTAssertNil(graded)
+        XCTAssertEqual(model.listen?.phase, .idle)
+        XCTAssertNil(model.listen?.note)
+
+        // 성공 — 틀 절을 돌려주고 「듣는 중」
+        let play = await model.requestListen()
+        XCTAssertEqual(play, QuizListenPlay(verseId: 7, path: "/api/tts?verseId=7&source=quiz-listen&v=" + ttsURLVersion, text: "태초에"))
+        XCTAssertEqual(model.listen?.phase, .playing)
+        XCTAssertEqual(model.listen?.aid.used, true)
+        // 듣는 중에는 다시 청하지 않는다
+        let again = await model.requestListen()
+        XCTAssertNil(again)
+        XCTAssertEqual(G3Stub.count("POST /api/quiz/listen"), 3)
+
+        // 소리가 나기 전에 끊기면 다시 들을 수 있고, 끝까지 들으면 「들었어요」
+        model.listenInterrupted()
+        XCTAssertEqual(model.listen?.phase, .retry)
+        let retry = await model.requestListen()
+        XCTAssertNotNil(retry, "다시 불러도 같은 답이 온다")
+        model.markListenSounded()
+        model.listenEnded(.ended)
+        XCTAssertEqual(model.listen?.phase, .done)
+        let done = await model.requestListen()
+        XCTAssertNil(done, "문제마다 한 번")
+
+        // 다음 문제 — listen 이 없는 응답이면 단추가 없다
+        await model.next()
+        XCTAssertNil(model.listen)
+        if case .question(let q, _, _, _) = model.state { XCTAssertEqual(q.attemptId, "a2") } else { XCTFail("문제가 떠야 한다") }
+    }
 }

@@ -307,18 +307,22 @@ final class QuizNarration: ObservableObject {
 
     private let speech = QuizDeviceSpeech()
     private var generation = 0
+    /// 한 판이 끝났을 때(다 읽음·실패·바깥에서 끊김) 한 번 알린다 — 문제 화면의 「소리로 듣기」가 단추 상태를 여기에 맞춘다.
+    /// 화면의 onChange 로 outcome 을 지켜보면 같은 값으로 되돌아오는 경우(실패 → 다시 듣기 → 곧바로 실패)를 놓친다. 말없이 멈출 때는 부르지 않는다
+    var onOutcome: (@MainActor (Outcome) -> Void)?
 
     func phase(narrator: Narrator, verseId: Int) -> Phase {
         QuizNarrationRules.phase(deviceVoice: deviceVoice, devicePhase: devicePhase, remoteActive: remoteActive,
                                  narratorCurrent: narrator.current, narratorLoading: narrator.loading, verseId: verseId)
     }
 
-    func play(verseId: Int, text: String, title: String) {
+    /// path: 서버가 준 음원 경로(문제 화면 「소리로 듣기」의 audioUrl). 주지 않으면 결과 낭독 경로(TTSPath.quiz)
+    func play(verseId: Int, text: String, title: String, path: String? = nil) {
         stop(announce: false)
         generation += 1
         let ticket = generation
         remoteActive = true
-        Narrator.shared.play(verses: [(verseId, TTSPath.quiz(verseId))], title: title) { [weak self] ending in
+        Narrator.shared.play(verses: [(verseId, path ?? TTSPath.quiz(verseId))], title: title) { [weak self] ending in
             guard let self, ticket == self.generation else { return }
             switch ending {
             case .finished: self.finish(.ended)
@@ -355,6 +359,7 @@ final class QuizNarration: ObservableObject {
         remoteActive = false
         devicePhase = .idle
         outcome = o
+        onOutcome?(o)
     }
 
     /// 멈춘다 — announce 면 「낭독을 멈췄어요.」, 아니면 아무 말 없이(화면을 떠날 때·새로 틀 때)
@@ -366,6 +371,7 @@ final class QuizNarration: ObservableObject {
         deviceVoice = false
         devicePhase = .idle
         outcome = announce ? .stopped : .none
+        if announce { onOutcome?(.stopped) }
     }
 }
 
@@ -414,6 +420,178 @@ struct QuizListenControls: View {
     }
 }
 
+// MARK: - 빈칸 퀴즈 「소리로 듣기」(2026-12-26, 시안 「나안 — 누르기 전에 미리 알림」)
+// 어려워하는 사람에게 그 절의 낭독을 문제마다 한 번 들려준다. 듣고 맞히면 달란트는 절반 — 서버 lib/hints.ts · POST /api/quiz/listen.
+// 문구는 웹·안드로이드와 한 글자도 다르지 않아야 한다.
+
+enum QuizListenAidRules {
+    /// idle 듣기 전 · requesting 서버에 「들음」을 적는 중 · playing 낭독 중 · done 다 들음 · retry 소리가 나기 전에 실패(다시 들을 수 있다)
+    enum Phase: Equatable { case idle, requesting, playing, done, retry }
+
+    static let requestFail = "소리를 준비하지 못했어요. 잠시 후 다시 눌러 주세요."
+    static let halfNotice = "소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요."
+    static let resultLine = "소리로 듣고 맞혀서 절반만 모였어요"
+    /// 서버 409 — 이미 채점된 문제(조용히 넘긴다)
+    static let alreadyGraded = "ALREADY_GRADED"
+    /// 서버가 reduced 를 빠뜨렸을 때만 쓰는 값 — lib/constants.ts HINT_TALENT_REDUCED
+    static let fallbackReduced = 5
+
+    /// 문제를 받았을 때의 상태 — 이어 받은 문제에서 이미 들었으면 처음부터 「들었어요」
+    static func initial(_ aid: ListenAid) -> Phase { aid.used == true ? .done : .idle }
+
+    static func buttonLabel(_ phase: Phase) -> String {
+        switch phase {
+        case .idle: return "🔊 소리로 듣기 · 1번"
+        case .requesting, .playing: return "🔊 듣는 중…"
+        case .done: return "🔊 소리로 들었어요"
+        case .retry: return "🔊 다시 듣기"
+        }
+    }
+
+    /// 누를 수 있는가 — 듣기 전과 「다시 듣기」에서만, 채점 중에는 아니다
+    static func enabled(_ phase: Phase, submitting: Bool) -> Bool {
+        !submitting && (phase == .idle || phase == .retry)
+    }
+
+    /// 누르기 전에 미리 알리는 한 줄 — 달란트가 모이는 사람(half)에게만 절반을 말한다
+    static func hint(half: Bool, reduced: Int?) -> String {
+        half ? "어려우면 들어 보세요 · 듣고 맞히면 달란트는 절반(+\(reduced ?? fallbackReduced))" : "어려우면 말씀을 소리로 들어 보세요"
+    }
+
+    /// 단추 아래 한 줄 — 서버 요청이 실패했으면 그 문구가 안내 자리에, 다 들은 뒤에는 없다(절반 안내 상자가 대신한다)
+    static func line(phase: Phase, half: Bool, reduced: Int?, note: String?) -> String? {
+        if let note { return note }
+        return phase == .done ? nil : hint(half: half, reduced: reduced)
+    }
+
+    /// 호박색 안내 상자 — 다 들었고 달란트가 절반이 되는 사람에게만
+    static func showsHalfNotice(phase: Phase, half: Bool) -> Bool { phase == .done && half }
+
+    /// 낭독 한 판이 끝난 뒤의 단추 상태. 끝까지 들었으면 done, 음원도 기기 음성도 실패했으면 retry,
+    /// 바깥에서 끊겼으면(다른 낭독·취침 타이머·앱이 뒤로) 소리가 났었는지로 가른다. 바꿀 것이 없으면 nil
+    static func after(outcome: QuizNarrationRules.Outcome, sounded: Bool) -> Phase? {
+        switch outcome {
+        case .none: return nil
+        case .ended: return .done
+        case .failed, .unavailable: return .retry
+        case .stopped: return sounded ? .done : .retry
+        }
+    }
+
+    /// 틀 음원 경로 — 서버가 준 audioUrl(/api/tts?…&source=quiz-listen)을 쓰고, 기기 저장본이 음성 판이 바뀔 때 함께 바뀌게 v= 를 붙인다
+    /// (서버는 v 를 읽지 않는다, Narration.swift ttsURLVersion). 모양이 다르면 결과 낭독 경로로
+    static func audioPath(audioUrl: String?, verseId: Int) -> String {
+        guard let u = audioUrl, u.hasPrefix("/api/tts?"), !u.contains(" "), !u.contains("#") else { return TTSPath.quiz(verseId) }
+        return u.contains("&v=") || u.contains("?v=") ? u : u + "&v=" + ttsURLVersion
+    }
+
+    /// 결과 화면의 한 줄 — 듣고 풀었고, 달란트를 받는 사람이고, 정답일 때만
+    static func showsResultLine(_ grade: Grade) -> Bool {
+        grade.listened == true && grade.isCorrect && grade.talents?.canEarn == true
+    }
+}
+
+/// 문제 화면이 들고 있는 「소리로 듣기」 상태 — 서버가 준 값과 지금 단추 단계
+struct QuizListenAidState: Equatable {
+    var aid: ListenAid
+    var phase: QuizListenAidRules.Phase
+    /// 서버 요청 실패 문구(안내 줄 자리에 보인다)
+    var note: String? = nil
+
+    var half: Bool { aid.half == true }
+}
+
+/// 서버가 「들음」을 적고 돌려준 들려줄 절(POST /api/quiz/listen)
+struct QuizListenPlay: Equatable {
+    let verseId: Int
+    let path: String
+    /// 음원을 못 받았을 때 기기 음성으로 읽을 본문
+    let text: String
+}
+
+struct QuizListenReply: Decodable, Equatable {
+    let verseId: Int
+    var audioUrl: String? = nil
+    var text: String? = nil
+    var listen: ListenAid? = nil
+}
+
+/// 「제출하기」 바로 아래의 「소리로 듣기」 — 서버가 listen 을 준 빈칸 문제에서만 그려진다(QuizModel.listen 이 nil 이면 아무것도 없다).
+/// 설정의 소리 스위치와 무관하게 튼다 — 사용자가 직접 누른 것이다(결과 「말씀 듣기」와 같다). 낭독기도 그쪽과 같은 QuizNarration.
+struct QuizListenAid: View {
+    @ObservedObject var model: QuizModel
+    let title: String
+    let submitting: Bool
+    @StateObject private var narration = QuizNarration()
+    @ObservedObject private var narrator = Narrator.shared
+    @Environment(\.scenePhase) private var scenePhase
+    /// 지금 틀고 있는 절 — 문제 응답에는 절 번호가 없어 듣기 응답에서 받는다
+    @State private var verseId: Int?
+
+    var body: some View {
+        if let l = model.listen {
+            let sound: QuizNarrationRules.Phase = verseId.map { narration.phase(narrator: narrator, verseId: $0) } ?? .idle
+            let enabled = QuizListenAidRules.enabled(l.phase, submitting: submitting)
+            // 폭 관문 — 단추·안내·상자 모두 받은 폭 안에서 줄을 바꾼다(가로 스택·고정 폭 없음, 글자 「아주 크게」에서도)
+            VStack(spacing: 8) {
+                Button { tap() } label: {
+                    Text(QuizListenAidRules.buttonLabel(l.phase))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .opacity(enabled ? 1 : 0.6)
+                .disabled(!enabled)
+                .accessibilityIdentifier("quiz.listen")
+                if let line = QuizListenAidRules.line(phase: l.phase, half: l.half, reduced: l.aid.reduced, note: l.note) {
+                    Text(line)
+                        .font(.footnote)
+                        .foregroundStyle(l.note != nil ? Bq.amberFg : Bq.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("quiz.listen.hint")
+                }
+                if QuizListenAidRules.showsHalfNotice(phase: l.phase, half: l.half) {
+                    Text(QuizListenAidRules.halfNotice)
+                        .font(.callout)
+                        .foregroundStyle(Bq.amberFg)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Bq.amberBg, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("quiz.listen.half")
+                }
+            }
+            .frame(maxWidth: .infinity)
+            // 소리가 실제로 나기 시작했는지 — 끊겼을 때 「들었어요」와 「다시 듣기」를 가른다
+            .onChange(of: sound) { p in if p == .playing { model.markListenSounded() } }
+            // 제출하거나 앱이 뒤로 가거나 화면이 사라지면(다음 문제·다른 탭) 멈춘다
+            .onChange(of: submitting) { s in if s { halt() } }
+            .onChange(of: scenePhase) { p in if p == .background { halt() } }
+            .onDisappear { halt() }
+        }
+    }
+
+    @MainActor private func tap() {
+        let m = model
+        let label = title
+        Task { @MainActor in
+            guard let play = await m.requestListen() else { return }
+            verseId = play.verseId
+            narration.onOutcome = { [weak m] o in m?.listenEnded(o) }
+            narration.play(verseId: play.verseId, text: play.text, title: label, path: play.path)
+        }
+    }
+
+    /// 말없이 멈추고 단추 상태를 맞춘다 — 낭독기는 끝 알림을 보내지 않으므로 모델에 직접 알린다
+    @MainActor private func halt() {
+        narration.stop(announce: false)
+        model.listenInterrupted()
+    }
+}
+
 // MARK: - 출제 취소 — 홈 .task 가 취소되면 결과를 오류로 보이지 않고 다음 등장 때 다시(R1-03)
 
 enum QuizCancel {
@@ -424,6 +602,11 @@ enum QuizCancel {
         if case .ok = result { return false }
         return true
     }
+}
+
+/// 취소로 끝난 첫 출제를 다시 걸지 — 그 출제가 도는 동안 화면이 다시 나타나 start() 를 불렀을 때만(화면이 그냥 사라진 것이면 다시 걸지 않는다)
+enum QuizRestart {
+    static func afterCancel(wanted: Bool) -> Bool { wanted }
 }
 
 // MARK: - 문제 카드 빈칸·보기 — 안드로이드 QuizScreen Question(웹 QuizClient): 조사는 보기 안에, 문장에는 구두점만

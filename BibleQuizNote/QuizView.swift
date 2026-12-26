@@ -72,9 +72,17 @@ final class QuizModel: ObservableObject {
     let from: String?
     /// 이 구절의 해설을 이 자격으로 연 적이 있는가(단말 저장본) — 「다음 한 걸음」 규칙
     @Published private(set) var commentaryOpened = false
+    /// 빈칸 퀴즈 「소리로 듣기」 — 서버가 listen 을 준 문제에서만 값이 있다(없으면 단추를 그리지 않는다). 규칙은 QuizListenAidRules(QuizExtras.swift)
+    @Published private(set) var listen: QuizListenAidState?
+    /// 이번 낭독에서 소리가 실제로 났는가 — 끊겼을 때 「들었어요」와 「다시 듣기」를 가른다
+    private var listenSounded = false
+    /// 듣기 요청마다·화면이 멈출 때마다 올린다 — 늦게 온 답이 사라진 화면에서 소리를 내지 않게
+    private var listenTicket = 0
     private let api: ApiClient
     private var request = 0
     private var started = false
+    /// 출제가 도는 동안 start() 가 또 불렸는가 — 그 출제가 취소로 끝나면 다시 받는다
+    private var restartWanted = false
     /// 첫 출제를 이미 시작했는가(시험용) — 취소되면 false 로 돌아가 다음 등장 때 다시 resume 으로 받는다
     var hasStarted: Bool { started }
     private var pendingEntry: QuizEntry?
@@ -104,7 +112,9 @@ final class QuizModel: ObservableObject {
     }
 
     func start() async {
-        guard !started else { return }
+        // 이미 시작한 출제가 돌고 있는데 화면이 다시 나타났다 — 그 출제가 곧 「취소」로 끝날 수 있으니 적어 둔다(아래 next 의 취소 갈래가 다시 건다)
+        guard !started else { restartWanted = true; return }
+        restartWanted = false
         started = true
         Task { await loadBooks() }
         // 틀린 알림 링크는 문장만 — 「다시 시도」를 누르면 평소 출제
@@ -149,6 +159,9 @@ final class QuizModel: ObservableObject {
         reciteText = ""
         draft = nil
         reciteFallback = nil
+        listen = nil
+        listenSounded = false
+        listenTicket += 1
         let entry = pendingEntry
         pendingEntry = nil
         let body = QuizRequest.body(mode: mode, entry: entry, scope: scope, resume: resume)
@@ -167,6 +180,13 @@ final class QuizModel: ObservableObject {
         if QuizCancel.isCancelled(Task.isCancelled, issued) {
             pendingEntry = entry
             started = false
+            // 화면이 사라졌다가 곧바로 다시 나타나면(탭을 옮기며 여는 「첫 구절 심으러 가기」) 새 .task 의 start() 가 이 취소보다 **먼저** 와서
+            // 「이미 시작함」으로 돌아가 버린다 — 그 뒤 이 요청이 취소로 끝나면 아무도 다시 받지 않아 「문제를 준비하고 있어요」에서 멈췄다
+            // (12-26 사용자 신고, 응답이 느릴수록 잘 걸린다). 그 사이 start() 가 왔었으면 여기서 다시 받는다
+            if QuizRestart.afterCancel(wanted: restartWanted) {
+                restartWanted = false
+                Task { await self.start() }
+            }
             return
         }
         switch issued {
@@ -176,6 +196,8 @@ final class QuizModel: ObservableObject {
                 hints = ReciteHints(limit: quiz.hintLimit ?? 0)
                 await prepareRecite(quiz, mine: mine)
             } else if let choices = quiz.choices, !choices.isEmpty {
+                // 「소리로 듣기」는 서버가 listen 을 준 빈칸 문제에서만(옛 서버·암송에는 없다)
+                listen = quiz.listen.map { QuizListenAidState(aid: $0, phase: QuizListenAidRules.initial($0)) }
                 state = .question(quiz, answers: Array(repeating: nil, count: choices.count), submitting: false, note: nil)
             } else {
                 state = .failed(Self.generic)
@@ -306,6 +328,76 @@ final class QuizModel: ObservableObject {
         case .network(let m):
             hints.note = m
         }
+    }
+
+    /// 「소리로 듣기」를 눌렀다 — 서버가 「들음」을 먼저 적고 들려줄 절을 준다(POST /api/quiz/listen). 받으면 화면(QuizListenAid)이 낭독기를 건다.
+    /// 다시 불러도 같은 답이 온다(재생이 실패한 뒤 「다시 듣기」). 틀 수 없으면 nil
+    func requestListen() async -> QuizListenPlay? {
+        guard case .question(let quiz, _, false, _) = state, quiz.mode != "recite", var l = listen,
+              QuizListenAidRules.enabled(l.phase, submitting: false) else { return nil }
+        let mine = request
+        listenTicket += 1
+        let ticket = listenTicket
+        let before = l.phase
+        l.phase = .requesting
+        l.note = nil
+        listen = l
+        listenSounded = false
+        let r = await api.postJSON("/api/quiz/listen", ["attemptId": quiz.attemptId])
+        // 그 사이 다음 문제로 넘어갔으면 버린다
+        guard mine == request, var now = listen else { return nil }
+        switch r {
+        case .ok(_, let data):
+            guard let reply = ApiClient.decode(QuizListenReply.self, data) else {
+                now.phase = before
+                now.note = QuizListenAidRules.requestFail
+                listen = now
+                return nil
+            }
+            // 서버에는 이미 「들음」이 적혔다 — 절반 안내가 그 값을 따른다
+            if let aid = reply.listen { now.aid = aid } else { now.aid.used = true }
+            // 답을 기다리는 동안 제출했거나 화면이 사라졌으면 틀지 않는다. 소리는 나지 않았으니 다시 들을 수 있게 둔다
+            guard ticket == listenTicket, case .question(_, _, false, _) = state else {
+                now.phase = .retry
+                listen = now
+                return nil
+            }
+            now.phase = .playing
+            listen = now
+            return QuizListenPlay(verseId: reply.verseId,
+                                  path: QuizListenAidRules.audioPath(audioUrl: reply.audioUrl, verseId: reply.verseId),
+                                  text: reply.text ?? "")
+        case .http(let status, let err):
+            now.phase = before
+            // 이미 채점된 문제(409 ALREADY_GRADED)는 조용히 — 곧 결과 화면으로 바뀐다. 그 밖에는 안내 줄 자리에 문구
+            if !(status == 409 && err?.error == QuizListenAidRules.alreadyGraded) { now.note = QuizListenAidRules.requestFail }
+            listen = now
+            return nil
+        case .network:
+            now.phase = before
+            now.note = QuizListenAidRules.requestFail
+            listen = now
+            return nil
+        }
+    }
+
+    /// 낭독에서 소리가 나기 시작했다
+    func markListenSounded() {
+        if listen?.phase == .playing { listenSounded = true }
+    }
+
+    /// 낭독 한 판이 끝났다(다 읽음·실패·바깥에서 끊김) — 단추를 「들었어요」 또는 「다시 듣기」로
+    func listenEnded(_ outcome: QuizNarrationRules.Outcome) {
+        guard var l = listen, l.phase == .playing,
+              let next = QuizListenAidRules.after(outcome: outcome, sounded: listenSounded) else { return }
+        l.phase = next
+        listen = l
+    }
+
+    /// 화면이 낭독을 말없이 멈췄다(제출·다음 문제·화면이 사라짐·앱이 뒤로) — 기다리던 답은 틀지 않게 하고 단추 상태를 맞춘다
+    func listenInterrupted() {
+        listenTicket += 1
+        listenEnded(.stopped)
     }
 
     func submit() async {
@@ -664,6 +756,10 @@ struct QuizView: View {
             // 확정안 B — 이 화면의 주 단추 한 곳에만 모서리 잎
             submitButton(title: "제출하기", submitting: submitting, enabled: !answers.contains(where: { $0 == nil }))
                 .bqButtonLeaf()
+
+            // 「소리로 듣기」(2026-12-26) — 제출 단추 바로 아래. 서버가 listen 을 준 문제에서만 그려진다(암송에는 없다)
+            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting)
+                .id(quiz.attemptId)
         }
     }
 
@@ -779,6 +875,15 @@ struct QuizView: View {
                         .background(Bq.softPanel, in: Capsule())
                         .accessibilityIdentifier("quiz.talents")
                     if let notice = t.notice { Text(notice).font(.footnote).foregroundStyle(Bq.muted) }
+                }
+                // 「소리로 듣기」로 풀어 절반만 모였다 — 달란트를 받는 사람이 맞혔을 때만(서버가 이미 절반으로 준다)
+                if QuizListenAidRules.showsResultLine(grade) {
+                    Text(QuizListenAidRules.resultLine)
+                        .font(.footnote)
+                        .foregroundStyle(Bq.amberFg)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("quiz.listened")
                 }
             }
             .frame(maxWidth: .infinity)

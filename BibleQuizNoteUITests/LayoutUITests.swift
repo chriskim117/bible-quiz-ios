@@ -1,0 +1,198 @@
+import UIKit
+import XCTest
+
+/// 화면 폭 검사(2026-12-26) — 화면마다 글·단추가 화면 좌우 밖으로 걸쳐 나갔는지 잰다.
+///
+/// 왜 생겼나: 초장 화면의 꾸미기 잠금 카드(로그인했고 이용권 없는 회원에게만 보인다)가 화면보다 넓어져 글과 카드가 좌우로 잘린 채
+/// 한 달 동안 출시돼 있었다. 그때까지의 UI 시험은 손님 한 명으로 「단추가 있다/없다」만 봤고, 폭도 회원 상태도 재지 않았다.
+/// 그래서 ① 손님이 갈 수 있는 화면을 한 바퀴 돌고 ② 회원 대역(-uiFixture member, UIFixture.swift)으로 회원 갈래를 그리고
+/// ③ 글자 크기 「아주 크게」로 한 번 더 돈다. 화면마다 아래로 내리며 잰다.
+///
+/// 이 시험이 못 보는 것: 테두리·그림자가 깎이는 것처럼 틀 크기로 드러나지 않는 결함 — 캡처(SHOTS_DIR/layout)를 사람이 본다.
+final class LayoutUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    private static let checked: Set<XCUIElement.ElementType> = [
+        .staticText, .button, .textField, .secureTextField, .textView, .switch, .toggle, .slider, .link, .segmentedControl,
+    ]
+    private static let skipped: Set<XCUIElement.ElementType> = [.keyboard, .statusBar]
+
+    /// 화면 좌우 가장자리에 걸친 글·단추 목록. 화면 밖에 통째로 있는 것(다음 쪽)과 가로로 넘기는 띠 안의 것은 세지 않는다
+    private func overflow(_ app: XCUIApplication) -> [String] {
+        guard let root = try? app.snapshot() else { return ["화면 구조를 읽지 못했다"] }
+        var screen = root.frame
+        if screen.width < 100 { screen = app.windows.firstMatch.frame }
+        guard screen.width >= 100 else { return ["화면 크기를 읽지 못했다"] }
+        var bad: [String] = []
+        func walk(_ e: XCUIElementSnapshot) {
+            if Self.skipped.contains(e.elementType) { return }
+            let f = e.frame
+            // 가로로 넘기는 띠(칩 줄·카드 줄)는 화면보다 넓은 것이 정상이다 — 키가 화면 절반보다 작은 스크롤 영역은 그런 띠로 본다
+            if (e.elementType == .scrollView || e.elementType == .collectionView), f.height < screen.height * 0.45 { return }
+            // 화면을 채워야 할 큰 스크롤 영역이 화면보다 좁다 — 내용이 짧아 가운데 좁은 띠로 그려진 것(코스 체험 손님 화면, 12-26)
+            if (e.elementType == .scrollView || e.elementType == .collectionView || e.elementType == .table),
+               f.height > screen.height * 0.75, f.width < screen.width - 2 {
+                bad.append("[스크롤 영역이 좁다] 폭 \(Int(f.width)) (화면 \(Int(screen.width)))")
+            }
+            if Self.checked.contains(e.elementType), f.width > 1, f.height > 1, f.maxY > screen.minY, f.minY < screen.maxY {
+                let left = f.minX < screen.minX - 2 && f.maxX > screen.minX + 2
+                let right = f.maxX > screen.maxX + 2 && f.minX < screen.maxX - 2
+                if left || right {
+                    let text = e.label.isEmpty ? e.identifier : e.label
+                    bad.append("[\(e.elementType.rawValue)] \(String(text.prefix(28))) x=\(Int(f.minX))~\(Int(f.maxX)) (화면 \(Int(screen.minX))~\(Int(screen.maxX)))")
+                }
+            }
+            for c in e.children { walk(c) }
+        }
+        walk(root)
+        return bad
+    }
+
+    private func shot(_ name: String) -> Data {
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        if let dir = ProcessInfo.processInfo.environment["SHOTS_DIR"], !dir.isEmpty {
+            let folder = URL(fileURLWithPath: dir).appendingPathComponent("layout")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // 장수가 많아 JPEG 로 줄여 남긴다
+            let data = UIImage(data: png)?.jpegData(compressionQuality: 0.55) ?? png
+            try? data.write(to: folder.appendingPathComponent("\(name).jpg"))
+        }
+        return png
+    }
+
+    /// 지금 화면을 재고, 아래로 내리며 다시 잰다(끝에 닿으면 멈춘다)
+    private func sweep(_ app: XCUIApplication, _ name: String, scrolls: Int = 4) {
+        var last = Data()
+        for step in 0...scrolls {
+            let png = shot("\(name)-\(step)")
+            if step > 0, png == last { break }
+            last = png
+            let bad = overflow(app)
+            XCTAssertTrue(bad.isEmpty, "「\(name)」 \(step)번째 화면에서 좌우로 넘친다:\n" + bad.prefix(8).joined(separator: "\n"))
+            if step < scrolls {
+                app.swipeUp()
+                usleep(900_000)
+            }
+        }
+    }
+
+    @discardableResult
+    private func open(_ name: String, _ args: [String], settle: UInt32 = 6, scrolls: Int = 4) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = args
+        app.launch()
+        sleep(settle)
+        // 처음 맞히거나 처음 들어가 뜨는 안내 창은 닫고 본다
+        let later = app.alerts.buttons["다음에"]
+        if later.exists { later.tap() }
+        // 앞선 화면에서 쓸어 올리다 홈의 이벤트 문제를 맞혀 두면 가입 화면이 전체를 덮는다 — 닫고 본다(12-26 큰 기기에서 고객지원 대신 이 화면이 찍혔다)
+        let promoLater = app.buttons["promo.later"]
+        if promoLater.exists && promoLater.isHittable { promoLater.tap(); sleep(1) }
+        sweep(app, name, scrolls: scrolls)
+        return app
+    }
+
+    // MARK: 손님
+
+    func testGuestTabs() {
+        open("guest-home", ["-startTab", "home", "-onboarded", "YES"])
+        open("guest-home-first", ["-startTab", "home"])
+        open("guest-quiz", ["-startTab", "quiz", "-onboarded", "YES"])
+        open("guest-bible", ["-startTab", "bible"])
+        open("guest-garden", ["-startTab", "garden"])
+        open("guest-group", ["-startTab", "group"])
+        open("guest-settings", ["-startTab", "settings"])
+    }
+
+    func testGuestGardenScreens() {
+        for (name, path) in [("stats", "/stats"), ("ranking", "/ranking"), ("meadow", "/meadow"), ("cert", "/cert"), ("advent", "/advent"),
+                             ("journey", "/journey"), ("library", "/library"), ("trial", "/library/trial"), ("list", "/list?kind=planted"),
+                             ("journal", "/account/journal"), ("chapter", "/bible/43/3")] {
+            open("guest-garden-\(name)", ["-startTab", "garden", "-onboarded", "YES", "-gardenPath", path], scrolls: 3)
+        }
+    }
+
+    func testGuestCommonScreens() {
+        for (name, path) in [("help", "/help"), ("support", "/support"), ("premium", "/premium"), ("billing", "/settings/billing"),
+                             ("login", "/login"), ("terms", "/terms"), ("privacy", "/privacy"), ("reports", "/settings/reports")] {
+            open("guest-common-\(name)", ["-startTab", "home", "-onboarded", "YES", "-openPath", path], settle: 8, scrolls: 3)
+        }
+    }
+
+    func testGuestLargeText() {
+        open("guest-xl-home", ["-startTab", "home", "-onboarded", "YES", "-textScale", "xlarge"])
+        open("guest-xl-garden", ["-startTab", "garden", "-textScale", "xlarge"])
+        open("guest-xl-group", ["-startTab", "group", "-textScale", "xlarge"])
+        open("guest-xl-settings", ["-startTab", "settings", "-textScale", "xlarge"])
+        open("guest-xl-bible", ["-startTab", "garden", "-onboarded", "YES", "-gardenPath", "/bible/43/3", "-textScale", "xlarge"], scrolls: 2)
+        open("guest-xl-premium", ["-startTab", "home", "-onboarded", "YES", "-openPath", "/premium", "-textScale", "xlarge"], settle: 8, scrolls: 3)
+    }
+
+    // MARK: 회원 대역 — 이름이 z 로 시작해 맨 뒤에 돈다(대역이 남긴 「함께」 판정을 마지막에 손님으로 한 번 열어 지운다)
+
+    private static let member = ["-uiFixture", "member", "-onboarded", "YES"]
+
+    func testZMemberScreens() {
+        // 회원 대역의 문제는 「소리로 듣기」를 이미 들은 구독 회원 꼴이다 — 비활성 단추와 절반 안내 상자까지 폭을 잰다
+        let home = open("member-home", Self.member + ["-startTab", "home"])
+        XCTAssertTrue(home.descendants(matching: .any)["quiz.listen.half"].waitForExistence(timeout: 5) || home.staticTexts["소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요."].exists,
+                      "회원 홈 문제에 「소리로 듣기」 절반 안내 상자가 없다")
+        open("member-xl-home", Self.member + ["-startTab", "home", "-textScale", "xlarge"], scrolls: 6)
+        // 심은 말씀이 있는 정원은 길다 — 「단계별로 보기」는 믿음의 나무 다음(아래쪽)이라 끝까지 내린다
+        let garden = open("member-garden", Self.member + ["-startTab", "garden"], scrolls: 12)
+        XCTAssertTrue(garden.staticTexts["단계별로 보기"].exists, "심은 말씀이 있는 정원에 「단계별로 보기」 카드가 없다")
+        open("member-group", Self.member + ["-startTab", "group"])
+        for (name, path) in [("meadow", "/meadow"), ("stats", "/stats"), ("ranking", "/ranking"), ("cert", "/cert"), ("library", "/library")] {
+            open("member-garden-\(name)", Self.member + ["-startTab", "garden", "-gardenPath", path])
+        }
+        for (name, path) in [("account", "/account"), ("premium", "/premium"), ("billing", "/settings/billing"), ("support", "/support")] {
+            open("member-common-\(name)", Self.member + ["-startTab", "home", "-openPath", path], settle: 8, scrolls: 3)
+        }
+        open("member-xl-meadow", Self.member + ["-startTab", "garden", "-gardenPath", "/meadow", "-textScale", "xlarge"])
+    }
+
+    /// 「도움말·설정」 합친 화면(설정 탭 자리를 「함께」가 쓰는 회원) — 설정 칸과 사용법 칸, 그리고 「함께」 탭
+    func testZMemberHelpSettingsAndTogether() {
+        for scale in ["normal", "xlarge"] {
+            let app = XCUIApplication()
+            app.launchArguments = Self.member + ["-startTab", "home", "-textScale", scale]
+            app.launch()
+            let help = app.buttons["home.help"]
+            XCTAssertTrue(help.waitForExistence(timeout: 30), "홈 머리줄 단추가 없다")
+            // 판정이 적용되면 「?」가 「도움말·설정」으로 바뀐다
+            let deadline = Date().addingTimeInterval(20)
+            while help.label != "도움말·설정" && Date() < deadline { usleep(300_000) }
+            XCTAssertEqual(help.label, "도움말·설정", "회원 대역인데 「함께」 판정이 적용되지 않았다")
+            help.tap()
+            XCTAssertTrue(app.buttons["helpSettings.close"].waitForExistence(timeout: 15), "「도움말·설정」이 열리지 않았다")
+            sleep(2)
+            sweep(app, "member-helpsettings-settings-\(scale)", scrolls: 5)
+            for _ in 0..<6 { app.swipeDown() }
+            let usage = app.buttons["helpSettings.tab.help"]
+            if usage.waitForExistence(timeout: 5) {
+                usage.tap()
+                sleep(3)
+                sweep(app, "member-helpsettings-help-\(scale)", scrolls: 3)
+            } else {
+                XCTFail("「사용법」 칸 단추가 없다")
+            }
+            for _ in 0..<5 { app.swipeDown() }
+            app.buttons["helpSettings.close"].tap()
+            let together = app.tabBars.buttons["함께"]
+            if together.waitForExistence(timeout: 10) {
+                together.tap()
+                sleep(5)
+                sweep(app, "member-together-\(scale)", scrolls: 3)
+            }
+            app.terminate()
+        }
+        // 대역이 단말에 남긴 「함께」 판정을 지운다 — 손님으로 한 번 열면 앱이 스스로 지운다(뒤따르는 캡처 단계가 손님 화면을 찍는다)
+        let guest = XCUIApplication()
+        guest.launchArguments = ["-startTab", "home", "-onboarded", "YES"]
+        guest.launch()
+        sleep(8)
+        guest.terminate()
+    }
+}

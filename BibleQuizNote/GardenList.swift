@@ -13,6 +13,13 @@ struct MyListItem: Decodable, Equatable, Identifiable {
     var text: String? = nil
     var at: String? = nil
     var garden: GardenRef? = nil
+    /// 빈칸 퀴즈를 「소리로 듣기」로 풀었다(kind=solved 에서만, 썼을 때만 온다) — 「소리로 들음」 배지
+    var listened: Bool? = nil
+}
+
+enum MyListCopy {
+    /// 웹 app/list/page.tsx 「소리로 들음」
+    static let listenedBadge = "소리로 들음"
 }
 
 struct MyListPage: Decodable, Equatable {
@@ -162,6 +169,11 @@ struct GardenListView: View {
                     if let b = item.badge, !b.isEmpty { Text(b).font(.callout).foregroundStyle(Bq.muted) }
                     if let h = item.hintCount, h > 0 {
                         Text("힌트 \(h)회").font(.footnote.weight(.semibold)).foregroundColor(Bq.amberFg)
+                            .padding(.horizontal, 8).padding(.vertical, 2).background(Bq.amberBg, in: Capsule())
+                    }
+                    // 웹 app/list/page.tsx 와 같은 배지 — 점수는 같아도 어떻게 얻었는지가 남는다
+                    if item.listened == true {
+                        Text(MyListCopy.listenedBadge).font(.footnote.weight(.semibold)).foregroundColor(Bq.amberFg)
                             .padding(.horizontal, 8).padding(.vertical, 2).background(Bq.amberBg, in: Capsule())
                     }
                     Text(item.at.map(GardenDate.monthDay) ?? "").font(.callout).foregroundStyle(Bq.muted)

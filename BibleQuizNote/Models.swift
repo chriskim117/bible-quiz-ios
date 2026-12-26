@@ -45,6 +45,19 @@ struct Quiz: Decodable, Equatable {
     var hintLimit: Int? = nil
     /** 출제한 본문 판 — 암송 임시 저장이 같은 판일 때만 저절로 채운다(안드로이드 Quiz.verseRevision) */
     var verseRevision: String? = nil
+    /** 빈칸 퀴즈 「소리로 듣기」(2026-12-26) — 있으면 단추를 그린다. 옛 서버·암송에는 없다(서버 lib/types.ts QuizResponse.listen) */
+    var listen: ListenAid? = nil
+}
+
+/// 「소리로 듣기」 상태 — 서버 lib/hints.ts ListenAidState. 칸이 하나 빠져도 문제 전체가 깨지지 않게 모두 옵셔널로 받는다
+struct ListenAid: Decodable, Equatable {
+    /// 이 문제에서 이미 들었는가(이어 받은 문제)
+    var used: Bool? = nil
+    /// 듣고 맞히면 달란트가 절반이 되는 사람인가(달란트가 모이는 구독 회원만 true)
+    var half: Bool? = nil
+    /// 안 듣고 / 듣고 맞혔을 때의 달란트 — 화면이 숫자를 다시 적지 않는다
+    var full: Int? = nil
+    var reduced: Int? = nil
 }
 
 struct GradedBlank: Decodable, Equatable {
@@ -73,6 +86,8 @@ struct Grade: Decodable, Equatable {
     var talents: Talents? = nil
     /// 정원 변화(planted·grew·…) — 첫 심김 결과 안내 조건(안드로이드 GardenEvent)
     var garden: GradeGarden? = nil
+    /// 빈칸 퀴즈를 「소리로 듣기」로 풀었다 — 달란트(talents.earned)는 서버가 이미 절반으로 준다. 안 썼으면 칸이 없다
+    var listened: Bool? = nil
 }
 
 struct GradeGarden: Decodable, Equatable {

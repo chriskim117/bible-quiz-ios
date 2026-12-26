@@ -21,6 +21,7 @@ final class GardenTests: XCTestCase {
         XCTAssertNil(s.dawn?.restLeft, "restLeft 가 없어도 읽혀야 한다")
         XCTAssertTrue(s.growthPolicy?.isSevenDay == true)
         XCTAssertTrue(Garden.growthSchedule(s.growthPolicy).hasPrefix("씨앗 0일 → 새싹 1일"))
+        XCTAssertEqual(Garden.stageCardTitle, "단계별로 보기", "안드로이드·웹과 같은 제목 — 이름이 다르면 대조에서 빠진 기능으로 보인다")
 
         var broken = s
         broken.stageCounts = [0, 0, 0, 0, 1]

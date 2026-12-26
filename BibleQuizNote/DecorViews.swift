@@ -662,8 +662,13 @@ struct DecorPanel: View {
                 + Text(" 달란트는 이용권이 있는 계정에서 쌓여요. \(DecorText.hint(model.place))").foregroundColor(Bq.muted))
                 .font(.body)
             SubscribeCta(from: "decor") { Task { await model.load() } }
-            GardenRemoteImage(path: "/previews/\(preview.0)-example.webp")
+            // 채우기(scaledToFill) 그림은 받은 칸보다 크게 자기 크기를 알린다 — 그대로 두면 화면보다 넓어져 카드·글이 좌우로 넘쳤다(12-26 실기기 신고).
+            // 칸 크기는 빈 색이 정하고 그림은 그 위에 얹어 잘라 낸다
+            Color.clear
                 .aspectRatio(4 / 3, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay { GardenRemoteImage(path: "/previews/\(preview.0)-example.webp") }
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Bq.line, lineWidth: 1))
                 .accessibilityLabel(preview.1)
