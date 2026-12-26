@@ -227,6 +227,30 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["앱 사용 정보"].waitForExistence(timeout: 15), "「?」가 앱 사용 정보를 열지 않았다")
     }
 
+    /// 정원 「첫 구절 심으러 가기」 → 홈에 문제가 실제로 뜬다(2026-12-26: 「문제를 준비하고 있어요」에서 멈춘다는 실기기 신고 두 번).
+    /// 이 단추는 홈 퀴즈를 새 판으로 바꾸면서 같은 순간에 탭을 옮긴다 — 두 길을 다 잰다:
+    /// ① 홈을 먼저 본 뒤 정원에서 누름(흔한 길) ② 정원에서 시작해 홈을 한 번도 안 본 채 누름
+    func testGardenFirstVerseButtonOpensQuiz() {
+        for (name, args) in [("home-first", ["-onboarded", "YES"]), ("garden-first", ["-startTab", "garden", "-onboarded", "YES"])] {
+            let app = XCUIApplication()
+            app.launchArguments = args
+            app.launch()
+            if name == "home-first" {
+                XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 30), "\(name): 홈 첫 문제가 뜨지 않았다")
+                app.tabBars.buttons["정원"].tap()
+            }
+            XCTAssertTrue(app.staticTexts["garden.title"].waitForExistence(timeout: 30), "\(name): 정원 화면이 뜨지 않았다")
+            let cta = app.buttons["첫 구절 심으러 가기"]
+            var tries = 0
+            while !(cta.exists && cta.isHittable) && tries < 5 { app.swipeUp(); tries += 1 }
+            XCTAssertTrue(cta.waitForExistence(timeout: 10), "\(name): 빈 정원의 「첫 구절 심으러 가기」 단추가 없다")
+            cta.tap()
+            XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 30), "\(name): 「첫 구절 심으러 가기」 뒤 문제가 뜨지 않았다(로딩에서 멈춤)")
+            shot("garden-cta-quiz-\(name)")
+            app.terminate()
+        }
+    }
+
     /// 글자 크기 — 나란한 세 칸(보통·크게·아주 크게), 「작게」 없음
     func testTextScaleThreeSegments() {
         let app = XCUIApplication()
