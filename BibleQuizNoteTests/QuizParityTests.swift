@@ -393,17 +393,12 @@ final class QuizParityTests: XCTestCase {
 
     func testListenAidButtonLabels() {
         typealias R = QuizListenAidRules
-        XCTAssertEqual(R.buttonLabel(.idle), "🔊 소리로 듣기 · 1번")
+        XCTAssertEqual(R.buttonLabel(.idle), "🔊 소리로 듣기")
         XCTAssertEqual(R.buttonLabel(.requesting), "🔊 듣는 중…")
         XCTAssertEqual(R.buttonLabel(.playing), "🔊 듣는 중…")
-        XCTAssertEqual(R.buttonLabel(.done), "🔊 소리로 들었어요")
+        XCTAssertEqual(R.buttonLabel(.done), "🔊 다시 듣기")
         XCTAssertEqual(R.buttonLabel(.retry), "🔊 다시 듣기")
-        // 누를 수 있는 것은 듣기 전과 「다시 듣기」뿐, 채점 중에는 아니다
-        XCTAssertTrue(R.enabled(.idle, submitting: false))
-        XCTAssertTrue(R.enabled(.retry, submitting: false))
-        XCTAssertFalse(R.enabled(.idle, submitting: true))
-        for p in [R.Phase.requesting, .playing, .done] { XCTAssertFalse(R.enabled(p, submitting: false)) }
-        // 이어 받은 문제에서 이미 들었으면 처음부터 「들었어요」
+        // 이어 받은 문제에서 이미 들었으면 처음부터 「다시 듣기」
         XCTAssertEqual(R.initial(ListenAid(used: true, half: true, full: 10, reduced: 5)), .done)
         XCTAssertEqual(R.initial(ListenAid(used: false, half: false, full: 10, reduced: 5)), .idle)
         XCTAssertEqual(R.initial(ListenAid()), .idle)
@@ -416,17 +411,32 @@ final class QuizParityTests: XCTestCase {
         XCTAssertEqual(R.hint(half: false, reduced: 5), "어려우면 말씀을 소리로 들어 보세요")
         XCTAssertEqual(R.requestFail, "소리를 준비하지 못했어요. 잠시 후 다시 눌러 주세요.")
         XCTAssertEqual(R.halfNotice, "소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요.")
-        // 안내 줄 — 듣기 전·듣는 중·다시 듣기에는 미리 알림, 다 들은 뒤에는 없다. 요청 실패 문구가 있으면 그 자리에
-        for p in [R.Phase.idle, .requesting, .playing, .retry] {
-            XCTAssertEqual(R.line(phase: p, half: true, reduced: 5, note: nil), R.hint(half: true, reduced: 5))
+        // 안내 줄 — 미리 알림은 한 번도 듣지 않았을 때만. 요청 실패 문구가 있으면 그 자리에
+        XCTAssertEqual(R.line(heard: false, half: true, reduced: 5, note: nil), R.hint(half: true, reduced: 5))
+        XCTAssertEqual(R.line(heard: false, half: false, reduced: 5, note: nil), R.hint(half: false, reduced: 5))
+        XCTAssertEqual(R.line(heard: false, half: true, reduced: 5, note: R.requestFail), R.requestFail)
+        XCTAssertNil(R.line(heard: true, half: true, reduced: 5, note: nil))
+        XCTAssertNil(R.line(heard: true, half: false, reduced: 5, note: nil))
+        // 들은 뒤 다시 듣기가 실패했을 때 — 절반 상자가 있는 사람은 상자가 남고(웹과 같다), 없는 사람에게는 실패 문구
+        XCTAssertNil(R.line(heard: true, half: true, reduced: 5, note: R.requestFail))
+        XCTAssertEqual(R.line(heard: true, half: false, reduced: 5, note: R.requestFail), R.requestFail)
+        // 호박 상자 — 한 번이라도 들었고 달란트가 절반이 되는 사람에게만(단추 단계와 무관 — 다시 듣는 중에도 남는다)
+        XCTAssertTrue(R.showsHalfNotice(heard: true, half: true))
+        XCTAssertFalse(R.showsHalfNotice(heard: true, half: false), "달란트가 안 모이는 사람에게는 절반을 말하지 않는다")
+        XCTAssertFalse(R.showsHalfNotice(heard: false, half: true), "듣기 전에는 미리 알림 한 줄이 대신한다")
+    }
+
+    /// 재생 횟수 제한 없음(2026-12-26 밤) — 듣는 중만 아니면 들은 뒤에도 누를 수 있다. 채점 중에는 아니다
+    func testListenAidEnabledAfterHeard() {
+        typealias R = QuizListenAidRules
+        for p in [R.Phase.idle, .done, .retry] {
+            XCTAssertTrue(R.enabled(p, submitting: false))
+            XCTAssertFalse(R.enabled(p, submitting: true), "채점 중에는 못 누른다")
         }
-        XCTAssertNil(R.line(phase: .done, half: true, reduced: 5, note: nil))
-        XCTAssertNil(R.line(phase: .done, half: false, reduced: 5, note: nil))
-        XCTAssertEqual(R.line(phase: .idle, half: true, reduced: 5, note: R.requestFail), R.requestFail)
-        // 호박 상자 — 다 들었고 달란트가 절반이 되는 사람에게만
-        XCTAssertTrue(R.showsHalfNotice(phase: .done, half: true))
-        XCTAssertFalse(R.showsHalfNotice(phase: .done, half: false), "달란트가 안 모이는 사람에게는 절반을 말하지 않는다")
-        for p in [R.Phase.idle, .requesting, .playing, .retry] { XCTAssertFalse(R.showsHalfNotice(phase: p, half: true)) }
+        for p in [R.Phase.requesting, .playing] {
+            XCTAssertFalse(R.enabled(p, submitting: false), "듣는 중에는 못 누른다")
+            XCTAssertFalse(R.enabled(p, submitting: true))
+        }
     }
 
     func testListenAidAfterPlayback() {
@@ -490,7 +500,7 @@ final class QuizParityTests: XCTestCase {
         XCTAssertFalse(R.showsResultLine(Grade(score: 100, isCorrect: true, verseText: "", verseId: 1, listened: true)), "달란트 칸이 없으면 말하지 않는다")
     }
 
-    /// 모델 흐름 — 문제를 받으면 단추가 서고, 누르면 서버에 적은 뒤 틀 절을 돌려주고, 낭독이 끝나면 「들었어요」
+    /// 모델 흐름 — 문제를 받으면 단추가 서고, 누르면 서버에 적은 뒤 틀 절을 돌려주고, 낭독이 끝난 뒤에도 몇 번이든 다시 들을 수 있다
     func testListenModelFlow() async {
         G3Stub.reset()
         defer { G3Stub.reset() }
@@ -505,11 +515,15 @@ final class QuizParityTests: XCTestCase {
             (500, "{}"),
             (409, #"{"error":"ALREADY_GRADED"}"#),
             (200, #"{"verseId":7,"audioUrl":"/api/tts?verseId=7&source=quiz-listen","text":"태초에","listen":{"used":true,"half":true,"full":10,"reduced":5}}"#),
+            (200, #"{"verseId":7,"audioUrl":"/api/tts?verseId=7&source=quiz-listen","text":"태초에","listen":{"used":true,"half":true,"full":10,"reduced":5}}"#),
+            (200, #"{"verseId":7,"audioUrl":"/api/tts?verseId=7&source=quiz-listen","text":"태초에","listen":{"used":true,"half":true,"full":10,"reduced":5}}"#),
+            (500, "{}"),
         ]
         let model = QuizModel(api: api, drafts: nil)
         await model.next()
         XCTAssertEqual(model.listen?.phase, .idle)
         XCTAssertEqual(model.listen?.half, true)
+        XCTAssertEqual(model.listen?.heard, false)
 
         // 서버 요청 실패 — 안내 줄 자리에 문구, 단추는 그대로
         let failed = await model.requestListen()
@@ -528,21 +542,37 @@ final class QuizParityTests: XCTestCase {
         XCTAssertEqual(play, QuizListenPlay(verseId: 7, path: "/api/tts?verseId=7&source=quiz-listen&v=" + ttsURLVersion, text: "태초에"))
         XCTAssertEqual(model.listen?.phase, .playing)
         XCTAssertEqual(model.listen?.aid.used, true)
+        XCTAssertEqual(model.listen?.heard, false, "첫 낭독이 끝나기 전에는 미리 알림 한 줄이 그대로다(웹과 같다)")
         // 듣는 중에는 다시 청하지 않는다
         let again = await model.requestListen()
         XCTAssertNil(again)
         XCTAssertEqual(G3Stub.count("POST /api/quiz/listen"), 3)
 
-        // 소리가 나기 전에 끊기면 다시 들을 수 있고, 끝까지 들으면 「들었어요」
+        // 소리가 나기 전에 끊겨도 서버에는 적혔다 — 들은 것으로 치고 다시 들을 수 있다
         model.listenInterrupted()
         XCTAssertEqual(model.listen?.phase, .retry)
+        XCTAssertEqual(model.listen?.heard, true)
         let retry = await model.requestListen()
         XCTAssertNotNil(retry, "다시 불러도 같은 답이 온다")
+        XCTAssertEqual(model.listen?.heard, true, "다시 듣는 중에도 들은 사실은 남는다")
         model.markListenSounded()
         model.listenEnded(.ended)
         XCTAssertEqual(model.listen?.phase, .done)
-        let done = await model.requestListen()
-        XCTAssertNil(done, "문제마다 한 번")
+        // 들은 뒤에도 다시 들을 수 있다(횟수 제한 없음) — 누를 때마다 서버를 다시 부른다
+        let replay = await model.requestListen()
+        XCTAssertEqual(replay, play, "들은 뒤에도 같은 절을 다시 튼다")
+        XCTAssertEqual(model.listen?.phase, .playing)
+        XCTAssertEqual(model.listen?.heard, true)
+        XCTAssertEqual(G3Stub.count("POST /api/quiz/listen"), 5)
+        model.listenEnded(.ended)
+        XCTAssertEqual(model.listen?.phase, .done)
+        // 다시 듣기 요청이 실패해도 「듣기 전」으로 돌아가지 않는다
+        let refail = await model.requestListen()
+        XCTAssertNil(refail)
+        XCTAssertEqual(model.listen?.phase, .done)
+        XCTAssertEqual(model.listen?.heard, true)
+        XCTAssertEqual(model.listen?.note, QuizListenAidRules.requestFail)
+        XCTAssertEqual(G3Stub.count("POST /api/quiz/listen"), 6)
 
         // 다음 문제 — listen 이 없는 응답이면 단추가 없다
         await model.next()
