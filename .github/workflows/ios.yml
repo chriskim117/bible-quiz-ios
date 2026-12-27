@@ -24,7 +24,7 @@ jobs:
 
       # 화면 폭 결함을 낳는 꼴(크기를 못박지 않은 채우기 그림·여백 0 목록 줄)을 소스에서 먼저 거른다(2026-12-26)
       - name: 화면 폭 린트
-        run: python3 scripts/lint_layout.py
+        run: python3 scripts/lint_layout.py && python3 scripts/lint_lifecycle.py
 
       - name: Xcode 버전
         run: |

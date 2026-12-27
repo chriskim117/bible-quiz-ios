@@ -266,6 +266,23 @@ final class ParityG1Tests: XCTestCase {
         XCTAssertEqual(model.state, .failed(QuizModel.generic), "두 번 기다려도 답이 없으면 다시 시도 안내")
     }
 
+    /// 2026-12-27 장애(P0) 재현 — 서버 요청 기록에서 본 그대로: 화면 .task 가 출제를 보내기도 전에 취소되고, start() 는 다시 불리지 않는다.
+    /// 예전에는 여기서 「불러오는 중」에 영영 남았다. 감시가 스스로 다시 받아야 한다(화면이 다시 부르기를 기다리지 않는다)
+    @MainActor
+    func testCancelledBeforeSendAndNeverCalledAgainRecovers() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingURLProtocol.self]
+        let api = ApiClient(origin: URL(string: "https://example.invalid")!, session: URLSession(configuration: config), warmPath: nil)
+        let model = QuizModel(api: api, drafts: nil, watchSeconds: 1.0)
+        let viewTask = Task { @MainActor in await model.start() }
+        viewTask.cancel()
+        await viewTask.value
+        XCTAssertEqual(model.state, .loading)
+        XCTAssertFalse(model.hasStarted, "취소 갈래로 물러난 상태 — 장애 때의 모양")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertTrue(model.hasStarted, "아무도 다시 부르지 않아도 감시가 다시 받는다")
+    }
+
     // MARK: R1-04 — 인증서 공유 임시 파일
 
     func testCertLeftoverFileUsesStagedWhenItemCleared() {
