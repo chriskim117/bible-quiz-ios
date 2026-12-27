@@ -41,10 +41,17 @@ final class PushTapUITests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 20))
         let sel = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: home)
         wait(for: [sel], timeout: 20)
-        let choice = app.buttons["quiz.choice.0.0"]
-        let ok = choice.waitForExistence(timeout: 40)
+        // 보기는 LazyVGrid 라 화면 밖이면 만들어지지 않는다 — 문제 카드(출처)가 뜬 것을 먼저 보고, 보기까지 내려가 본다
+        let ref = app.descendants(matching: .any)["quiz.reference"]
+        let ok = ref.waitForExistence(timeout: 40)
         shot("\(name)-after")
         XCTAssertTrue(ok, "\(name): 알림을 누른 뒤 문제가 뜨지 않았다")
+        print("PUSHTAP \(name) reference=\(ref.label)")
+        let choice = app.buttons["quiz.choice.0.0"]
+        var n = 0
+        while !choice.exists && n < 6 { app.swipeUp(velocity: .slow); n += 1 }
+        shot("\(name)-choices")
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(name): 보기가 없다")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "문제를 준비하고 있어요")).firstMatch.exists, "\(name): 로딩이 남아 있다")
     }
 
@@ -56,7 +63,9 @@ final class PushTapUITests: XCTestCase {
 
     func test2OtherTabAfterHome() {
         let app = launch("home")
-        XCTAssertTrue(app.buttons["quiz.choice.0.0"].waitForExistence(timeout: 40))
+        let before = app.descendants(matching: .any)["quiz.reference"]
+        XCTAssertTrue(before.waitForExistence(timeout: 40), "홈 첫 문제")
+        print("PUSHTAP before=\(before.label)")
         app.tabBars.buttons["모임"].tap()
         tapBanner("알림시험", "home-then-group"); assertQuiz(app, "home-then-group", inView: true)
     }

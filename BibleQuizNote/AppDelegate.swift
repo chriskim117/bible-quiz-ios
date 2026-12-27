@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 guard ok else { return }
                 let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
                 f.timeZone = TimeZone(identifier: "Asia/Seoul"); f.dateFormat = "yyyy-MM-dd"
-                let daily = "dailyQuiz=31085&new=" + f.string(from: Date())
+                let daily = "dailyQuiz=45318&new=" + f.string(from: Date())
                 for n in 1...10 {
                     let c = UNMutableNotificationContent()
                     c.title = "알림시험"; c.body = "눌러서 오늘의 한 구절을 풀어보세요."; c.sound = .default
