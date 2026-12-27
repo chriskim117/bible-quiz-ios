@@ -421,11 +421,12 @@ struct QuizListenControls: View {
 }
 
 // MARK: - 빈칸 퀴즈 「소리로 듣기」(2026-12-26, 시안 「나안 — 누르기 전에 미리 알림」)
-// 어려워하는 사람에게 그 절의 낭독을 문제마다 한 번 들려준다. 듣고 맞히면 달란트는 절반 — 서버 lib/hints.ts · POST /api/quiz/listen.
+// 어려워하는 사람에게 그 절의 낭독을 들려준다 — 같은 날 밤부터 횟수 제한 없이 다시 들을 수 있다(사용자 지시).
+// 듣고 맞히면 달란트는 절반(처음 들을 때 한 번 정해지고 다시 들어도 더 줄지 않는다) — 서버 lib/hints.ts · POST /api/quiz/listen.
 // 문구는 웹·안드로이드와 한 글자도 다르지 않아야 한다.
 
 enum QuizListenAidRules {
-    /// idle 듣기 전 · requesting 서버에 「들음」을 적는 중 · playing 낭독 중 · done 다 들음 · retry 소리가 나기 전에 실패(다시 들을 수 있다)
+    /// idle 듣기 전 · requesting 서버에 「들음」을 적는 중 · playing 낭독 중 · done 들음(다시 들을 수 있다) · retry 소리가 나기 전에 실패(다시 들을 수 있다)
     enum Phase: Equatable { case idle, requesting, playing, done, retry }
 
     static let requestFail = "소리를 준비하지 못했어요. 잠시 후 다시 눌러 주세요."
@@ -436,21 +437,20 @@ enum QuizListenAidRules {
     /// 서버가 reduced 를 빠뜨렸을 때만 쓰는 값 — lib/constants.ts HINT_TALENT_REDUCED
     static let fallbackReduced = 5
 
-    /// 문제를 받았을 때의 상태 — 이어 받은 문제에서 이미 들었으면 처음부터 「들었어요」
+    /// 문제를 받았을 때의 상태 — 이어 받은 문제에서 이미 들었으면 처음부터 「다시 듣기」
     static func initial(_ aid: ListenAid) -> Phase { aid.used == true ? .done : .idle }
 
     static func buttonLabel(_ phase: Phase) -> String {
         switch phase {
-        case .idle: return "🔊 소리로 듣기 · 1번"
+        case .idle: return "🔊 소리로 듣기"
         case .requesting, .playing: return "🔊 듣는 중…"
-        case .done: return "🔊 소리로 들었어요"
-        case .retry: return "🔊 다시 듣기"
+        case .done, .retry: return "🔊 다시 듣기"
         }
     }
 
-    /// 누를 수 있는가 — 듣기 전과 「다시 듣기」에서만, 채점 중에는 아니다
+    /// 누를 수 있는가 — 듣는 중만 아니면 몇 번이든(들은 뒤에도), 채점 중에는 아니다
     static func enabled(_ phase: Phase, submitting: Bool) -> Bool {
-        !submitting && (phase == .idle || phase == .retry)
+        !submitting && phase != .requesting && phase != .playing
     }
 
     /// 누르기 전에 미리 알리는 한 줄 — 달란트가 모이는 사람(half)에게만 절반을 말한다
@@ -458,16 +458,18 @@ enum QuizListenAidRules {
         half ? "어려우면 들어 보세요 · 듣고 맞히면 달란트는 절반(+\(reduced ?? fallbackReduced))" : "어려우면 말씀을 소리로 들어 보세요"
     }
 
-    /// 단추 아래 한 줄 — 서버 요청이 실패했으면 그 문구가 안내 자리에, 다 들은 뒤에는 없다(절반 안내 상자가 대신한다)
-    static func line(phase: Phase, half: Bool, reduced: Int?, note: String?) -> String? {
+    /// 단추 아래 한 줄(웹 QuizListenAid 와 같은 순서) — 절반 안내 상자가 보이면 없다. 서버 요청이 실패했으면 그 문구,
+    /// 미리 알림은 한 번도 듣지 않았을 때만
+    static func line(heard: Bool, half: Bool, reduced: Int?, note: String?) -> String? {
+        if showsHalfNotice(heard: heard, half: half) { return nil }
         if let note { return note }
-        return phase == .done ? nil : hint(half: half, reduced: reduced)
+        return heard ? nil : hint(half: half, reduced: reduced)
     }
 
-    /// 호박색 안내 상자 — 다 들었고 달란트가 절반이 되는 사람에게만
-    static func showsHalfNotice(phase: Phase, half: Bool) -> Bool { phase == .done && half }
+    /// 호박색 안내 상자 — 한 번이라도 들었고 달란트가 절반이 되는 사람에게만. 다시 듣는 중·다시 듣기 실패에도 남는다
+    static func showsHalfNotice(heard: Bool, half: Bool) -> Bool { heard && half }
 
-    /// 낭독 한 판이 끝난 뒤의 단추 상태. 끝까지 들었으면 done, 음원도 기기 음성도 실패했으면 retry,
+    /// 낭독 한 판이 끝난 뒤의 단추 상태(done·retry 모두 「다시 듣기」로 누를 수 있다). 끝까지 들었으면 done, 음원도 기기 음성도 실패했으면 retry,
     /// 바깥에서 끊겼으면(다른 낭독·취침 타이머·앱이 뒤로) 소리가 났었는지로 가른다. 바꿀 것이 없으면 nil
     static func after(outcome: QuizNarrationRules.Outcome, sounded: Bool) -> Phase? {
         switch outcome {
@@ -497,6 +499,8 @@ struct QuizListenAidState: Equatable {
     var phase: QuizListenAidRules.Phase
     /// 서버 요청 실패 문구(안내 줄 자리에 보인다)
     var note: String? = nil
+    /// 한 번이라도 들었는가(서버가 used 로 준 문제 포함) — 다시 듣는 중·다시 듣기 실패에도 절반 안내는 남고, 「듣기 전」으로 돌아가지 않는다
+    var heard: Bool = false
 
     var half: Bool { aid.half == true }
 }
@@ -543,7 +547,7 @@ struct QuizListenAid: View {
                 .opacity(enabled ? 1 : 0.6)
                 .disabled(!enabled)
                 .accessibilityIdentifier("quiz.listen")
-                if let line = QuizListenAidRules.line(phase: l.phase, half: l.half, reduced: l.aid.reduced, note: l.note) {
+                if let line = QuizListenAidRules.line(heard: l.heard, half: l.half, reduced: l.aid.reduced, note: l.note) {
                     Text(line)
                         .font(.footnote)
                         .foregroundStyle(l.note != nil ? Bq.amberFg : Bq.muted)
@@ -552,7 +556,7 @@ struct QuizListenAid: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("quiz.listen.hint")
                 }
-                if QuizListenAidRules.showsHalfNotice(phase: l.phase, half: l.half) {
+                if QuizListenAidRules.showsHalfNotice(heard: l.heard, half: l.half) {
                     Text(QuizListenAidRules.halfNotice)
                         .font(.callout)
                         .foregroundStyle(Bq.amberFg)
@@ -565,7 +569,7 @@ struct QuizListenAid: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            // 소리가 실제로 나기 시작했는지 — 끊겼을 때 「들었어요」와 「다시 듣기」를 가른다
+            // 소리가 실제로 나기 시작했는지 — 끊겼을 때 들음(done)과 시작 못 함(retry)을 가른다
             .onChange(of: sound) { p in if p == .playing { model.markListenSounded() } }
             // 제출하거나 앱이 뒤로 가거나 화면이 사라지면(다음 문제·다른 탭) 멈춘다
             .onChange(of: submitting) { s in if s { halt() } }

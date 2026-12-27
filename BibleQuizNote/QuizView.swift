@@ -74,7 +74,7 @@ final class QuizModel: ObservableObject {
     @Published private(set) var commentaryOpened = false
     /// 빈칸 퀴즈 「소리로 듣기」 — 서버가 listen 을 준 문제에서만 값이 있다(없으면 단추를 그리지 않는다). 규칙은 QuizListenAidRules(QuizExtras.swift)
     @Published private(set) var listen: QuizListenAidState?
-    /// 이번 낭독에서 소리가 실제로 났는가 — 끊겼을 때 「들었어요」와 「다시 듣기」를 가른다
+    /// 이번 낭독에서 소리가 실제로 났는가 — 끊겼을 때 들음(done)과 시작 못 함(retry)을 가른다
     private var listenSounded = false
     /// 듣기 요청마다·화면이 멈출 때마다 올린다 — 늦게 온 답이 사라진 화면에서 소리를 내지 않게
     private var listenTicket = 0
@@ -109,6 +109,15 @@ final class QuizModel: ObservableObject {
             pendingEntry = nil
             state = .failed(message)
         }
+    }
+
+    /// 화면이 부르는 시작 — 첫 출제를 **화면의 .task 와 따로** 돌린다(2026-12-26 밤, 1.2.7(44) 에서도 멈춤 재신고).
+    /// 정원 「첫 구절 심으러 가기」는 홈 퀴즈를 새 판으로 바꾸면서(QuizLaunch 새 id) 같은 순간에 탭을 옮긴다. 새로 만들어진 화면의 .task 가
+    /// 전환 도중 취소되고 다시 돌지 않으면, 취소 갈래가 「다시 보일 때 받는다」고 물러난 채 아무도 다시 부르지 않아
+    /// 「문제를 준비하고 있어요」에서 멈춘다. 여기서 띄우는 Task 는 화면이 취소하지 못한다 — 화면이 사라져도 출제는 끝까지 받고,
+    /// 여러 번 불려도 start() 가 한 번만 받는다.
+    func kick() {
+        Task { await self.start() }
     }
 
     func start() async {
@@ -197,7 +206,7 @@ final class QuizModel: ObservableObject {
                 await prepareRecite(quiz, mine: mine)
             } else if let choices = quiz.choices, !choices.isEmpty {
                 // 「소리로 듣기」는 서버가 listen 을 준 빈칸 문제에서만(옛 서버·암송에는 없다)
-                listen = quiz.listen.map { QuizListenAidState(aid: $0, phase: QuizListenAidRules.initial($0)) }
+                listen = quiz.listen.map { QuizListenAidState(aid: $0, phase: QuizListenAidRules.initial($0), heard: $0.used == true) }
                 state = .question(quiz, answers: Array(repeating: nil, count: choices.count), submitting: false, note: nil)
             } else {
                 state = .failed(Self.generic)
@@ -331,7 +340,8 @@ final class QuizModel: ObservableObject {
     }
 
     /// 「소리로 듣기」를 눌렀다 — 서버가 「들음」을 먼저 적고 들려줄 절을 준다(POST /api/quiz/listen). 받으면 화면(QuizListenAid)이 낭독기를 건다.
-    /// 다시 불러도 같은 답이 온다(재생이 실패한 뒤 「다시 듣기」). 틀 수 없으면 nil
+    /// 들은 뒤에도 몇 번이든 다시 누를 수 있다 — 누를 때마다 서버를 다시 부른다(서버는 멱등: 「들음」은 처음 한 번만 적고 같은 답을 준다).
+    /// 요청이 실패하면 단추는 누르기 전 단계로 돌아갈 뿐, 들은 사실(heard)은 지워지지 않는다. 틀 수 없으면 nil
     func requestListen() async -> QuizListenPlay? {
         guard case .question(let quiz, _, false, _) = state, quiz.mode != "recite", var l = listen,
               QuizListenAidRules.enabled(l.phase, submitting: false) else { return nil }
@@ -356,9 +366,10 @@ final class QuizModel: ObservableObject {
             }
             // 서버에는 이미 「들음」이 적혔다 — 절반 안내가 그 값을 따른다
             if let aid = reply.listen { now.aid = aid } else { now.aid.used = true }
-            // 답을 기다리는 동안 제출했거나 화면이 사라졌으면 틀지 않는다. 소리는 나지 않았으니 다시 들을 수 있게 둔다
+            // 답을 기다리는 동안 제출했거나 화면이 사라졌으면 틀지 않는다. 소리는 나지 않았으니 다시 들을 수 있게 둔다(서버에는 적혔다 — 들은 것으로 친다)
             guard ticket == listenTicket, case .question(_, _, false, _) = state else {
                 now.phase = .retry
+                now.heard = true
                 listen = now
                 return nil
             }
@@ -386,11 +397,12 @@ final class QuizModel: ObservableObject {
         if listen?.phase == .playing { listenSounded = true }
     }
 
-    /// 낭독 한 판이 끝났다(다 읽음·실패·바깥에서 끊김) — 단추를 「들었어요」 또는 「다시 듣기」로
+    /// 낭독 한 판이 끝났다(다 읽음·실패·바깥에서 끊김) — 단추를 「다시 듣기」로(done·retry). 서버에는 이미 적혔으니 소리가 못 났어도 들은 것으로 친다(웹과 같다)
     func listenEnded(_ outcome: QuizNarrationRules.Outcome) {
         guard var l = listen, l.phase == .playing,
               let next = QuizListenAidRules.after(outcome: outcome, sounded: listenSounded) else { return }
         l.phase = next
+        l.heard = true
         listen = l
     }
 
@@ -559,7 +571,9 @@ struct QuizView: View {
             .navigationTitle(model.mode == "recite" ? "암송" : "빈칸 퀴즈")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(home != nil ? .hidden : .automatic, for: .navigationBar)
-            .task { await model.start() }
+            // .task 와 onAppear 둘 다에서 부른다 — 어느 한쪽이 전환 도중 빠져도 출제가 시작된다(kick 은 여러 번 불려도 한 번만 받는다)
+            .task { model.kick() }
+            .onAppear { model.kick() }
             .onChange(of: QuizFocus.cardKey(model.state)) { key in follow(key, proxy: proxy) }
             // 첫 방문 안내 「첫 구절 심으러 가기」를 누르면 문제 카드로 — 홈에서는 카드가 계정 줄·쇼츠 카드 아래라 첫 화면 밖이다
             .onChange(of: onboarding.introSeen) { seen in
