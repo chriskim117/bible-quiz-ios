@@ -107,17 +107,17 @@ private struct BibleIndexView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("성경 읽기")
-                        .font(Bq.display(26))
-                        .foregroundStyle(Bq.title)
-                        .accessibilityAddTraits(.isHeader)
+                // 「함께」 탭과 같은 머리 — 앱 그림 + 가운데 제목·가운데 부제(2026-12-27 사용자 지시)
+                VStack(spacing: 4) {
+                    BqBrandTitle("성경 읽기")
                     Text("성경전서 개역개정판 · 스피커를 켜면 절을 읽어 드려요")
                         .font(.subheadline)
                         .foregroundStyle(Bq.muted)
-                        .multilineTextAlignment(.leading)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
                 OnboardingHint("bible", action: (label: "낭독 켜기", run: { BiblePrefs.narrationOn = true }))
 
                 // 확정안 — 「이어 읽기」가 이 화면의 대표 카드다. 진행률은 받은 권 목록의 장 수로만 센다

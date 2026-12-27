@@ -295,13 +295,9 @@ struct GardenHome: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("말씀 정원")
-                    .font(Bq.display(26, relativeTo: .title))
-                    .foregroundStyle(Bq.title)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                    // UI 시험(FlowUITests.testGardenThenStats)이 정원 화면을 이 표지로 확인한다 — 화면 글자에 기대지 않는다
-                    .accessibilityIdentifier("garden.title")
+                // 「함께」 탭과 같은 머리 — 앱 그림 + 가운데 제목(2026-12-27 사용자 지시).
+                // UI 시험(FlowUITests.testGardenThenStats)이 정원 화면을 "garden.title" 표지로 확인한다 — 화면 글자에 기대지 않는다
+                BqBrandTitle("말씀 정원", identifier: "garden.title")
                 // 2026-12-01 사용자 지시(안드로이드와 같게): 맨 위 말씀 서재 그림(누르면 서재), 그 아래 절기, 「오늘 복습할 말씀」은 맨 아래로
                 // 2026-12-02 사용자 지시: 설명과 심기 단추를 그림 안에 겹친다(글자를 따로 빼지 않는다). 빈 정원은 아래 「첫 구절 심으러 가기」가 같은 일을 한다
                 GardenLibraryBanner { go("/library") }

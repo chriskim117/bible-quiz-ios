@@ -305,10 +305,11 @@ struct GroupHomeView: View {
     }
 
     @ViewBuilder private var header: some View {
-        Text("우리 모임").font(Bq.display(26, relativeTo: .largeTitle)).bold().foregroundStyle(Bq.title)
-            .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+        // 「함께」 탭과 같은 머리 — 앱 그림 + 가운데 제목·가운데 부제(2026-12-27 사용자 지시)
+        BqBrandTitle("우리 모임")
         Text("서로의 암송을 들어주고 궁금한 것을 물어보는 자리예요. 듣고 답하는 건 누구나 할 수 있어요.")
-            .foregroundStyle(Bq.muted).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
         if let n = model.notice {
             Text(n).multilineTextAlignment(.center).foregroundStyle(Bq.accentStrong)
                 .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity)

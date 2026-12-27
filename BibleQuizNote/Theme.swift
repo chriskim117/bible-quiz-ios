@@ -587,3 +587,29 @@ struct GoPill: View {
             .background(Bq.rgb(p.circle), in: Circle())
     }
 }
+
+/// 탭 화면 맨 위 제목 — 앱 그림(BrandMark)을 왼쪽에 붙이고 가운데로 맞춘다. 「함께」 탭·안드로이드 BqBrandHeading 과 같은 머리
+/// (2026-12-27 사용자 지시: 성경·모임·정원도 「함께」처럼 앱 그림 + 가운데 정렬).
+struct BqBrandTitle: View {
+    let title: String
+    var identifier: String? = nil
+
+    init(_ title: String, identifier: String? = nil) {
+        self.title = title
+        self.identifier = identifier
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image("BrandMark")
+                .resizable().interpolation(.high).scaledToFill()
+                .frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title).font(Bq.display(26, relativeTo: .largeTitle)).bold().foregroundStyle(Bq.title)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(identifier ?? "screen.title")
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
