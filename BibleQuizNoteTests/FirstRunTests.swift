@@ -42,7 +42,7 @@ final class FirstRunTests: XCTestCase {
         // 다시 읽어도 그대로
         let g = FirstRun(defaults: d)
         XCTAssertTrue(g.answered); XCTAssertTrue(g.correct)
-        XCTAssertEqual(f.graded, 3); XCTAssertEqual(g.graded, 3)
+        XCTAssertEqual(f.graded, FirstRun.popupAfter); XCTAssertEqual(g.graded, FirstRun.popupAfter)
     }
 
     /// 홈 첫 화면 덜어내기(2026-12-24) — 아직 채점받지 않은 손님에게만 모드 전환·출제 범위를 숨긴다
