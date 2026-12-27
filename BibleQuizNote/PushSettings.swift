@@ -226,8 +226,9 @@ enum PushFirstRun {
     /// 순수 판정(시험용)
     static func shouldAsk(asked: Bool, enabled: Bool) -> Bool { !asked && !enabled }
 
+    /// promise — 사전 안내에서 「좋아요」를 누른 약속. 등록에 성공하면 그 시각을 저장한다(직접 고른 시각이 있으면 서버가 덮지 않는다)
     @MainActor
-    static func onLaunch() async {
+    static func onLaunch(promise: PushPrime.Promise? = nil) async {
         guard shouldAsk(asked: PushPrefs.autoAsked, enabled: PushPrefs.enabled) else { return }
         PushPrefs.autoAsked = true
         let center = UNUserNotificationCenter.current()
@@ -237,7 +238,9 @@ enum PushFirstRun {
             status = PushPermission(await center.notificationSettings().authorizationStatus)
         }
         guard status == .allowed, let token = await PushRegistration.shared.requestToken() else { return }
-        if await PushApi.register(hex: token) { PushPrefs.enabled = true }
+        guard await PushApi.register(hex: token) else { return }
+        PushPrefs.enabled = true
+        if let promise { _ = await ApiClient.shared.putJSON("/api/notify/daily-quiz", promise.body) }
     }
 }
 

@@ -66,7 +66,10 @@ final class GrowthTests: XCTestCase {
         XCTAssertFalse(PushPrime.shouldShow(asked: true, enabled: false, notAsked: true))
         XCTAssertFalse(PushPrime.shouldShow(asked: false, enabled: true, notAsked: true))
         XCTAssertFalse(PushPrime.shouldShow(asked: false, enabled: false, notAsked: false)) // 이미 허용·거절된 기기는 카드 없이
-        XCTAssertEqual(PushPrime.title, "내일 이 시간에 다음 말씀 문제를 보내 드릴까요?")
+        // 약속하는 시각(2026-12-26, 안드로이드 PushPrimeTest 와 같은 값)
+        XCTAssertEqual(PushPrime.promise(hour: 14, minute: 44), .init(hour: 14, minute: 30, tomorrow: true, title: "내일 이 시간에 다음 말씀 문제를 보내 드릴까요?"))
+        XCTAssertEqual(PushPrime.promise(hour: 21, minute: 0), .init(hour: 20, minute: 0, tomorrow: true, title: "내일 저녁 8시에 다음 말씀 문제를 보내 드릴까요?"))
+        XCTAssertEqual(PushPrime.promise(hour: 0, minute: 10), .init(hour: 9, minute: 0, tomorrow: false, title: "오늘 아침 9시에 다음 말씀 문제를 보내 드릴까요?"))
     }
 
     /// 12-23 「어느 탭에서든 바로 묻기」 — 창은 RootView 한 자리(PushPrimeGate)에서, 처음엔 닫혀 있다

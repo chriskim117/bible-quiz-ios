@@ -98,19 +98,15 @@ enum QuizRequest {
 // MARK: - 결과 문구 — 안드로이드 QuizScreen Result · gardenLine
 
 enum QuizResultCopy {
-    /// lib/constants.ts TALENT_NOTICE_FREE
-    static let talentNoticeFree = TalentCopy.noticeFree
-
     static func score(_ score: Int) -> String { "\(score)/100" }
 
-    /// 「+N 달란트 적립 · 보유 N」 또는 「보유 달란트 N」과 무료 안내. 모을 수 없고(무료) 가진 것도 0 이면 nil —
+    /// 「+N 달란트 적립 · 보유 N」 또는 「보유 달란트 N」. 받은 것도 가진 것도 0 이면 nil —
     /// 첫 정답 화면에 「보유 달란트 0」이 먼저 보였다(2026-11-24, 웹 QuizClient 와 같다)
-    static func talents(_ t: Talents?) -> (badge: String, notice: String?)? {
+    static func talents(_ t: Talents?) -> String? {
         let earned = t?.earned ?? 0
         let balance = t?.balance ?? 0
-        if t?.canEarn == false && balance == 0 { return nil }
-        let badge = earned > 0 ? "+\(earned) 달란트 적립 · 보유 \(grouped(balance))" : "보유 달란트 \(grouped(balance))"
-        return (badge, t?.canEarn == false ? talentNoticeFree : nil)
+        if earned == 0 && balance == 0 { return nil }
+        return earned > 0 ? "+\(earned) 달란트 적립 · 보유 \(grouped(balance))" : "보유 달란트 \(grouped(balance))"
     }
 
     /// 세 자리마다 쉼표(안드로이드 "%,d")

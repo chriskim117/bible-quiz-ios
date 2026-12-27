@@ -155,9 +155,9 @@ struct RootView: View {
             }
         }
         .tint(Bq.accent)
-        .alert(PushPrime.title, isPresented: $pushPrime.show) {
+        .alert(pushPrime.promise.title, isPresented: $pushPrime.show) {
             Button(PushPrime.later, role: .cancel) { PushPrefs.autoAsked = true }
-            Button(PushPrime.yes) { Task { await PushFirstRun.onLaunch() } }
+            Button(PushPrime.yes) { Task { await PushFirstRun.onLaunch(promise: pushPrime.promise) } }
         } message: { Text(PushPrime.body) }
         .environment(\.textScale, TextScale.resolve(textScaleRaw))
         .bqGlobalBanners(openLogin: { open("/login") }, go: { open($0) })

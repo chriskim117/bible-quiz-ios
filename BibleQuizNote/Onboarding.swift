@@ -279,7 +279,7 @@ struct OnboardingIntroView: View {
     let free: Bool?
     let onDismiss: () -> Void
 
-    static let freeLimit = 3
+    static let freeLimit = 10
     static let paidLimit = 50
 
     static func limitLine(_ free: Bool?) -> String? {

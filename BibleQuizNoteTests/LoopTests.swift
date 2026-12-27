@@ -14,7 +14,7 @@ final class LoopTests: XCTestCase {
         XCTAssertEqual(LoopCopy.steps[1].body, "맞히면 정원에")
         XCTAssertEqual(LoopCopy.steps[7].body, "카드로 친구에게")
         XCTAssertEqual(LoopCopy.onboardingCta, "첫 구절 심으러 가기")
-        XCTAssertEqual(OnboardingIntroView.limitLine(true), "하루 3구절씩 무료예요.")
+        XCTAssertEqual(OnboardingIntroView.limitLine(true), "하루 10구절씩 무료예요.")
         XCTAssertEqual(OnboardingIntroView.limitLine(false), "구독 중이라 하루 50구절까지 풀 수 있어요.")
         XCTAssertNil(OnboardingIntroView.limitLine(nil))
 

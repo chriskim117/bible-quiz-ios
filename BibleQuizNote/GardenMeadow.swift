@@ -379,7 +379,7 @@ struct MeadowGuide: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     Text("🌿 달란트로 꾸미기").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-                    Text("출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요. \(TalentCopy.noticeFree).").font(.body).foregroundStyle(Bq.muted)
+                    Text("출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요. \(TalentCopy.forEveryone).").font(.body).foregroundStyle(Bq.muted)
                     Text(TalentCopy.moreWaysTitle).font(.body.weight(.bold)).foregroundStyle(Bq.title)
                     Text(TalentCopy.moreWays).font(.body).foregroundStyle(Bq.muted)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {

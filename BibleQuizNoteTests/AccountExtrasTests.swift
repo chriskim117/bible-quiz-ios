@@ -46,11 +46,19 @@ final class AccountExtrasTests: XCTestCase {
         XCTAssertNil(AccountDecode.talents(data(#"{"error":"잠시 후 다시 시도해 주세요."}"#)))
     }
 
+    /// 무료 회원도 달란트를 모은다(2026-12-26) — 문구는 premium 이 아니라 canEarn 으로 갈린다
+    func testFreeMemberEarnsTalents() {
+        let json = #"{"balance":0,"attendedToday":false,"canEarn":true,"premium":false,"remaining":{"quiz":10,"quizLimit":10,"retry":3,"retryLimit":3,"commentary":3,"commentaryLimit":3}}"#
+        guard let t = AccountDecode.talents(json.data(using: .utf8)!) else { return XCTFail("무료 응답을 읽지 못했다") }
+        XCTAssertTrue(t.earns)
+        XCTAssertEqual(TalentCopy.earnLine(t), "출석하면 50 달란트가 쌓이고 그날이 출석표에 남아요.")
+    }
+
     func testFreeTalentCopy() throws {
         let t = TalentsReply(balance: 0, attendedToday: true, premium: false,
                              remaining: .init(quiz: 0, quizLimit: 3, retry: 0, retryLimit: 3, commentary: 0, commentaryLimit: 1))
         XCTAssertEqual(TalentCopy.earnLine(t), "오늘 출석이 기록에 남았어요 — 기록 화면의 출석표에서 볼 수 있어요.")
-        XCTAssertEqual(TalentCopy.noticeFree, "달란트는 구독 회원부터 모여요 · 친구 초대·오류 제보 보상은 누구나 받아요")
+        XCTAssertEqual(TalentCopy.forEveryone, "달란트는 누구나 무료로 모을 수 있어요")
     }
 
     /// 달란트 보상 문구 — 웹 lib/constants.ts·안드로이드 TalentCopy 와 글자 그대로(계약 talent-rewards-contract 2026-12-09)

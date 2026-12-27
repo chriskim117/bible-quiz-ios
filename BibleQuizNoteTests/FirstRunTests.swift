@@ -11,10 +11,15 @@ final class FirstRunTests: XCTestCase {
         XCTAssertFalse(FirstRun.initial(stored: nil, legacyUser: false))
     }
 
+    // 12-27 사용자 결정 — 이벤트·팝업은 처음 맞힌 뒤(12-26 의 「세 번째 답 뒤」를 되돌림)
     func testGuestEventScreenWaitsForFirstCorrect() {
-        XCTAssertFalse(FirstRun.popupAllowed(loggedIn: false, correct: false))
-        XCTAssertTrue(FirstRun.popupAllowed(loggedIn: false, correct: true))
-        XCTAssertTrue(FirstRun.popupAllowed(loggedIn: true, correct: false))
+        XCTAssertEqual(FirstRun.popupAfter, 1)
+        XCTAssertFalse(FirstRun.popupAllowed(loggedIn: false, correct: false, graded: 0))
+        XCTAssertTrue(FirstRun.popupAllowed(loggedIn: false, correct: true, graded: 1))
+        XCTAssertFalse(FirstRun.popupAllowed(loggedIn: false, correct: false, graded: 1))
+        XCTAssertTrue(FirstRun.popupAllowed(loggedIn: true, correct: false, graded: 0))
+        XCTAssertEqual(FirstRun.initialGraded(stored: nil, correct: true), FirstRun.popupAfter, "이 판 전에 맞힌 기기는 다 센 것으로")
+        XCTAssertEqual(FirstRun.initialGraded(stored: nil, correct: false), 0)
     }
 
     func testPushAskOnlyAfterCorrectAndAllClosed() {
@@ -37,6 +42,7 @@ final class FirstRunTests: XCTestCase {
         // 다시 읽어도 그대로
         let g = FirstRun(defaults: d)
         XCTAssertTrue(g.answered); XCTAssertTrue(g.correct)
+        XCTAssertEqual(f.graded, 3); XCTAssertEqual(g.graded, 3)
     }
 
     /// 홈 첫 화면 덜어내기(2026-12-24) — 아직 채점받지 않은 손님에게만 모드 전환·출제 범위를 숨긴다
