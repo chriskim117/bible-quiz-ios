@@ -19,6 +19,19 @@ struct ReciteHints: Equatable {
 }
 
 /// 웹 lib/quiz-retry.ts 와 같은 규칙 — 429 면 1초·2초 두 번까지 조용히 다시, 그 뒤엔 문구
+/// 「불러오는 중」 감시 규칙(2026-12-27) — QuizModel.watch
+enum QuizWatchdog {
+    static let seconds: Double = 10
+    enum Action: String { case retry, giveUp = "give_up" }
+    /// 한 번은 조용히 다시 받고, 그래도 불러오는 중이면 안내로
+    static func action(retried: Int) -> Action { retried < 1 ? .retry : .giveUp }
+    /// 오류 모음에 남길 본문 — 상태 낱말과 숫자만(계정·구절 정보 없음)
+    static func report(action: Action, stage: String, request: Int, started: Bool, restartWanted: Bool, mode: String) -> [String: Any] {
+        ["message": "ios_quiz_loading_stuck_\(action.rawValue)", "path": "/quiz",
+         "clientHint": "stage=\(stage) req=\(request) started=\(started) restart=\(restartWanted) mode=\(mode)"]
+    }
+}
+
 enum QuizRetry {
     static let max = 2
     static func delaySeconds(status: Int, attempt: Int) -> Double? {
@@ -83,6 +96,11 @@ final class QuizModel: ObservableObject {
     private var started = false
     /// 출제가 도는 동안 start() 가 또 불렸는가 — 그 출제가 취소로 끝나면 다시 받는다
     private var restartWanted = false
+    /// 출제가 어디까지 갔는가(진단용) — post·wait429·cancelled·got
+    private var stage = "idle"
+    private var watchRetries = 0
+    private var inFlightEntry: QuizEntry?
+    private let watchSeconds: Double
     /// 첫 출제를 이미 시작했는가(시험용) — 취소되면 false 로 돌아가 다음 등장 때 다시 resume 으로 받는다
     var hasStarted: Bool { started }
     private var pendingEntry: QuizEntry?
@@ -92,7 +110,10 @@ final class QuizModel: ObservableObject {
     /// 주인을 확인했는가 — /api/auth/me 가 실패하면 모른다. 모르면 초안을 읽지도 쓰지도 않는다(회원 글이 손님 키로 남지 않게, R1-05)
     private var ownerKnown = false
 
-    init(api: ApiClient = .shared, entry: QuizEntry? = nil, from: String? = nil, drafts: ReciteDrafts? = .shared) {
+    /// autoStart: 만들어지는 순간 첫 출제를 건다 — 화면의 .task·onAppear 가 한 번도 오지 않아도 받는다(2026-12-27, 1.2.7(44) 실기기에서도 멈춤)
+    /// watchSeconds: 「불러오는 중」이 이만큼 이어지면 다시 받는다(QuizWatchdog)
+    init(api: ApiClient = .shared, entry: QuizEntry? = nil, from: String? = nil, drafts: ReciteDrafts? = .shared, autoStart: Bool = false, watchSeconds: Double = QuizWatchdog.seconds) {
+        self.watchSeconds = watchSeconds
         self.api = api
         self.from = LoopRules.from(from)
         self.drafts = drafts
@@ -109,6 +130,38 @@ final class QuizModel: ObservableObject {
             pendingEntry = nil
             state = .failed(message)
         }
+        if autoStart { kick() }
+    }
+
+    /// 「불러오는 중」 감시(2026-12-27) — 정원 「첫 구절 심으러 가기」 뒤 멈춤을 시뮬레이터에서 재현하지 못했고 두 번 고쳐도 실기기에서 남았다.
+    /// 원인을 몰라도 멈춘 채 남지 않게: 이 출제가 watchSeconds 뒤에도 불러오는 중이면 한 번은 조용히 다시 받고(resume — 같은 문제가 온다),
+    /// 그래도 안 되면 「다시 시도」가 있는 안내로 바꾼다. 그때의 상태를 오류 모음(/api/client-error)에 한 줄 남긴다 — 다음에는 원인을 읽을 수 있게.
+    private func watch(_ mine: Int) {
+        let seconds = watchSeconds
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, mine == self.request, case .loading = self.state else { return }
+            let action = QuizWatchdog.action(retried: self.watchRetries)
+            self.report(action)
+            switch action {
+            case .retry:
+                self.watchRetries += 1
+                self.started = true
+                // 멈춘 요청이 들고 있던 진입(고른 절·오늘의 퀴즈)을 되돌려 같은 문제를 다시 청한다
+                if self.pendingEntry == nil { self.pendingEntry = self.inFlightEntry }
+                await self.next(resume: true)
+            case .giveUp:
+                self.request += 1 // 늦게 오는 답이 안내를 덮지 않게
+                self.started = false
+                self.state = .failed(Self.generic)
+            }
+        }
+    }
+
+    private func report(_ action: QuizWatchdog.Action) {
+        let body = QuizWatchdog.report(action: action, stage: stage, request: request, started: started, restartWanted: restartWanted, mode: mode)
+        let api = self.api
+        Task { _ = await api.postJSON("/api/client-error", body) }
     }
 
     /// 화면이 부르는 시작 — 첫 출제를 **화면의 .task 와 따로** 돌린다(2026-12-26 밤, 1.2.7(44) 에서도 멈춤 재신고).
@@ -174,10 +227,14 @@ final class QuizModel: ObservableObject {
         let entry = pendingEntry
         pendingEntry = nil
         let body = QuizRequest.body(mode: mode, entry: entry, scope: scope, resume: resume)
+        stage = "post"
+        inFlightEntry = entry
+        watch(mine)
         var issued = await api.postJSON("/api/quiz", body)
         var attempt = 0
         while !Task.isCancelled, case .http(let status, _) = issued, let wait = QuizRetry.delaySeconds(status: status, attempt: attempt) {
             attempt += 1
+            stage = "wait429"
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard mine == request else { return }
             if Task.isCancelled { break }
@@ -187,6 +244,7 @@ final class QuizModel: ObservableObject {
         // 화면이 사라져 출제 요청이 취소됐다(홈 .task — 다른 탭·쌓인 화면). ApiClient 는 취소도 「연결 오류」로 돌려주므로
         // 여기서 가른다: 오류 카드를 띄우지 않고 진입을 되돌려, 다시 보일 때 start() 가 resume 으로 같은 문제를 받는다(R1-03)
         if QuizCancel.isCancelled(Task.isCancelled, issued) {
+            stage = "cancelled"
             pendingEntry = entry
             started = false
             // 화면이 사라졌다가 곧바로 다시 나타나면(탭을 옮기며 여는 「첫 구절 심으러 가기」) 새 .task 의 start() 가 이 취소보다 **먼저** 와서
@@ -198,6 +256,8 @@ final class QuizModel: ObservableObject {
             }
             return
         }
+        stage = "got"
+        watchRetries = 0
         switch issued {
         case .ok(_, let data):
             guard let quiz = ApiClient.decode(Quiz.self, data) else { state = .failed(Self.generic); return }
@@ -550,7 +610,7 @@ struct QuizView: View {
     /// home: 홈 탭 안에 놓을 때 — 바깥(HomeView)이 NavigationStack 을 준다
     /// focusFirstCard: 첫 카드로 스크롤할지 — 주지 않으면 진입이 구절을 집었을 때만(QuizFocus.firstCard)
     init(entry: QuizEntry? = nil, embedded: Bool? = nil, from: String? = nil, focusFirstCard: Bool? = nil, home: QuizHomeSlots? = nil) {
-        _model = StateObject(wrappedValue: QuizModel(entry: entry, from: from))
+        _model = StateObject(wrappedValue: QuizModel(entry: entry, from: from, autoStart: true))
         self.home = home
         self.embedded = home != nil || (embedded ?? (entry != nil))
         focusFirst = focusFirstCard ?? QuizFocus.firstCard(entry)

@@ -246,6 +246,26 @@ final class ParityG1Tests: XCTestCase {
         XCTAssertTrue(model.hasStarted)
     }
 
+    /// 「불러오는 중」 감시(2026-12-27) — 답이 오지 않는 출제는 한 번 다시 받고, 그래도 안 오면 「다시 시도」 안내로 바뀐다. 영영 멈춰 있지 않는다
+    @MainActor
+    func testLoadingWatchdogRetriesOnceThenShowsRetryNotice() async throws {
+        XCTAssertEqual(QuizWatchdog.action(retried: 0), .retry)
+        XCTAssertEqual(QuizWatchdog.action(retried: 1), .giveUp)
+        let body = QuizWatchdog.report(action: .giveUp, stage: "post", request: 2, started: true, restartWanted: false, mode: "quiz")
+        XCTAssertEqual(body["message"] as? String, "ios_quiz_loading_stuck_give_up")
+        XCTAssertEqual(body["clientHint"] as? String, "stage=post req=2 started=true restart=false mode=quiz")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingURLProtocol.self]
+        let api = ApiClient(origin: URL(string: "https://example.invalid")!, session: URLSession(configuration: config), warmPath: nil)
+        // 만들어지는 순간 시작한다 — 화면이 kick 을 부르지 않아도
+        let model = QuizModel(api: api, drafts: nil, autoStart: true, watchSeconds: 0.3)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertTrue(model.hasStarted, "autoStart 는 화면 없이도 첫 출제를 건다")
+        XCTAssertEqual(model.state, .loading)
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(model.state, .failed(QuizModel.generic), "두 번 기다려도 답이 없으면 다시 시도 안내")
+    }
+
     // MARK: R1-04 — 인증서 공유 임시 파일
 
     func testCertLeftoverFileUsesStagedWhenItemCleared() {
