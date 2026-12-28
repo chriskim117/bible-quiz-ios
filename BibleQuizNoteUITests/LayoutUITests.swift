@@ -153,6 +153,29 @@ final class LayoutUITests: XCTestCase {
         open("member-xl-meadow", Self.member + ["-startTab", "garden", "-gardenPath", "/meadow", "-textScale", "xlarge"])
     }
 
+    /// 성경 인물 줄(12-28 시안 C) — 「인물 10명」과 화살표. 처음에는 오른쪽만, 끝까지 가면 왼쪽만 눌린다
+    private func checkFigureStrip(_ app: XCUIApplication, _ scale: String) {
+        let sub = app.buttons["together.sub.figures"]
+        guard sub.waitForExistence(timeout: 10) else { XCTFail("「성경 인물」 칸이 없다"); return }
+        sub.tap()
+        let next = app.buttons["together.figures.next"], back = app.buttons["together.figures.back"]
+        guard next.waitForExistence(timeout: 10) else {
+            sweep(app, "member-figures-noarrow-\(scale)", scrolls: 0)
+            XCTFail("인물이 한 화면을 넘는데 화살표가 없다"); return
+        }
+        sleep(2)
+        XCTAssertTrue(app.staticTexts["인물 10명"].exists)
+        XCTAssertTrue(next.isEnabled); XCTAssertFalse(back.isEnabled)
+        sweep(app, "member-figures-first-\(scale)", scrolls: 1)
+        for _ in 0..<2 { app.swipeDown() }
+        for _ in 0..<5 where next.isEnabled { next.tap(); sleep(1) }
+        XCTAssertFalse(next.isEnabled, "끝까지 갔는데 다음 화살표가 켜져 있다"); XCTAssertTrue(back.isEnabled)
+        let last = app.buttons["together.figure.tg_fig-elijah"]
+        XCTAssertTrue(last.isHittable, "마지막 인물이 보이지 않는다")
+        last.tap(); sleep(1)
+        sweep(app, "member-figures-last-\(scale)", scrolls: 1)
+    }
+
     /// 「도움말·설정」 합친 화면(설정 탭 자리를 「함께」가 쓰는 회원) — 설정 칸과 사용법 칸, 그리고 「함께」 탭
     func testZMemberHelpSettingsAndTogether() {
         for scale in ["normal", "xlarge"] {
@@ -185,6 +208,8 @@ final class LayoutUITests: XCTestCase {
                 together.tap()
                 sleep(5)
                 sweep(app, "member-together-\(scale)", scrolls: 3)
+                for _ in 0..<4 { app.swipeDown() }
+                checkFigureStrip(app, scale)
             }
             app.terminate()
         }

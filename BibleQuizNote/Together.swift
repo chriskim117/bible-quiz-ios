@@ -378,6 +378,10 @@ enum TogetherApi {
     /// GET — 상태 코드와 본문을 함께 돌려준다(402 본문의 제목·첫 문장이 필요해 ApiResult 로는 모자란다).
     /// CommonApi.deleteJSON 과 같은 길: 같은 쿠키 저장소·Origin, 응답은 캐시하지 않는다(private, no-store). 못 받으면 status 0
     static func get(_ path: String, api: ApiClient = .shared) async -> (status: Int, data: Data) {
+        #if DEBUG
+        // 화면 시험 전용 대역(-uiFixture member) — 이 길은 ApiClient.get 을 거치지 않아 12-28 까지 대역이 닿지 않았고, CI 는 「불러오지 못했어요」만 찍었다
+        if let canned = UIFixture.get(path) { return (200, canned) }
+        #endif
         await api.ensureSession()
         var req = api.request(path, method: "GET")
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -448,6 +452,9 @@ enum TogetherCopy {
     static let authorGone = "이 소개는 지금 볼 수 없어요."
     static let storyGone = "이 이야기는 지금 볼 수 없어요."
     static let columnsEmpty = "첫 칼럼을 준비하고 있어요."
+    static let figuresBack = "이전 인물 보기"
+    static let figuresNext = "다음 인물 보기"
+    static func figureCount(_ n: Int) -> String { "인물 \(n)명" }
     static let figuresEmpty = "성경 인물 이야기를 준비하고 있어요."
 
     /// 하루 3편 안내 — 구독자(무제한)·인물 이야기(quota 없음)는 그리지 않는다
