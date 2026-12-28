@@ -74,6 +74,10 @@ enum TextScale: String, CaseIterable, Identifiable {
     var bodySize: CGFloat {
         switch self { case .normal: 17; case .large: 19; case .xlarge: 22 }
     }
+    /// 성경 장 읽기 본문(2026-12-28 C안) — 안드로이드·웹 20 과 그 1.15·1.3 배
+    var verseSize: CGFloat {
+        switch self { case .normal: 20; case .large: 23; case .xlarge: 26 }
+    }
     /// 저장값 → 글자 크기. 모르는 값(옛 「small」 포함)은 보통
     static func resolve(_ raw: String?) -> TextScale { raw.flatMap(TextScale.init(rawValue:)) ?? .normal }
     /// 옛 저장값(small 등 지금 없는 값)을 「보통」으로 고쳐 쓴다 — 설정의 세 칸 중 하나가 늘 골라져 있게. 앱을 켤 때 한 번
