@@ -5,6 +5,27 @@ import UserNotifications
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG
+        // 검증 전용 브랜치(출시하지 않음) — 서버와 같은 url 을 실은 알림을 15초마다 띄운다. 누르면 아래 didReceive 로 들어온다
+        if let kind = UserDefaults.standard.string(forKey: "testNotify") {
+            let center = UNUserNotificationCenter.current()
+            center.removeAllPendingNotificationRequests()
+            center.removeAllDeliveredNotifications()
+            center.requestAuthorization(options: [.alert, .badge, .sound]) { ok, _ in
+                guard ok else { return }
+                let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+                f.timeZone = TimeZone(identifier: "Asia/Seoul"); f.dateFormat = "yyyy-MM-dd"
+                let daily = "dailyQuiz=45318&new=" + f.string(from: Date())
+                for n in 1...10 {
+                    let c = UNMutableNotificationContent()
+                    c.title = "알림시험"; c.body = "눌러서 오늘의 한 구절을 풀어보세요."; c.sound = .default
+                    c.userInfo = ["url": kind == "trivia" ? "/?trivia=1&" + daily : "/?" + daily]
+                    center.add(UNNotificationRequest(identifier: "t\(n)", content: c,
+                                                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: Double(n) * 15, repeats: false)))
+                }
+            }
+        }
+        #endif
         Task { @MainActor in
             // 끝내지 못한 거래·갱신·다른 기기 구매를 서버로 — 앱이 닫혀 놓친 결제를 줍는다
             StoreTransactions.startListening()

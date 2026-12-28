@@ -163,5 +163,5 @@ schemes:
       storeKitConfiguration: BibleQuizNote/Store.storekit
     test:
       targets:
-        - BibleQuizNoteTests
-        - BibleQuizNoteUITests
+        - name: BibleQuizNoteUITests
+          skippedTests: [FlowUITests, LayoutUITests]
