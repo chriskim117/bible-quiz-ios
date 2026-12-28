@@ -629,11 +629,11 @@ struct ChapterView: View {
                         ForEach(c.verses) { v in
                             BibleVerseRow(verse: v, chapter: c, model: model, narrator: narrator, narrationOn: narrationOn,
                                           marksOn: marksOn, leader: features.leader,
-                                          verseSize: scale.verseSize, onTap: { tap(v, c) }, onListen: { listen(from: v.id, c, continuing: true) })
+                                          bodySize: scale.bodySize, onTap: { tap(v, c) }, onListen: { listen(from: v.id, c, continuing: true) })
                                 .id(v.id)
                         }
                         if let h = c.endHeading, !h.isEmpty {
-                            Text(h).font(Bq.display(19, relativeTo: .headline)).foregroundStyle(Bq.title).padding(.vertical, 12).padding(.horizontal, 4)
+                            Text(h).font(Bq.display(19, relativeTo: .headline)).foregroundStyle(Bq.title).padding(.vertical, 12)
                         }
                         // 장 읽기만 낭독 고지까지 세 줄(안드로이드 BibleScreens.kt CopyrightFooter())
                         CopyrightFooter(narration: true)
@@ -905,7 +905,7 @@ private struct BibleVerseRow: View {
     let narrationOn: Bool
     let marksOn: Bool
     let leader: Bool
-    let verseSize: CGFloat
+    let bodySize: CGFloat
     let onTap: () -> Void
     let onListen: () -> Void
     @Environment(\.bibleNav) private var nav
@@ -929,19 +929,26 @@ private struct BibleVerseRow: View {
                     .font(Bq.display(19, relativeTo: .headline))
                     .foregroundStyle(Bq.title)
                     .padding(.top, 14)
-                    .padding(.horizontal, 4)
                     .accessibilityAddTraits(.isHeader)
             }
-            VerseText(label: v.labelText, text: v.text, size: verseSize)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(v.labelText)
+                    .font(.system(size: max(bodySize - 2, 13), weight: .bold))
+                    .foregroundStyle(Bq.muted)
+                    .frame(minWidth: 26, alignment: .trailing)
+                Text(v.text)
+                    .font(.system(size: bodySize))
+                    .foregroundStyle(Bq.body)
+                    .lineSpacing(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             .padding(.vertical, 8)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 6)
             .background(rowBackground, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
             .onLongPressGesture(perform: onListen)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(v.labelText)절 \(v.text)")
+            .accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityValue(status ?? model.marks[v.verse].map { "\(BibleMarkColor.label($0)) 표시" } ?? "")
             .accessibilityAction(.default, onTap)

@@ -114,16 +114,6 @@ final class LayoutUITests: XCTestCase {
         }
     }
 
-    /// 성경 본문 꽉 채움(12-28) — 가장 긴 절(에스더 8:9)·세 자리 절 번호(시편 119편)를 글자 세 칸과 어두운 화면으로. 글이 옆으로 넘치면 여기서 떨어지고, 양끝 맞춤·줄 끝은 캡처를 눈으로 본다
-    func testBibleVerseText() {
-        for scale in ["normal", "large", "xlarge"] {
-            for (name, path) in [("est8", "/bible/17/8"), ("ps119", "/bible/19/119"), ("1ki13", "/bible/11/13")] {
-                open("verse-\(name)-\(scale)", ["-startTab", "garden", "-onboarded", "YES", "-gardenPath", path, "-textScale", scale], scrolls: name == "ps119" ? 1 : 2)
-            }
-        }
-        open("verse-dark", ["-startTab", "garden", "-onboarded", "YES", "-gardenPath", "/bible/17/8", "-theme", "dark"], scrolls: 1)
-    }
-
     func testGuestCommonScreens() {
         for (name, path) in [("help", "/help"), ("support", "/support"), ("premium", "/premium"), ("billing", "/settings/billing"),
                              ("login", "/login"), ("terms", "/terms"), ("privacy", "/privacy"), ("reports", "/settings/reports")] {
