@@ -153,6 +153,59 @@ final class LayoutUITests: XCTestCase {
         open("member-xl-meadow", Self.member + ["-startTab", "garden", "-gardenPath", "/meadow", "-textScale", "xlarge"])
     }
 
+    /// 성경 인물 줄(12-28 시안 C) — 「인물 10명」과 화살표. 처음에는 오른쪽만, 끝까지 가면 왼쪽만 눌린다
+    private func checkFigureStrip(_ app: XCUIApplication, _ scale: String) {
+        let sub = app.buttons["together.sub.figures"]
+        guard sub.waitForExistence(timeout: 10) else { XCTFail("「성경 인물」 칸이 없다"); return }
+        sub.tap()
+        let next = app.buttons["together.figures.next"], back = app.buttons["together.figures.back"]
+        guard next.waitForExistence(timeout: 10) else {
+            sweep(app, "member-figures-noarrow-\(scale)", scrolls: 0)
+            XCTFail("인물이 한 화면을 넘는데 화살표가 없다"); return
+        }
+        sleep(2)
+        XCTAssertTrue(app.staticTexts["인물 10명"].exists)
+        XCTAssertTrue(next.isEnabled); XCTAssertFalse(back.isEnabled)
+        sweep(app, "member-figures-first-\(scale)", scrolls: 1)
+        for _ in 0..<2 { app.swipeDown() }
+        for _ in 0..<5 where next.isEnabled { next.tap(); sleep(1) }
+        XCTAssertFalse(next.isEnabled, "끝까지 갔는데 다음 화살표가 켜져 있다"); XCTAssertTrue(back.isEnabled)
+        let last = app.buttons["together.figure.tg_fig-elijah"]
+        XCTAssertTrue(last.isHittable, "마지막 인물이 보이지 않는다")
+        last.tap(); sleep(1)
+        sweep(app, "member-figures-last-\(scale)", scrolls: 1)
+    }
+
+    /// 운영 스위치(12-29) — 모두 끄면 탭은 「잠시 쉬고 있어요」, 홈 카드는 사라지고 퀴즈는 그대로다. 다시 켜면 돌아온다.
+    /// 끈 목록은 기기에 남으므로 이 시험은 **반드시 켠 상태로 끝낸다** — 안 그러면 뒤 시험이 꺼진 화면을 본다
+    func testZMemberSwitchesOffAndOn() {
+        let app = open("switch-off-home", Self.member + ["-startTab", "home", "-uiFixtureSwitches", "off"], scrolls: 2)
+        for _ in 0..<3 { app.swipeDown() }
+        XCTAssertFalse(app.descendants(matching: .any)["quiz.listen.half"].exists, "껐는데 「소리로 듣기」가 남아 있다")
+        XCTAssertFalse(app.staticTexts["잠시 쉬고 있어요"].exists, "홈은 끌 수 없는 화면이다")
+        for tab in ["정원", "모임", "성경", "함께"] {
+            let b = app.tabBars.buttons[tab]
+            guard b.waitForExistence(timeout: 15) else { XCTFail("「\(tab)」 탭이 사라졌다"); continue }
+            b.tap()
+            XCTAssertTrue(app.staticTexts["잠시 쉬고 있어요"].waitForExistence(timeout: 5), "껐는데 「\(tab)」 탭이 열린다")
+            sweep(app, "switch-off-\(tab)", scrolls: 0)
+        }
+        app.terminate()
+        // 전체 화면(쇼츠)은 닫기 단추로 빠져나온다
+        let shorts = XCUIApplication()
+        shorts.launchArguments = Self.member + ["-startTab", "shorts", "-uiFixtureSwitches", "off"]
+        shorts.launch()
+        let close = shorts.buttons["appSwitch.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 20), "껐는데 쇼츠가 열린다")
+        sweep(shorts, "switch-off-shorts", scrolls: 0)
+        if close.exists { close.tap() }
+        XCTAssertTrue(shorts.tabBars.buttons["홈"].waitForExistence(timeout: 10))
+        shorts.terminate()
+        // 다시 켜기 — 앱을 다시 열면 바로 돌아온다
+        let on = open("switch-on-garden", Self.member + ["-startTab", "garden"], scrolls: 0)
+        XCTAssertFalse(on.staticTexts["잠시 쉬고 있어요"].exists, "다시 켰는데 정원이 닫혀 있다")
+    }
+
     /// 「도움말·설정」 합친 화면(설정 탭 자리를 「함께」가 쓰는 회원) — 설정 칸과 사용법 칸, 그리고 「함께」 탭
     func testZMemberHelpSettingsAndTogether() {
         for scale in ["normal", "xlarge"] {
@@ -185,6 +238,8 @@ final class LayoutUITests: XCTestCase {
                 together.tap()
                 sleep(5)
                 sweep(app, "member-together-\(scale)", scrolls: 3)
+                for _ in 0..<4 { app.swipeDown() }
+                checkFigureStrip(app, scale)
             }
             app.terminate()
         }

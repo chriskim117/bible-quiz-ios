@@ -118,6 +118,9 @@ struct RootView: View {
     @State private var recover: RecoveryLaunch?
     @AppStorage("textScale") private var textScaleRaw = TextScale.normal.rawValue
     @ObservedObject private var push = PushRouter.shared
+    /// 운영 스위치(AppSwitches.swift) — 앱 심사 없이 끈 기능
+    @ObservedObject private var switches = AppSwitches.shared
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var onboardingState = Onboarding.shared
     /// 첫 정답 뒤 알림 사전 안내 — 어느 탭에서든 이 자리에서 띄운다(12-23, SignupNudge.swift)
     @ObservedObject private var pushPrime = PushPrimeGate.shared
@@ -126,9 +129,11 @@ struct RootView: View {
         TabView(selection: $tab) {
             // 「새 말씀 심기」 — 안드로이드처럼 홈의 퀴즈로(첫 카드까지 내려 준다)
             GardenView(openQuiz: { homeQuiz = QuizLaunch(focus: true); tab = .home }, openLogin: { open("/login") }, openBible: { tab = .bible })
+                .bqSwitch("garden")
                 .tabItem { Label("정원", systemImage: "leaf") }
                 .tag(AppTab.garden)
             GroupHomeView(go: { open($0) })
+                .bqSwitch("group")
                 .tabItem { Label("모임", systemImage: "person.2") }
                 .tag(AppTab.group)
             HomeView(launch: homeQuiz,
@@ -142,10 +147,12 @@ struct RootView: View {
                 .tabItem { Label("홈", systemImage: "house") }
                 .tag(AppTab.home)
             BibleBooksView(openPath: { open($0) }, incoming: $bibleIncoming)
+                .bqSwitch("bible")
                 .tabItem { Label("성경", systemImage: "book") }
                 .tag(AppTab.bible)
             if togetherOn {
                 TogetherHomeView(openHelpSettings: { helpSettings = HelpSettingsLaunch() }, openPath: { open($0) })
+                    .bqSwitch("together")
                     .tabItem { Label(TogetherCopy.tab, systemImage: "heart") }
                     .tag(AppTab.together)
             } else {
@@ -170,8 +177,15 @@ struct RootView: View {
         }
         // 말씀 쇼츠 — 전체 화면 전용(하단 메뉴·음악 단추 없음). ✕·왼쪽 끝 밀기로 들어오기 전 화면으로
         .fullScreenCover(item: $shorts) { launch in
-            ShortsView(start: launch.start, video: launch.video, close: { shorts = nil }, openLogin: { shorts = nil; open("/login") })
-                .environment(\.textScale, TextScale.resolve(textScaleRaw))
+            // 운영 스위치로 껐으면 쉬는 화면 — 전체 화면이라 닫기 단추를 함께 둔다
+            Group {
+                if let rule = switches.off("shorts") {
+                    RestingView(message: rule.message, close: { shorts = nil })
+                } else {
+                    ShortsView(start: launch.start, video: launch.video, close: { shorts = nil }, openLogin: { shorts = nil; open("/login") })
+                }
+            }
+            .environment(\.textScale, TextScale.resolve(textScaleRaw))
         }
         // 「도움말·설정」 — 판정 true 인 회원의 설정 화면(설정 탭 자리는 「함께」가 쓴다). 설정 목록·사용법 화면을 그대로 싣는다
         .fullScreenCover(item: $helpSettings) { launch in
@@ -225,6 +239,10 @@ struct RootView: View {
             open(p)
         }
         .task { WidgetCenter.shared.reloadAllTimelines() }
+        // 운영 스위치 — 앞에 있는 동안 60초마다 다시 묻는다(뒤로 가면 멈추고, 돌아오면 바로 다시)
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await switches.keepFresh() }
+        }
         #if DEBUG
         // 화면 시험 전용 — 실행 인자 `-openPath /help` 로 앱 경로 하나를 연다(알림을 눌러 들어온 것과 같은 길). 출시 빌드에는 없다
         .task {

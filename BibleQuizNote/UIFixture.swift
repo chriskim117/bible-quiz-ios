@@ -38,6 +38,20 @@ enum UIFixture {
              "dueIds":["p1","p2"],"nextReviewAt":"2026-12-28T00:00:00.000Z","stageCounts":[3,1,1,1,0],
              "growthPolicy":{"id":"native-seven-day-v1","minimumFruitDays":7,"milestoneDays":[0,1,3,5,7],"reviewIntervalDays":[1,2,2,2,30]}}
             """#
+        case "/api/app-switches":
+            // 운영 스위치(12-29) — `-uiFixtureSwitches off` 면 끌 수 있는 것을 모두 끈 목록, 아니면 끈 것 없음
+            let keys = UserDefaults.standard.string(forKey: "uiFixtureSwitches") == "off"
+                ? ["shorts", "goldenbell", "group", "together", "garden", "bible", "ranking", "meadow", "cert", "journey", "journal", "library", "seasons", "newYearWord", "quizListen"] : []
+            json = "{\"rules\":[" + keys.map { "{\"key\":\"\($0)\",\"platform\":\"ios\",\"minVersion\":null,\"maxVersion\":null,\"message\":null}" }.joined(separator: ",") + "]}"
+        case "/api/together/columns":
+            json = #"{"authors":[],"columns":[],"popular":[],"quota":null}"#
+        case "/api/together/figures":
+            // 성경 인물 줄(12-28) — 열 명이라 한 화면을 넘는다. 「함께」 API 는 손님에게 404 라 대역 없이는 CI 가 이 줄을 그려 보지 못한다
+            json = #"{"figures":[{"id":"tg_fig-david","name":"다윗","kind":"figure","tagline":"구약 · 이스라엘의 왕","motto":"양을 치던 막내에서 왕이 된 사람. 넘어졌을 때에도 하나님께 돌아온 예배자.","photoUrl":"https://biblequiznote.com/together/faces/david.webp","keyVerseRef":"사무엘상 16:7","storyCount":50},{"id":"tg_fig-paul","name":"바울","kind":"figure","tagline":"신약 · 이방인의 사도","motto":"교회를 박해하던 사람이 복음을 들고 땅끝으로 달려간 전도자.","photoUrl":"https://biblequiznote.com/together/faces/paul.webp","keyVerseRef":"빌립보서 4:13","storyCount":50},{"id":"tg_fig-peter","name":"베드로","kind":"figure","tagline":"신약 · 열두 제자","motto":"갈릴리의 어부. 넘어지고 또 넘어졌지만 끝내 반석이 된 제자.","photoUrl":"https://biblequiznote.com/together/faces/peter.webp","keyVerseRef":"누가복음 5:5","storyCount":50},{"id":"tg_fig-moses","name":"모세","kind":"figure","tagline":"구약 · 출애굽의 지도자","motto":"말이 느리다며 물러서던 목자가 백성을 이끌고 바다를 건넌 지도자.","photoUrl":"https://biblequiznote.com/together/faces/moses.webp","keyVerseRef":"출애굽기 14:13","storyCount":50},{"id":"tg_fig-esther","name":"에스더","kind":"figure","tagline":"구약 · 페르시아의 왕후","motto":"고아로 자란 소녀가 왕후가 되어, 목숨을 걸고 민족을 구한 사람.","photoUrl":"https://biblequiznote.com/together/faces/esther.webp","keyVerseRef":"에스더 4:16","storyCount":50},{"id":"tg_fig-ruth","name":"룻","kind":"figure","tagline":"구약 · 모압 여인","motto":"시어머니 곁을 떠나지 않은 며느리. 다윗 왕의 증조할머니가 된 이방 여인.","photoUrl":"https://biblequiznote.com/together/faces/ruth.webp","keyVerseRef":"룻기 1:16","storyCount":50},{"id":"tg_fig-abraham","name":"아브라함","kind":"figure","tagline":"구약 · 믿음의 조상","motto":"갈 바를 알지 못하고 길을 떠난 사람. 오래 기다린 끝에 약속의 아들을 안은 믿음의 조상.","photoUrl":"https://biblequiznote.com/together/faces/abraham.webp","keyVerseRef":"창세기 12:1","storyCount":50},{"id":"tg_fig-joseph","name":"요셉","kind":"figure","tagline":"구약 · 애굽의 총리","motto":"구덩이와 감옥을 지나 총리가 된 꿈꾸는 사람. 자기를 판 형들을 용서한 동생.","photoUrl":"https://biblequiznote.com/together/faces/joseph.webp","keyVerseRef":"창세기 50:20","storyCount":50},{"id":"tg_fig-daniel","name":"다니엘","kind":"figure","tagline":"구약 · 바벨론의 포로","motto":"낯선 나라 궁정에서도 하루 세 번 창을 열고 기도한 사람. 사자 굴에서도 지켜진 믿음.","photoUrl":"https://biblequiznote.com/together/faces/daniel.webp","keyVerseRef":"다니엘 6:10","storyCount":50},{"id":"tg_fig-elijah","name":"엘리야","kind":"figure","tagline":"구약 · 불의 선지자","motto":"갈멜산에서 불을 구한 선지자. 로뎀나무 아래 지쳐 쓰러졌다가 세미한 소리를 들은 사람.","photoUrl":"https://biblequiznote.com/together/faces/elijah.webp","keyVerseRef":"열왕기상 19:12","storyCount":50}]}"#
+        case let p where p.hasPrefix("/api/together/authors/tg_fig-"):
+            let id = String(p.dropFirst("/api/together/authors/".count))
+            json = #"{"author":{"id":"ID","kind":"figure"},"columns":[{"id":"c1","title":"사람을 보내 데려온 막내","excerpt":"사무엘이 이새의 집에 왔습니다.","verseRef":"사무엘상 16:7","seq":1},{"id":"c2","title":"왕 앞에서 탄 수금","excerpt":"사울의 신하들이 수금 타는 사람을 찾았습니다.","verseRef":"사무엘상 16:23","seq":2}]}"#
+                .replacingOccurrences(of: "ID", with: id)
         default:
             json = nil
         }
