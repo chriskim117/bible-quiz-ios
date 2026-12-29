@@ -295,7 +295,7 @@ struct GroupHomeView: View {
     @ViewBuilder private func destination(_ route: GroupRoute) -> some View {
         switch route {
         case .meeting: GroupMeetingView()
-        case .goldenbell(let code): GoldenbellView(startCode: code)
+        case .goldenbell(let code): GoldenbellView(startCode: code).bqSwitch("goldenbell")
         case .chapter(let bookId, let chapter): ChapterView(start: ChapterRef(bookId: bookId, chapter: chapter))
         case .quiz(let verseId, let recite, let from): QuizView(entry: .of(verseId: verseId, recite: recite), from: from)
         case .goalQuiz(let bookId, let chapter): QuizView(entry: .goal(bookId: bookId, chapter: chapter))

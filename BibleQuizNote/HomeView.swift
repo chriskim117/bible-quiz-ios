@@ -394,12 +394,13 @@ struct HomeView: View {
                 case .hidden: break
                 }
             }
-        case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open) }
+            .bqSwitchHidden("newYearWord")
+        case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open).bqSwitchHidden("shorts") }
         case .quiz: EmptyView() // 퀴즈는 QuizView 자체다(홈 모드)
         case .due: dueRow
-        case .course: courseRow
-        case .journey: journeyRow
-        case .seasons: seasonsCard
+        case .course: courseRow.bqSwitchHidden("library")
+        case .journey: journeyRow.bqSwitchHidden("journey")
+        case .seasons: seasonsCard.bqSwitchHidden("seasons")
         case .deeper: if auth.loaded { deeperCard }
         case .eventCard:
             if auth.loaded && onboarding.introSeen {

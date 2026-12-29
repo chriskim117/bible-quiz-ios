@@ -334,6 +334,8 @@ struct GardenHome: View {
         guard let a, model.summary != nil else { return }
         model.anchor = nil
         DispatchQueue.main.async { withAnimation { proxy.scrollTo(a, anchor: .top) } }
+        // 위쪽 절기 카드·그림이 늦게 붙으면 나무가 밀려 내려간다 — 한 번만 다시 맞춘다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { withAnimation { proxy.scrollTo(a, anchor: .top) } }
     }
 
     @ViewBuilder private func content(_ s: GardenSummary) -> some View {

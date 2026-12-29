@@ -869,7 +869,7 @@ struct QuizView: View {
             }
 
             // 「소리로 듣기」(2026-12-26) — 제출 단추 바로 아래. 서버가 listen 을 준 문제에서만 그려진다(암송에는 없다)
-            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting)
+            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting).bqSwitchHidden("quizListen")
                 .id(quiz.attemptId)
         }
     }
