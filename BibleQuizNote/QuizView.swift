@@ -546,8 +546,8 @@ enum QuizSkip {
         answers.contains { a in !(a ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
     static func message(recite: Bool) -> String {
-        recite ? "아직 제출하지 않았어요. 쓰던 암송은 이 구절에 남겨 두지만 화면에서는 사라져요. 다음 문제로 넘어갈까요?"
-            : "아직 제출하지 않았어요. 고른 보기는 사라져요. 다음 문제로 넘어갈까요?"
+        recite ? bqCopy("아직 제출하지 않았어요. 쓰던 암송은 이 구절에 남겨 두지만 화면에서는 사라져요. 다음 문제로 넘어갈까요?")
+            : bqCopy("아직 제출하지 않았어요. 고른 보기는 사라져요. 다음 문제로 넘어갈까요?")
     }
 }
 
@@ -869,7 +869,7 @@ struct QuizView: View {
             }
 
             // 「소리로 듣기」(2026-12-26) — 제출 단추 바로 아래. 서버가 listen 을 준 문제에서만 그려진다(암송에는 없다)
-            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting)
+            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting).bqSwitchHidden("quizListen")
                 .id(quiz.attemptId)
         }
     }
@@ -1005,7 +1005,7 @@ struct QuizView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("quiz.garden")
             }
-            QuizListenControls(verseId: grade.verseId, title: quiz.reference.label, text: grade.verseText, correct: grade.isCorrect)
+            QuizListenControls(verseId: grade.verseId, title: quiz.reference.label, text: grade.verseText, correct: grade.isCorrect).bqSwitchHidden("narration")
             // 채점 한마디 — 구절 상자 위 가운데(안드로이드 Result)
             if let feedback = grade.feedback, !feedback.isEmpty {
                 Text(feedback).font(.body).foregroundStyle(Bq.body)
@@ -1047,7 +1047,7 @@ struct QuizView: View {
             }
 
             // 처음 심긴 결과에서 한 번 — 선물 카드를 알려 준다(안드로이드 QuizScreen·웹 result.garden?.event === "planted")
-            OnboardingHint("quiz.firstResult", present: grade.garden?.event == "planted")
+            OnboardingHint("quiz.firstResult", present: grade.garden?.event == "planted" && AppSwitches.shared.isOn("cardShare"))
             // 다음 한 걸음(말씀 순환 2-2) — 큰 단추 하나 + 「이 구절 더 보기」 + 다음 문제. 선물·해설·나눔은 구절 카드 안으로
             nextSteps(quiz, grade)
         }
@@ -1068,7 +1068,7 @@ struct QuizView: View {
     @ViewBuilder private func nextSteps(_ quiz: Quiz, _ grade: Grade) -> some View {
         let kind = Self.step(from: model.from, grade: grade, commentaryOpened: model.commentaryOpened)
         VStack(spacing: 10) {
-            if let action = LoopRules.cardAction(kind), let label = LoopCopy.nextStepLabel[kind] {
+            if kind != .give || AppSwitches.shared.isOn("cardShare"), let action = LoopRules.cardAction(kind), let label = LoopCopy.nextStepLabel[kind] {
                 Button(label) { card = cardTarget(quiz, grade, expand: action) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("quiz.step.\(kind.rawValue)")

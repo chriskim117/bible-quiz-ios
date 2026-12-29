@@ -219,7 +219,7 @@ struct BibleQtView: View {
                 } else if let qt = model.qt {
                     article(qt)
                 } else if model.loaded {
-                    Text("아직 발행된 QT가 없습니다. 성경을 읽으며 오늘의 말씀을 만나 보세요.").foregroundStyle(Bq.body)
+                    Text(bqCopy("아직 발행된 QT가 없습니다. 성경을 읽으며 오늘의 말씀을 만나 보세요.")).foregroundStyle(Bq.body)
                 }
                 Button("다시 확인") { Task { await model.load() } }
                     .buttonStyle(SecondaryButtonStyle())
@@ -451,7 +451,7 @@ struct BibleEditionChoices: View {
                         BibleTextLink(title: "번역본 목록 다시 확인") { Task { await reload(force: true) } }
                     case .ready:
                         if model.editions.isEmpty {
-                            Text("이 장에서 나란히 읽을 수 있는 번역본이 아직 없어요.").foregroundStyle(Bq.body)
+                            Text(bqCopy("이 장에서 나란히 읽을 수 있는 번역본이 아직 없어요.")).foregroundStyle(Bq.body)
                         } else {
                             FlowLayout(spacing: 8, lineSpacing: 4) {
                                 ForEach(model.editions) { e in

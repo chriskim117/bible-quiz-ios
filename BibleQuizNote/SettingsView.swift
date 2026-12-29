@@ -21,6 +21,7 @@ struct SettingsView: View {
     @AppStorage(SoundPrefs.shortsVideoKey) private var shortsVideo = false
     @ObservedObject var auth: AuthModel = .shared
     @ObservedObject private var bgm = Bgm.shared
+    @ObservedObject private var switches = AppSwitches.shared
     @State private var path = NavigationPath()
     /// 바깥 링크·알림이 연 공통 화면(RootView.open → AppLinkInbox) — 도움말·고객지원·문의 내역·약관
     @ObservedObject private var inbox = AppLinkInbox.shared
@@ -205,15 +206,16 @@ struct SettingsView: View {
 
                 Section {
                     Text("배경 음악은 낭독을 들을 때도 그대로 흐르고, 한 곡은 끝까지 들려준 뒤 다음 곡으로 넘어가요.")
-                        .font(.footnote).foregroundStyle(Bq.muted)
-                    soundToggle("성경 절 낭독", "성경 화면에서 절을 눌렀을 때 읽어 줘요", $bibleNarration, id: "settings.sound.bible")
-                    soundToggle("말씀 자동 낭독", "켜면 채점이 끝난 뒤 구절을 소리로 읽어줘요", $tts, id: "settings.sound.tts")
+                        .font(.footnote).foregroundStyle(Bq.muted).bqSwitchHidden("bgm")
+                    soundToggle("성경 절 낭독", "성경 화면에서 절을 눌렀을 때 읽어 줘요", $bibleNarration, id: "settings.sound.bible").bqSwitchHidden("narration")
+                    soundToggle("말씀 자동 낭독", "켜면 채점이 끝난 뒤 구절을 소리로 읽어줘요", $tts, id: "settings.sound.tts").bqSwitchHidden("narration")
                     soundToggle("배경 음악", "성탄 캐롤 피아노 연주가 잔잔하게 흘러요", $bgmOn, id: "settings.sound.bgm")
                         .onChange(of: bgmOn) { on in bgm.sync(userAction: on) }
-                    if bgmOn, let note = bgm.note {
+                        .bqSwitchHidden("bgm")
+                    if bgmOn, switches.isOn("bgm"), let note = bgm.note {
                         Text(note).font(.footnote).foregroundStyle(Bq.muted)
                     }
-                    if bgmOn, bgm.phase == .interrupted || bgm.phase == .error {
+                    if bgmOn, switches.isOn("bgm"), bgm.phase == .interrupted || bgm.phase == .error {
                         Button("배경 음악 다시 재생") { bgm.sync(userAction: true) }.buttonStyle(SecondaryButtonStyle())
                     }
                     soundToggle("채점 효과음", "정답·오답에 딩동댕 소리가 나요", $sfx, id: "settings.sound.sfx")
@@ -259,6 +261,9 @@ struct SettingsView: View {
                     route("오픈소스 라이선스", .legal(document: "licenses", anchor: nil))
                 }
 
+                // 서버가 더하는 메뉴 줄(AppHome) — 로그인한 사람은 「내 계정」 메뉴 끝에서 본다
+                if auth.user == nil { AppHomeMenuSection() }
+
                 Section("저작권") {
                     Text(Copyright.notice).font(.footnote).foregroundStyle(Bq.muted)
                     Text("제목 글꼴: 고운돋움(SIL Open Font License 1.1)").font(.footnote).foregroundStyle(Bq.muted)
@@ -294,6 +299,8 @@ struct SettingsView: View {
             path.append(r)
             return
         }
+        // 앱에 없는 우리 주소는 웹 화면으로(12-29)
+        if AppRoute.isWeb(p) { PushRouter.shared.open(url: p); return }
         path = NavigationPath()
         if close != nil { segment = HelpSettings.settings }
         if p == "/" { openHome() }

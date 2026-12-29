@@ -144,7 +144,7 @@ struct LibraryView: View {
 
     @ViewBuilder private func locked(_ d: LibraryReply) -> some View {
         if d.trial == true {
-            Button("지정 말씀 코스 7일 무료 체험") { go("/library/trial") }.buttonStyle(SecondaryButtonStyle())
+            Button(bqCopy("지정 말씀 코스 7일 무료 체험")) { go("/library/trial") }.buttonStyle(SecondaryButtonStyle())
         }
         VStack(alignment: .leading, spacing: 6) {
             Text("\(d.shelves.first?.label ?? "") 외 \(max(d.shelves.count - 1, 0))개 서가").font(Bq.display(17, relativeTo: .headline)).foregroundStyle(Bq.title)
@@ -156,7 +156,7 @@ struct LibraryView: View {
                 }
             }
             .padding(.top, 6)
-            Text("말씀 서재는 구독 회원이 이용할 수 있어요.").font(.body).foregroundStyle(Bq.muted).padding(.top, 6)
+            Text(bqCopy("말씀 서재는 구독 회원이 이용할 수 있어요.")).font(.body).foregroundStyle(Bq.muted).padding(.top, 6)
             SubscribeCta(from: "library", strong: true).padding(.top, 10)
         }
         .bqCard()
@@ -294,7 +294,7 @@ struct LibraryCourseView: View {
         let c = d.course
         if d.canRead != true {
             Text(c.title).font(Bq.display(22, relativeTo: .title2)).foregroundStyle(Bq.title)
-            Text("말씀 서재는 베이직 구독에서 열려요.").font(.body).foregroundStyle(Bq.body)
+            Text(bqCopy("말씀 서재는 베이직 구독에서 열려요.")).font(.body).foregroundStyle(Bq.body)
             SubscribeCta(from: "library", strong: true)
         } else {
             let p = d.progress ?? LibraryProgress()
@@ -375,11 +375,11 @@ struct TrialStatus: Decodable, Equatable {
 }
 
 enum TrialText {
-    static let loadFailed = "체험 상태를 불러오지 못했어요."
-    static let startFailed = "체험을 시작하지 못했어요. 다시 시도해 주세요."
+    static var loadFailed: String { bqCopy("체험 상태를 불러오지 못했어요.") }
+    static var startFailed: String { bqCopy("체험을 시작하지 못했어요. 다시 시도해 주세요.") }
     static let actorChanged = "계정이 바뀌었어요. 현재 계정을 확인한 뒤 다시 시작해 주세요."
-    static let limits = "퀴즈·다시 풀기·암송 인증의 무료 한도는 그대로예요. 다른 서재 코스, 새 AI 해설 생성과 유료 모임 기능은 포함하지 않아요."
-    static let paid = "이미 구독 중이에요. 구독 혜택으로 코스를 이용할 수 있어요."
+    static var limits: String { bqCopy("퀴즈·다시 풀기·암송 인증의 무료 한도는 그대로예요. 다른 서재 코스, 새 AI 해설 생성과 유료 모임 기능은 포함하지 않아요.") }
+    static var paid: String { bqCopy("이미 구독 중이에요. 구독 혜택으로 코스를 이용할 수 있어요.") }
     static let notReady = "체험할 코스를 준비 중이에요."
     static func intro(_ days: Int) -> String { "시작한 시각부터 \(days)일 동안 아래 말씀 코스를 읽고 학습해 보세요. 카드 등록과 자동결제는 없어요." }
     /** 웹 toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) — 「2026. 10. 9. 오후 3:00:00」 */
@@ -471,7 +471,7 @@ struct LibraryTrialView: View {
             Text(TrialText.enrolled(e)).font(.body).foregroundStyle(Bq.body)
             if e.active != true { SubscribeCta(from: "trial") }
         } else if d.available == true {
-            GardenSolidButton(title: model.busy ? "시작하는 중…" : "7일 무료 체험 시작", enabled: !model.busy) { Task { await model.start() } }
+            GardenSolidButton(title: model.busy ? "시작하는 중…" : bqCopy("7일 무료 체험 시작"), enabled: !model.busy) { Task { await model.start() } }
         } else {
             Text(TrialText.notReady).font(.body).foregroundStyle(Bq.body)
         }

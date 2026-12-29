@@ -21,7 +21,7 @@ enum GroupNewsText {
     /// 리더에게만 보이는 스위치(입력칸 아래·고치기 안)
     static let noticeToggle = "공지로 올리기"
     static let noticeBadge = "📌 공지"
-    static let empty = "아직 공유한 글이 없어요"
+    static var empty: String { bqCopy("아직 공유한 글이 없어요") }
     static let failed = "공유 게시판을 불러오지 못했어요"
     static let retry = "다시 시도"
     static let tooLong = "1000자까지 쓸 수 있어요"
@@ -51,7 +51,7 @@ enum GroupNewsText {
     static func hint(_ count: Int?) -> String {
         switch count {
         case nil: return "모임에 알릴 내용을 함께 봐요"
-        case 0?: return "아직 공유한 글이 없어요 · 먼저 남겨 보세요"
+        case 0?: return bqCopy("아직 공유한 글이 없어요 · 먼저 남겨 보세요")
         case let n?: return "공유 글 \(n) · 내 글은 고치거나 내릴 수 있어요"
         }
     }

@@ -154,7 +154,7 @@ struct StatsView: View {
             // 안드로이드 StatsScreens 와 같이 빈 카드 하나만 — 칸·책별 성적·오답 노트·돌 들판은 그리지 않는다(2026-12-19)
             VStack(spacing: 8) {
                 Text("🌱").font(.system(size: 36))
-                Text("아직 푼 문제가 없어요.").font(.body).foregroundStyle(Bq.muted)
+                Text(bqCopy("아직 푼 문제가 없어요.")).font(.body).foregroundStyle(Bq.muted)
                 Button("첫 문제 풀러 가기") { go("/") }.buttonStyle(PrimaryButtonStyle()).padding(.top, 8)
                     .accessibilityIdentifier("stats.empty.start")
             }
@@ -416,7 +416,7 @@ struct StatsStoneField: View {
         }
         .aspectRatio(16 / 9, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        if list.isEmpty { Text("아직 세운 돌이 없어요. 오답 노트의 구절을 다시 맞히면 여기에 하나 섭니다.").font(.callout).foregroundStyle(Bq.muted) }
+        if list.isEmpty { Text(bqCopy("아직 세운 돌이 없어요. 오답 노트의 구절을 다시 맞히면 여기에 하나 섭니다.")).font(.callout).foregroundStyle(Bq.muted) }
         GardenPager(page: page, pages: (total + size - 1) / size, label: "돌 보기", total: total, style: .every) { n in Task { await stones.load(n) } }
         if let sel = list.first(where: { $0.verseId == picked }) {
             Text(sel.reference).font(.body.weight(.bold)).foregroundStyle(Bq.title)

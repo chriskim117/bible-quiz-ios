@@ -164,10 +164,10 @@ struct BibleDailyVideoCard: View {
         Text(BibleDailyVideo.title).font(.body.weight(.bold)).foregroundStyle(Bq.title)
         Text("\(BibleDailyVideo.passage) · 3분").foregroundStyle(Bq.body)
         if model.duration == 0 || model.preview {
-            Text("비구독 회원은 10초 미리보기 · 구독 회원은 전체 재생").font(.footnote).foregroundStyle(Bq.muted)
+            Text(bqCopy("비구독 회원은 10초 미리보기 · 구독 회원은 전체 재생")).font(.footnote).foregroundStyle(Bq.muted)
         }
         if model.phase == .ended && model.preview {
-            Text("10초 미리보기가 끝났어요. 전체 재생은 구독 회원에게 열려 있어요.").foregroundStyle(Bq.body)
+            Text(bqCopy("10초 미리보기가 끝났어요. 전체 재생은 구독 회원에게 열려 있어요.")).foregroundStyle(Bq.body)
             SubscribeCta(from: "daily_bible_video")
         }
         if model.phase == .ended || model.phase == .error {

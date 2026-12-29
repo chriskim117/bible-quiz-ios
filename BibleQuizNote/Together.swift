@@ -20,6 +20,12 @@ enum TogetherGate {
         return ApiClient.decode(TogetherPreviewReply.self, data)?.together == true
     }
 
+    /// 같은 응답의 appHome — 「함께」 판정과 따로 읽는다(이 값이 이상해도 「함께」는 흔들리지 않게)
+    static func appHome(_ result: ApiResult) -> Bool {
+        guard case .ok(_, let data) = result, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return o["appHome"] as? Bool == true
+    }
+
     /// 하단 탭 목록 — false 면 예전 목록 그 자체다(TogetherTests 가 잠근다)
     static func tabs(together: Bool) -> [AppTab] {
         together ? [.garden, .group, .home, .bible, .together] : [.garden, .group, .home, .bible, .settings]
@@ -54,6 +60,8 @@ final class TogetherPreview: ObservableObject {
     private var seeded: String?
 
     @Published private(set) var together: Bool
+    /// 홈 카드 「미리 보기」 상태까지 볼 회원인가(약속 §4) — 같은 응답의 appHome. 단말에 남기지 않는다. 손님·실패는 false
+    @Published private(set) var appHome = false
     private var memo: (userCode: String, together: Bool)?
 
     init(keep: UserDefaults? = nil) {
@@ -74,6 +82,7 @@ final class TogetherPreview: ObservableObject {
             current = nil
             memo = nil
             if together { together = false }
+            if appHome { appHome = false }
             return
         }
         if let m = memo, m.userCode == code {
@@ -88,13 +97,17 @@ final class TogetherPreview: ObservableObject {
             if together { together = false }
         }
         current = code
-        let v = TogetherGate.verdict(await api.get(TogetherGate.path))
+        if appHome { appHome = false }
+        let reply = await api.get(TogetherGate.path)
+        let v = TogetherGate.verdict(reply)
         // 기다리는 사이 계정이 바뀌었으면(로그아웃·다른 계정) 늦게 온 답을 버린다
         guard current == code else { return }
         current = nil
         // 답을 못 받았으면 false 인 채로 두고 메모하지 않는다 — 다음 로그인 정보 갱신 때 다시 묻는다
         guard let v else { return }
         memo = (code, v)
+        let home = TogetherGate.appHome(reply)
+        if appHome != home { appHome = home }
         seeded = nil
         if v { keep?.set(code, forKey: TogetherPreview.keepKey) }
         else if keep?.string(forKey: TogetherPreview.keepKey) == code { keep?.removeObject(forKey: TogetherPreview.keepKey) }
@@ -102,7 +115,7 @@ final class TogetherPreview: ObservableObject {
     }
 
     /// 시험용
-    func reset() { memo = nil; current = nil; seeded = nil; together = false; keep?.removeObject(forKey: TogetherPreview.keepKey) }
+    func reset() { memo = nil; current = nil; seeded = nil; together = false; appHome = false; keep?.removeObject(forKey: TogetherPreview.keepKey) }
 }
 
 // MARK: 경로
@@ -378,6 +391,10 @@ enum TogetherApi {
     /// GET — 상태 코드와 본문을 함께 돌려준다(402 본문의 제목·첫 문장이 필요해 ApiResult 로는 모자란다).
     /// CommonApi.deleteJSON 과 같은 길: 같은 쿠키 저장소·Origin, 응답은 캐시하지 않는다(private, no-store). 못 받으면 status 0
     static func get(_ path: String, api: ApiClient = .shared) async -> (status: Int, data: Data) {
+        #if DEBUG
+        // 화면 시험 전용 대역(-uiFixture member) — 이 길은 ApiClient.get 을 거치지 않아 12-28 까지 대역이 닿지 않았고, CI 는 「불러오지 못했어요」만 찍었다
+        if let canned = UIFixture.get(path) { return (200, canned) }
+        #endif
         await api.ensureSession()
         var req = api.request(path, method: "GET")
         req.cachePolicy = .reloadIgnoringLocalCacheData
@@ -427,7 +444,7 @@ enum TogetherCopy {
     static let lead = "목사님 칼럼, 성경 인물 이야기, 함께 기도할 이야기를 모았어요."
     static let helpSettings = "도움말·설정"
     static let savedTitle = "저장한 글"
-    static let savedEmpty = "아직 저장한 글이 없어요. 칼럼이나 이야기에서 「저장」을 누르면 여기 모여요."
+    static var savedEmpty: String { bqCopy("아직 저장한 글이 없어요. 칼럼이나 이야기에서 「저장」을 누르면 여기 모여요.") }
 
     /// 베타 안내 — 계약 문서의 글자 그대로. 목사님 칼럼 쪽·후원 이야기 쪽 화면 맨 위에만(성경 인물 화면에는 없다)
     static let betaBadge = "BETA"
@@ -435,19 +452,22 @@ enum TogetherCopy {
     static let betaStories = "베타 버전이에요. 여기 나오는 사연·단체·그림은 모두 AI로 생성된 가상의 글입니다. 실제 모금이 아니에요."
 
     static let figureNote = "성경 본문을 바탕으로 쉽게 풀어 쓴 이야기예요."
-    static let figureFree = "성경 본문을 바탕으로 쉽게 풀어 쓴 이야기예요. 성경 인물 이야기는 무료로 모두 읽을 수 있어요."
+    static var figureFree: String { bqCopy("성경 본문을 바탕으로 쉽게 풀어 쓴 이야기예요. 성경 인물 이야기는 무료로 모두 읽을 수 있어요.") }
     static let askTitle = "오늘 나에게"
     static let quiz = "이 구절로 퀴즈 풀기"
     static let noMoney = "성경 퀴즈 노트는 후원금을 받거나 전하지 않아요. 후원은 단체와 직접 하게 돼요."
-    static let lockedFallback = "오늘 무료로 읽을 수 있는 칼럼 3편을 모두 읽었어요. 내일 다시 열리고, 구독하면 제한 없이 읽을 수 있어요."
+    static var lockedFallback: String { bqCopy("오늘 무료로 읽을 수 있는 칼럼 3편을 모두 읽었어요. 내일 다시 열리고, 구독하면 제한 없이 읽을 수 있어요.") }
     static let lockedTomorrow = "내일 다시 3편이 열려요. 이미 읽은 글은 언제든 다시 읽을 수 있어요."
-    static let subscribe = "구독하고 제한 없이 읽기"
+    static var subscribe: String { bqCopy("구독하고 제한 없이 읽기") }
     static let subscribeFrom = "together_column"
     static let loadFailed = "불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요."
     static let columnGone = "이 글은 지금 볼 수 없어요."
     static let authorGone = "이 소개는 지금 볼 수 없어요."
     static let storyGone = "이 이야기는 지금 볼 수 없어요."
     static let columnsEmpty = "첫 칼럼을 준비하고 있어요."
+    static let figuresBack = "이전 인물 보기"
+    static let figuresNext = "다음 인물 보기"
+    static func figureCount(_ n: Int) -> String { "인물 \(n)명" }
     static let figuresEmpty = "성경 인물 이야기를 준비하고 있어요."
 
     /// 하루 3편 안내 — 구독자(무제한)·인물 이야기(quota 없음)는 그리지 않는다

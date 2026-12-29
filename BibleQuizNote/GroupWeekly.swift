@@ -11,7 +11,7 @@ enum GroupLimits {
 }
 
 /// 구독하지 않은 리더 — 편집은 열지 않는다. 앱은 판매하지 않으므로 구매 권유 없이 설명만(웹 WEEKLY_PLAN_LEADER_SUBSCRIBE 와 같은 문장)
-let groupWeeklyPlanLeaderSubscribe = "리더님, 이번 주 계획(목표 장·나눔 질문·암송 구절)은 구독 중인 리더가 정할 수 있어요. 함께 읽기와 QT 답변은 지금처럼 무료예요."
+var groupWeeklyPlanLeaderSubscribe: String { bqCopy("리더님, 이번 주 계획(목표 장·나눔 질문·암송 구절)은 구독 중인 리더가 정할 수 있어요. 함께 읽기와 QT 답변은 지금처럼 무료예요.") }
 
 /// 모임 약속 — lib/meeting.ts nextMeetingAt·meetingWhenLabel·meetingInDays·meetingSchedulePreview 이식(안드로이드 MeetingClock).
 /// 두 언어의 문장이 같은지는 meeting-preview-cases.json(웹이 만든 기대값)을 시험이 대조한다.
@@ -394,13 +394,13 @@ struct GroupWeeklySection: View {
             GroupMeetingCard(model: model, role: role)
             if let afterMeeting { afterMeeting }
             GroupFold(title: "📖 큐티 나눔", hint: "이번 주 목표 장 본문에 응답을 남겨요", open: $qtOpen, board: "qt") {
-                GroupQtSection(model: model, role: role) { Task { await model.loadComments() } }
+                GroupQtSection(model: model, role: role) { Task { await model.loadComments() } }.bqSwitchNote("groupPosts")
             }
             GroupFold(title: "💬 구절 토론", hint: "궁금한 구절을 묻고 답해요", open: $discussionOpen, board: "discussion") {
-                GroupDiscussionSection(model: model, role: role)
+                GroupDiscussionSection(model: model, role: role).bqSwitchNote("groupPosts")
             }
             GroupFold(title: "🙏 기도 제목", hint: "우리 모임 사람만 볼 수 있어요", open: $prayerOpen, board: "prayer") {
-                GroupPrayerSection(model: model, memberCount: memberCount)
+                GroupPrayerSection(model: model, memberCount: memberCount).bqSwitchNote("groupPosts")
             }
         }
         .task(id: "\(goal?.bookId ?? 0):\(goal?.chapter ?? 0)") { await model.loadAll() }
@@ -428,7 +428,7 @@ struct GroupWeeklyPlanCard: View {
                     }
                     FlowLayout(spacing: 8) {
                         smallButton("함께 읽기") { push(.chapter(bookId: plan.goal.bookId, chapter: plan.goal.chapter)) }
-                        smallButton("무료 QT 답변", action: openQt)
+                        smallButton(bqCopy("무료 QT 답변"), action: openQt)
                         ForEach(plan.recitationVerseIds ?? [], id: \.self) { id in
                             smallButton("암송 \(plan.verses?.first(where: { $0.id == id })?.verse.description ?? "")절") { push(.quiz(verseId: id, recite: true, from: "weekly-plan")) }
                         }
@@ -436,7 +436,7 @@ struct GroupWeeklyPlanCard: View {
                     if view.canEdit == true {
                         GroupLink(editing ? "편집 닫기" : "이번 주 계획 편집") { editing.toggle() }
                     } else {
-                        Text(view.leaderNeedsSubscription == true ? groupWeeklyPlanLeaderSubscribe : "함께 읽기와 QT 답변은 무료예요. 계획 편집은 구독 중인 리더가 할 수 있어요.")
+                        Text(view.leaderNeedsSubscription == true ? groupWeeklyPlanLeaderSubscribe : bqCopy("함께 읽기와 QT 답변은 무료예요. 계획 편집은 구독 중인 리더가 할 수 있어요."))
                             .font(.subheadline).foregroundStyle(Bq.muted)
                         if view.leaderNeedsSubscription == true { SubscribeCta(from: "weekly-plan") }
                     }
@@ -560,7 +560,7 @@ struct GroupMeetingCard: View {
             }
             .padding(.vertical, 4)
             .accessibilityElement(children: .combine)
-            Text("큐티 응답·구절 토론·기도 제목은 누구나 무료예요. 모임 시간에는 순서를 따라가요.").foregroundStyle(Bq.muted)
+            Text(bqCopy("큐티 응답·구절 토론·기도 제목은 누구나 무료예요. 모임 시간에는 순서를 따라가요.")).foregroundStyle(Bq.muted)
             if let session {
                 Text("지금 모임 진행 중 · \(session.stepLabel ?? "")").font(.body.bold())
                 Button(role == "leader" ? "모임 진행하기" : "모임 시간 따라가기") { push(.meeting) }.buttonStyle(PrimaryButtonStyle())
@@ -671,7 +671,7 @@ struct GroupQtSection: View {
                 if let goal = v.goal, let range = v.range {
                     loadedBody(v, goal: goal, range: range)
                 } else {
-                    Text(v.error ?? "이번 주 목표 장이 아직 없어요.")
+                    Text(v.error ?? bqCopy("이번 주 목표 장이 아직 없어요."))
                     Text(role == "leader" ? "아래 「📖 이번 주 목표 장 정하기」에서 정하면 매일 구간이 열려요." : "리더가 목표 장을 정하면 매일 구간이 열려요.")
                         .font(.subheadline).foregroundStyle(Bq.muted)
                 }
@@ -732,7 +732,7 @@ struct GroupQtSection: View {
         let answers = v.answers ?? []
         Text("조원 응답 · 전체 \(answers.count)").font(.body.bold())
         if answers.isEmpty {
-            Text("아직 응답이 없어요. 첫 응답을 남겨 보세요.").font(.subheadline).foregroundStyle(Bq.muted)
+            Text(bqCopy("아직 응답이 없어요. 첫 응답을 남겨 보세요.")).font(.subheadline).foregroundStyle(Bq.muted)
         } else {
             let per = 5 // 12-10 사용자: 모임 게시판은 모두 5개씩
             let pages = max(1, (answers.count + per - 1) / per)
@@ -790,7 +790,7 @@ struct GroupDiscussionSection: View {
             if role == "leader" && opening { opener }
             if let note { GroupNote(text: note) }
             if list != nil && list?.total == 0 {
-                Text(role == "leader" ? "아직 연 토론이 없어요. 위 ‘토론 열기’를 누르면 이번 주 목표 장의 절을 골라 바로 열 수 있어요. 성경 읽기 화면에서 절을 눌러 여는 방법도 있어요." : "리더가 토론을 열면 여기에 보여요.")
+                Text(role == "leader" ? bqCopy("아직 연 토론이 없어요. 위 ‘토론 열기’를 누르면 이번 주 목표 장의 절을 골라 바로 열 수 있어요. 성경 읽기 화면에서 절을 눌러 여는 방법도 있어요.") : "리더가 토론을 열면 여기에 보여요.")
                     .font(.subheadline).foregroundStyle(Bq.muted)
             }
             // 서버 쪽(5개)이 곧 화면 쪽이다(12-10 사용자: 모임 게시판은 모두 5개씩)
@@ -825,7 +825,7 @@ struct GroupDiscussionSection: View {
     @ViewBuilder private var opener: some View {
         GroupPanel {
             if model.meeting?.goal == nil {
-                Text("토론은 이번 주 목표 장의 절로 열어요. 아직 안 정했으면 여기서 바로 정하세요.").font(.subheadline)
+                Text(bqCopy("토론은 이번 주 목표 장의 절로 열어요. 아직 안 정했으면 여기서 바로 정하세요.")).font(.subheadline)
                 HStack(spacing: 8) {
                     Picker("목표 책", selection: $goalBook) { ForEach(books) { Text($0.nameKr).tag($0.id) } }
                         .pickerStyle(.menu).disabled(books.isEmpty || busy)
@@ -976,7 +976,7 @@ struct GroupPrayerSection: View {
             }
             if let note { GroupNote(text: note) }
             if list != nil && list?.total == 0 {
-                Text("아직 기도 제목이 없어요. 첫 제목을 남겨 보세요.").font(.subheadline).foregroundStyle(Bq.muted)
+                Text(bqCopy("아직 기도 제목이 없어요. 첫 제목을 남겨 보세요.")).font(.subheadline).foregroundStyle(Bq.muted)
             } else {
                 // 서버 쪽(5개)이 곧 화면 쪽 — 지난달 제목도 쪽을 넘겨 닿는다(12-11)
                 ForEach(list?.comments ?? []) { p in row(p) }

@@ -279,7 +279,9 @@ struct OnboardingIntroView: View {
     let free: Bool?
     let onDismiss: () -> Void
 
-    static let freeLimit = 10
+    /// 앱에 든 값. 서버가 알려 준 값이 있으면 그것을 보인다(AppCopy — GET /api/app-copy numbers.freeDailyQuiz)
+    static let builtInFreeLimit = 10
+    static var freeLimit: Int { AppCopyBook.shared.number("freeDailyQuiz") ?? builtInFreeLimit }
     static let paidLimit = 50
 
     static func limitLine(_ free: Bool?) -> String? {

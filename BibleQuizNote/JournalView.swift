@@ -522,7 +522,8 @@ struct JournalEditor: View {
                 }
             }
             JournalButton(title: "나눔용 복사본 검토", enabled: !model.busy) { model.copyDraft = model.draft.reflection }
-            if model.copyDraft != nil { copyBox }
+                .bqSwitchHidden("groupPosts")
+            if model.copyDraft != nil { copyBox.bqSwitchHidden("groupPosts") }
         }
     }
 

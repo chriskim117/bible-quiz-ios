@@ -129,7 +129,7 @@ struct GardenListView: View {
         if let p = model.page {
             if p.items.isEmpty {
                 VStack(spacing: 8) {
-                    Text(model.kind == "due" ? "지금은 물 줄 말씀이 없어요. 시간이 되면 여기에 나타나요." : "아직 여기 담긴 게 없어요")
+                    Text(model.kind == "due" ? "지금은 물 줄 말씀이 없어요. 시간이 되면 여기에 나타나요." : bqCopy("아직 여기 담긴 게 없어요"))
                         .font(.body).foregroundStyle(Bq.body).multilineTextAlignment(.center)
                     if model.kind == "due", let next = p.nextReviewAt {
                         Text("다음 물주기: \(GardenDate.kst(next)) (한국 시간)").font(.body).foregroundStyle(Bq.muted)

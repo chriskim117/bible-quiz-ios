@@ -261,7 +261,11 @@ struct GardenView: View {
         case .bible: sheet = nil; openBible()
         // 모임(/group…)은 모임 탭이 연다 — 탭 구조의 경로 열기로 넘긴다(초장 「모임으로 돌아가기」와 같은 길)
         case .group: sheet = nil; PushRouter.shared.open(url: raw)
-        case .unknown: break
+        // 앱에 없는 우리 주소는 웹 화면으로(12-29) — 앱의 경로 열기가 판정한다
+        case .unknown:
+            guard AppRoute.isWeb(raw) else { break }
+            sheet = nil
+            PushRouter.shared.open(url: raw)
         }
     }
 }
@@ -334,6 +338,8 @@ struct GardenHome: View {
         guard let a, model.summary != nil else { return }
         model.anchor = nil
         DispatchQueue.main.async { withAnimation { proxy.scrollTo(a, anchor: .top) } }
+        // 위쪽 절기 카드·그림이 늦게 붙으면 나무가 밀려 내려간다 — 한 번만 다시 맞춘다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { withAnimation { proxy.scrollTo(a, anchor: .top) } }
     }
 
     @ViewBuilder private func content(_ s: GardenSummary) -> some View {
@@ -349,8 +355,8 @@ struct GardenHome: View {
             explainCard(due: due)
             summaryTiles(s, due: due.count, fruits: fruits.count)
             // 내 정원 듣기 — 안드로이드 PlaylistCard 와 같은 자리(요약 다음). 말씀 서재는 맨 위 그림으로 옮겼다(2026-12-01)
-            GardenPlaylistCard(premium: s.premium == true, plantedCount: s.planted.count)
-            GardenPaperLink(title: "🏅 암송 인증 도전 — 한 장을 통째로, 통과하면 인증서", bg: 0xFAF7EE, line: 0xE3D9BB, fg: 0x8A6D2F) { go("/cert") }
+            GardenPlaylistCard(premium: s.premium == true, plantedCount: s.planted.count).bqSwitchHidden("narration")
+            GardenPaperLink(title: bqCopy("🏅 암송 인증 도전 — 한 장을 통째로, 통과하면 인증서"), bg: 0xFAF7EE, line: 0xE3D9BB, fg: 0x8A6D2F) { go("/cert") }
             if let d = s.dawn, (d.streak ?? 0) > 0 || d.everWatered == true { GardenDawnCard(dawn: d) }
             dueCard(s, due: due)
             plantsCard(s)
@@ -391,7 +397,7 @@ struct GardenHome: View {
         // 안드로이드 빈 정원 카드와 같이 제목 없이 — UI 시험은 「말씀 정원」 제목의 표지(garden.title)로 화면을 확인한다(2026-12-19)
         VStack(spacing: 12) {
             GardenStageIcon(stage: 0, size: 36)
-            Text("아직 심긴 말씀이 없어요.\n퀴즈를 풀어 정답을 맞추면 그 구절이 여기에 심겨요.")
+            Text(bqCopy("아직 심긴 말씀이 없어요.\n퀴즈를 풀어 정답을 맞추면 그 구절이 여기에 심겨요."))
                 .font(.body).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
             Button("첫 구절 심으러 가기") { go("/") }.buttonStyle(PrimaryButtonStyle())
         }
@@ -681,7 +687,7 @@ struct GardenDawnCard: View {
             } else {
                 Text("🌅 새벽 물주기가 끊겼어요").font(.body.weight(.bold))
                 Text("가장 길게 이어간 기록은 \(best)일이에요. 오늘 새벽 4~8시에 물을 주면 다시 1일째로 시작돼요.").font(.callout)
-                Text("오늘 아직 새벽이 지나지 않았다면 어제까지의 연속은 살아 있어요.").font(.callout).opacity(0.8)
+                Text(bqCopy("오늘 아직 새벽이 지나지 않았다면 어제까지의 연속은 살아 있어요.")).font(.callout).opacity(0.8)
             }
         }
         .multilineTextAlignment(.center)
@@ -899,7 +905,7 @@ struct GardenFaithTree: View {
                 Text(fruits.isEmpty ? "씨앗 → 새싹 → 자람 → 꽃 → 열매. 물 줄 시간이 된 말씀을 다시 맞히며 첫 열매를 키워 보세요."
                      : "나무의 열매를 누르면 그 말씀과 다음 복습 시각을 볼 수 있어요. 이미 맺은 열매도 모두 담았어요.")
                     .font(.body).foregroundStyle(Bq.muted)
-                Text("같은 말씀을 다시 복습해도 열매 수는 늘지 않아요. 틀려도 맺은 열매는 남아요. 구독 여부와 관계없이 쌓여요.").font(.body).foregroundStyle(Bq.muted)
+                Text(bqCopy("같은 말씀을 다시 복습해도 열매 수는 늘지 않아요. 틀려도 맺은 열매는 남아요. 구독 여부와 관계없이 쌓여요.")).font(.body).foregroundStyle(Bq.muted)
                 GardenPager(page: pg, pages: pages, label: "믿음의 나무 열매", total: fruits.count) { page = $0 }
                 GardenSolidButton(title: fruits.isEmpty ? "물 줄 말씀 돌보기" : "맺은 말씀 모두 보기") { go(fruits.isEmpty ? "/list?kind=due" : "/list?kind=fruit") }
                     .padding(.top, 8)

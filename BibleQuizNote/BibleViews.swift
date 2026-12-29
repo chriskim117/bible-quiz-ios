@@ -99,6 +99,7 @@ struct BibleBooksView: View {
 
 /// 웹 app/bible/page.tsx — 제목·부제 → 이어 읽기 → 오늘의 해설 동영상 → QT → 통독 계획 → 내 표시 → 주제 검색 → 권 찾기 → 권 목록 → 저작권
 private struct BibleIndexView: View {
+    @ObservedObject private var switches = AppSwitches.shared
     @ObservedObject var model: BooksModel
     @ObservedObject var features: BibleFeatureStore
     let last: BibleLastRead?
@@ -110,7 +111,7 @@ private struct BibleIndexView: View {
                 // 「함께」 탭과 같은 머리 — 앱 그림 + 가운데 제목·가운데 부제(2026-12-27 사용자 지시)
                 VStack(spacing: 4) {
                     BqBrandTitle("성경 읽기")
-                    Text("성경전서 개역개정판 · 스피커를 켜면 절을 읽어 드려요")
+                    Text("성경전서 개역개정판" + (switches.isOn("narration") ? " · 스피커를 켜면 절을 읽어 드려요" : ""))
                         .font(.subheadline)
                         .foregroundStyle(Bq.muted)
                         .multilineTextAlignment(.center)
@@ -118,7 +119,7 @@ private struct BibleIndexView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity)
-                OnboardingHint("bible", action: (label: "낭독 켜기", run: { BiblePrefs.narrationOn = true }))
+                OnboardingHint("bible", action: (label: "낭독 켜기", run: { BiblePrefs.narrationOn = true })).bqSwitchHidden("narration")
 
                 // 확정안 — 「이어 읽기」가 이 화면의 대표 카드다. 진행률은 받은 권 목록의 장 수로만 센다
                 if let last { BibleRecentCard(last: last, total: model.book(last.bookId)?.chapters) }
@@ -600,6 +601,7 @@ struct BibleChapterMarks: Decodable { var marks: [BibleChapterMark]? = nil }
 struct ChapterView: View {
     @StateObject private var model: ChapterModel
     @ObservedObject private var narrator = Narrator.shared
+    @ObservedObject private var switches = AppSwitches.shared
     @EnvironmentObject private var features: BibleFeatureStore
     @Environment(\.textScale) private var scale
     @Environment(\.bibleNav) private var nav
@@ -612,6 +614,8 @@ struct ChapterView: View {
     init(start: ChapterRef) { _model = StateObject(wrappedValue: ChapterModel(ref: start)) }
 
     private var marksOn: Bool { features.features.marksOn }
+    /// 운영 스위치 「낭독 듣기」 — 끄면 소리 단추가 모두 사라지고 절을 눌러도 읽지 않는다
+    private var listenOn: Bool { switches.isOn("narration") }
     private var mine: Bool { model.chapter?.verses.contains { $0.id == narrator.current } ?? false }
 
     var body: some View {
@@ -625,10 +629,10 @@ struct ChapterView: View {
                     }
                 LazyVStack(alignment: .leading, spacing: 6) {
                     if let c = model.chapter {
-                        if features.features.listeningOn { listeningCard(c) }
+                        if features.features.listeningOn, listenOn { listeningCard(c) }
                         ForEach(c.verses) { v in
-                            BibleVerseRow(verse: v, chapter: c, model: model, narrator: narrator, narrationOn: narrationOn,
-                                          marksOn: marksOn, leader: features.leader,
+                            BibleVerseRow(verse: v, chapter: c, model: model, narrator: narrator, narrationOn: narrationOn && listenOn, listenOn: listenOn,
+                                          marksOn: marksOn, leader: features.leader && switches.isOn("groupPosts"),
                                           bodySize: scale.bodySize, onTap: { tap(v, c) }, onListen: { listen(from: v.id, c, continuing: true) })
                                 .id(v.id)
                         }
@@ -659,7 +663,7 @@ struct ChapterView: View {
         .navigationTitle(model.chapter.map { "\($0.book.nameKr) \($0.chapter)장" } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let c = model.chapter, c.verses.contains(where: { $0.speakable }) {
+            if listenOn, let c = model.chapter, c.verses.contains(where: { $0.speakable }) {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         if mine { narrator.toggle() } else { listenFromSelected(c) }
@@ -712,6 +716,7 @@ struct ChapterView: View {
                 Spacer(minLength: 0)
                 navButton(big ? "›" : "다음 장 ›", label: "다음 장", target: model.chapter?.next)
             }
+            if listenOn {
             // 줄이 모자라면 「■ 정지」가 다음 줄로 내려간다(안드로이드 FlowRow SpaceBetween)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -742,6 +747,7 @@ struct ChapterView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(narrationOn ? "암송 나레이션 끄기" : "암송 나레이션 켜기")
+            }
             }
         }
         .padding(.horizontal, 16)
@@ -864,7 +870,7 @@ struct ChapterView: View {
         if narrator.current == v.id { narrator.stop(); return }
         model.select(v)
         model.note = nil
-        guard narrationOn else { return }
+        guard narrationOn, listenOn else { return }
         if !v.speakable {
             if autoNext { listen(from: v.id, c, continuing: true) }
             else { model.note = BibleVerseNote(verseId: v.id, text: "이 절은 원문에 본문이 없어 음성이 없어요.") }
@@ -884,7 +890,7 @@ struct ChapterView: View {
 
     /// [id] 절부터 읽는다. continuing 이면 소리 없는 절을 건너뛰며 장 끝까지, 아니면 그 절만.
     private func listen(from id: Int, _ c: BibleChapterView, continuing: Bool) {
-        guard let startIndex = c.verses.firstIndex(where: { $0.id == id }) else { return }
+        guard listenOn, let startIndex = c.verses.firstIndex(where: { $0.id == id }) else { return }
         let tail = c.verses[startIndex...].filter { $0.speakable }
         let list = continuing ? Array(tail) : Array(tail.prefix(1).filter { $0.id == id })
         guard let first = list.first else { return }
@@ -903,6 +909,7 @@ private struct BibleVerseRow: View {
     @ObservedObject var model: ChapterModel
     @ObservedObject var narrator: Narrator
     let narrationOn: Bool
+    let listenOn: Bool
     let marksOn: Bool
     let leader: Bool
     let bodySize: CGFloat
@@ -952,14 +959,14 @@ private struct BibleVerseRow: View {
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityValue(status ?? model.marks[v.verse].map { "\(BibleMarkColor.label($0)) 표시" } ?? "")
             .accessibilityAction(.default, onTap)
-            .accessibilityAction(named: "여기부터 듣기", onListen)
+            .accessibilityActions { if listenOn { Button("여기부터 듣기", action: onListen) } }
 
             if selected && v.narratable == true { actions }
             menuLine
             if let note = model.note, note.verseId == v.id {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(note.text).foregroundStyle(Bq.amberFg)
-                    if note.retry {
+                    if note.retry, listenOn {
                         Button("다시 듣기", action: onListen).buttonStyle(SecondaryButtonStyle())
                     }
                 }
