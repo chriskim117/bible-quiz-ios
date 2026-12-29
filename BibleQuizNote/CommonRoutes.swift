@@ -98,7 +98,12 @@ struct CommonDestinationView: View {
         case .help: HelpView()
         case .support: SupportView()
         case .reports: SupportReportsView()
-        case .legal(let doc, let anchor): HelpLegalView(document: doc, anchor: anchor)
+        case .legal(let doc, let anchor):
+            if InAppRules.legalPaths.contains("/" + doc) {
+                HelpLegalView(document: doc, anchor: anchor).bqSwitch("legal").environment(\.bqWebPath, "/" + doc)
+            } else {
+                HelpLegalView(document: doc, anchor: anchor)
+            }
         case .reviewLogin: ReviewLoginView()
         case .offline: OfflineLandingView()
         case .subscription: SubscriptionView().navigationTitle("내 이용권")

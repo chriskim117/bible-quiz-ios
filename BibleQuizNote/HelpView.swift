@@ -52,7 +52,7 @@ struct HelpChatReply: Decodable {
 enum HelpText {
     /// lib/notice.ts NOTICE_KIND_LABELS
     static let kindLabels = ["maintenance_planned": "점검 예정", "maintenance_now": "점검 중", "incident": "장애 안내", "info": "안내"]
-    static let suggestions = ["양은 어떻게 늘어나요?", "닉네임을 바꾸고 싶어요", "달란트는 어떻게 모아요?", "물주기가 뭔가요?"]
+    static var suggestions: [String] { ["양은 어떻게 늘어나요?", "닉네임을 바꾸고 싶어요", bqCopy("달란트는 어떻게 모아요?"), "물주기가 뭔가요?"] }
 
     /// 웹 pickBoardNotices — 제목 없는 항목은 버리고, 앱 밖 주소로 가는 링크는 싣지 않는다
     static func clean(_ list: [BoardNotice]) -> [BoardNotice] {
@@ -82,8 +82,9 @@ enum HelpText {
 
     /// 서버 도움말(앱 호스트는 소비 전용 판)의 「판매하지 않아요」 — lib/help-content.ts CONSUMPTION_OVERRIDES.premium 과 같은 글자.
     /// 안드로이드 Help.kt HELP_NOT_SOLD·helpForAltBilling 과 같은 방식: 앱 안 결제(App Store)가 켜졌을 때만 사실대로 바꾼다(2026-12-01).
+    /// 서버 도움말에서 이 문장을 찾아 바꾼다(비교 전용) — bqCopy 로 감싸지 않는다
     static let notSold = "이 앱에서는 구독을 판매하지 않아요."
-    static let soldInApp = "앱에서 바로 구독할 수 있어요."
+    static var soldInApp: String { bqCopy("앱에서 바로 구독할 수 있어요.") }
     static let soldInAppPoint = "앱에서 바로 구독할 수 있어요(설정 › 내 이용권). 결제와 해지는 App Store 에서 하고, 환불은 Apple 의 환불 절차를 따라요."
 
     static func adapt(_ help: HelpReply, appleIap: Bool = false) -> HelpReply {
@@ -341,7 +342,7 @@ struct HelpView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let list {
                     if list.isEmpty {
-                        Text(model.noticeFailed ? "공지를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요." : "아직 올라온 공지가 없어요.")
+                        Text(model.noticeFailed ? "공지를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요." : bqCopy("아직 올라온 공지가 없어요."))
                             .font(.body).foregroundStyle(Bq.muted)
                     }
                     ForEach(list) { n in noticeRow(n) }
@@ -452,7 +453,7 @@ struct HelpView: View {
             Text("여기서 풀리지 않으면 사람에게 물어보세요").font(.body.weight(.bold))
             Button("고객지원으로 문의하기") { go("/support") }.font(.body).underline()
             Text("로그인하지 않아도 돼요").font(.footnote).foregroundStyle(Bq.muted)
-            Button("설정 > 문제 제보하기") { go("/settings") }.font(.body).underline()
+            Button(bqCopy("설정 > 문제 제보하기")) { go("/settings") }.font(.body).underline()
             Text("답변은 계정 화면의 문의 내역에서 받아요").font(.footnote).foregroundStyle(Bq.muted)
             Text("직접 읽고 고칩니다.").font(.body).foregroundStyle(Bq.muted).padding(.top, 4)
         }

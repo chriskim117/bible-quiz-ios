@@ -196,7 +196,8 @@ final class Bgm: ObservableObject {
         })
     }
 
-    private var enabled: Bool { SoundPrefs.bgm }
+    /// 사용자가 켰고 운영 스위치로 끄지 않았다
+    private var enabled: Bool { SoundPrefs.bgm && AppSwitches.shared.isOn("bgm") }
     private var wanted: Bool { enabled && foreground && holds.isEmpty }
 
     /// 영상처럼 배경 음악이 쉬어야 하는 동안 — 이름표마다 따로 잡고 놓는다

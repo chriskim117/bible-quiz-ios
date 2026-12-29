@@ -25,6 +25,8 @@ final class ReviewPromptTests: XCTestCase {
         for _ in 0..<4 { XCTAssertFalse(ReviewPrompt.recordCorrect(now: t0, defaults: d)) }
         // 다섯 번째 정답이지만 처음 본 날이라 아직
         XCTAssertFalse(ReviewPrompt.recordCorrect(now: t0, defaults: d))
+        // 운영 스위치로 끈 동안은 세기만 하고 「요청했다」로 적지 않는다 — 다시 켜면 그때 묻는다
+        XCTAssertFalse(ReviewPrompt.recordCorrect(now: t0.addingTimeInterval(3 * day), defaults: d, allowed: false))
         XCTAssertTrue(ReviewPrompt.recordCorrect(now: t0.addingTimeInterval(3 * day), defaults: d))
         // 방금 요청했으니 다음 정답은 묻지 않는다
         XCTAssertFalse(ReviewPrompt.recordCorrect(now: t0.addingTimeInterval(3 * day + 60), defaults: d))

@@ -119,7 +119,7 @@ struct GroupMeetingView: View {
                 if notLoggedIn {
                     Text("모임 시간은 로그인한 뒤 모임에 들어가면 함께할 수 있어요.")
                 } else {
-                    Text("아직 모임이 없어요. 모임을 만들거나 리더의 초대 링크로 참여하면 모임 시간을 함께할 수 있어요.")
+                    Text(bqCopy("아직 모임이 없어요. 모임을 만들거나 리더의 초대 링크로 참여하면 모임 시간을 함께할 수 있어요."))
                 }
                 GroupLink("모임 만들기·참여하기") { dismiss() }
             }
@@ -215,9 +215,9 @@ struct GroupStepContent: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
             }
-        case "qt": GroupCard { GroupQtSection(model: c, role: role) { Task { await c.loadComments() } } }
-        case "discussion": GroupCard { GroupDiscussionSection(model: c, role: role) }
-        case "prayer": GroupCard { GroupPrayerSection(model: c, memberCount: 0) }
+        case "qt": GroupCard { GroupQtSection(model: c, role: role) { Task { await c.loadComments() } }.bqSwitchNote("groupPosts") }
+        case "discussion": GroupCard { GroupDiscussionSection(model: c, role: role).bqSwitchNote("groupPosts") }
+        case "prayer": GroupCard { GroupPrayerSection(model: c, memberCount: 0).bqSwitchNote("groupPosts") }
         default: EmptyView()
         }
     }
@@ -371,7 +371,7 @@ struct GroupMeetingFollow: View {
                         GroupAttendCodeInput(busy: busy, error: error, submit: attend)
                     }
                 } else if !attended {
-                    GroupLink("아직 참석 코드를 안 넣었어요") { late.toggle() }
+                    GroupLink(bqCopy("아직 참석 코드를 안 넣었어요")) { late.toggle() }
                     if late { GroupAttendCodeInput(busy: busy, error: error, submit: attend) }
                 }
                 Text("참석 \(session.counts?.attended ?? 0)명" + (who.isEmpty ? "" : " · " + who.joined(separator: " · "))).font(.subheadline).foregroundStyle(Bq.muted)

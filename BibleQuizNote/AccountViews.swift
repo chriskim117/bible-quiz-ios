@@ -268,7 +268,7 @@ enum AccountScreenCopy {
     static let billingHistory = "결제 내역 · 영수증"
     static let refunds = "환불 신청·처리 내역"
     /// 「구독」 칸의 코드 입구 — 안드로이드 Account.kt BqTextLink 글자 그대로
-    static let redeemEntry = "🎟️ 선물권·초대권 코드가 있으세요?"
+    static var redeemEntry: String { bqCopy("🎟️ 선물권·초대권 코드가 있으세요?") }
     static let support = "고객지원 · 복구 · 삭제 요청"
     static let activityTitle = "내 활동"
     static let activityHint = "내 기록·초장·로그인 수단 연결·조원에게 보일 것"
@@ -409,8 +409,8 @@ struct WithdrawView: View {
 enum AccountShortcuts {
     static let journal = (title: "나의 묵상·기도 기록", path: "/account/journal")
     static let stats = (title: "내 기록 보기", path: "/stats")
-    static let meadow = (title: "🐑 선한 목자의 초장 — 친구 초대하기", path: "/meadow")
-    static let all = [journal, stats, meadow]
+    static var meadow: (title: String, path: String) { (title: bqCopy("🐑 선한 목자의 초장 — 친구 초대하기"), path: "/meadow") }
+    static var all: [(title: String, path: String)] { [journal, stats, meadow] }
 }
 
 struct AccountShortcutRow: View {

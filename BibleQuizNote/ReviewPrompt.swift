@@ -28,13 +28,13 @@ enum ReviewPrompt {
     static let delay: UInt64 = 1_500_000_000
 
     /// 정답 한 번을 센다. 요청할 때가 되었으면 「요청했다」로 적고 true.
-    static func recordCorrect(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
+    static func recordCorrect(now: Date = Date(), defaults: UserDefaults = .standard, allowed: Bool = true) -> Bool {
         let first: Date
         if let f = defaults.object(forKey: kFirst) as? Date { first = f } else { first = now; defaults.set(now, forKey: kFirst) }
         let correct = defaults.integer(forKey: kCorrect) + 1
         let last = defaults.object(forKey: kLast) as? Date
         let asked = defaults.integer(forKey: kAsked)
-        let ask = ReviewPromptRule.shouldAsk(now: now, firstSeen: first, correct: correct, lastAsked: last, asked: asked)
+        let ask = allowed && ReviewPromptRule.shouldAsk(now: now, firstSeen: first, correct: correct, lastAsked: last, asked: asked)
         defaults.set(correct, forKey: kCorrect)
         if ask { defaults.set(now, forKey: kLast); defaults.set(asked + 1, forKey: kAsked) }
         return ask
@@ -42,7 +42,7 @@ enum ReviewPrompt {
 
     /// 맞힌 채점 뒤에 부른다 — 때가 되면 잠깐 뒤 시스템 평점 창을 요청한다.
     static func afterCorrect() {
-        guard recordCorrect() else { return }
+        guard recordCorrect(allowed: AppSwitches.shared.isOn("reviewPrompt")) else { return }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: delay)
             guard let scene = UIApplication.shared.connectedScenes

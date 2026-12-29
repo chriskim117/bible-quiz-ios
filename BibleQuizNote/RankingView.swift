@@ -77,7 +77,7 @@ struct RankingView: View {
                 mineTile("🍎 \((m.fruits ?? 0).grouped)", "내가 맺은 열매", "/list?kind=fruit")
             }
         }
-        RankBoard(title: "🐑 데려온 양 10위까지", hint: "초대한 친구가 로그인까지 마친 수예요", unit: "마리", rows: d.sheep ?? [])
+        RankBoard(title: "🐑 데려온 양 10위까지", hint: bqCopy("초대한 친구가 로그인까지 마친 수예요"), unit: "마리", rows: d.sheep ?? [])
         RankBoard(title: "✏️ 퀴즈 많이 푼 분 10위까지", hint: "지금까지 채점받은 문제 수예요", unit: "문제", rows: d.quizzes ?? [])
         RankBoard(title: "🍎 열매 많이 맺은 분 10위까지", hint: "정원에서 열매까지 키운 구절 수예요", unit: "구절", rows: d.fruits ?? [])
         if d.loggedIn != true {
@@ -124,7 +124,7 @@ struct RankBoard: View {
             Text(title).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
             Text(hint).font(.body).foregroundStyle(Bq.muted).padding(.top, 2)
             if rows.isEmpty {
-                Text("아직 순위에 오른 사람이 없어요. 첫 번째가 되어보세요!").font(.footnote).foregroundStyle(Bq.muted)
+                Text(bqCopy("아직 순위에 오른 사람이 없어요. 첫 번째가 되어보세요!")).font(.footnote).foregroundStyle(Bq.muted)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 20)
             } else {
                 VStack(spacing: 0) {

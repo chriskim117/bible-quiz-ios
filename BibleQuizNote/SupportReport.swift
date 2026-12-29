@@ -76,7 +76,7 @@ struct SupportReportCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { open.toggle() } label: {
                 HStack {
-                    Text("✉️ 문제 제보하기 · 답변은 계정 화면에서 받아요").font(Bq.display(17, relativeTo: .headline)).foregroundStyle(Bq.title)
+                    Text(bqCopy("✉️ 문제 제보하기 · 답변은 계정 화면에서 받아요")).font(Bq.display(17, relativeTo: .headline)).foregroundStyle(Bq.title)
                         .multilineTextAlignment(.leading)
                     Spacer()
                     Text(open ? "−" : "+").font(.title3).foregroundStyle(Bq.muted).accessibilityHidden(true)

@@ -98,7 +98,7 @@ struct CommonEditionPicker: View {
             case .ready(let editions):
                 title
                 if editions.isEmpty {
-                    Text("이 장에서 나란히 읽을 수 있는 번역본이 아직 없어요.").font(.body)
+                    Text(bqCopy("이 장에서 나란히 읽을 수 있는 번역본이 아직 없어요.")).font(.body)
                 } else {
                     FlowLayout(spacing: 8, lineSpacing: 4) {
                         ForEach(editions) { e in

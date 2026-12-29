@@ -17,7 +17,7 @@ enum LoginCopy {
     static let guestSoon = "카카오·구글 로그인은 곧 열려요 · 지금은 게스트로 시작할 수 있어요."
     static let guestStart = "게스트로 시작하기"
     static let guestNote = "게스트 기록은 이 기기에 남고, 로그인이 열리면 계정으로 옮겨 드려요."
-    static let privacyLines = "이름도 이메일도 프로필도 받지 않아요.\n로그인 연결 정보와 서비스 이용 기록을 저장해요.\n로그인하면 지금까지 푼 기록과 달란트가 계정에 안전하게 보관돼요."
+    static var privacyLines: String { bqCopy("이름도 이메일도 프로필도 받지 않아요.\n로그인 연결 정보와 서비스 이용 기록을 저장해요.\n로그인하면 지금까지 푼 기록과 달란트가 계정에 안전하게 보관돼요.") }
     static let back = "돌아가기"
     static let support = "로그인할 수 없나요? 계정 복구 · 삭제 · 결제 문의"
     /// 약관 동의 문장 — (글자, 누르면 갈 경로). 링크 글자에는 공백을 붙이지 않는다
@@ -99,6 +99,9 @@ struct AccountView: View {
 
             // 사용자 차단(App Store 1.2) — 로그인했을 때만(설정 탭에도 같은 칸이 있다)
             BlockedUsersSection()
+
+            // 서버가 더하는 메뉴 줄(AppHome) — 없으면 아무것도 그리지 않는다
+            AppHomeMenuSection()
 
             Section {
                 // 안드로이드 AccountScreen 맨 아래 — 「퀴즈로 돌아가기」

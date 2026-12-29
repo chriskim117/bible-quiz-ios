@@ -558,6 +558,7 @@ private struct ShortsPageView: View {
             ShortsSideButton(glyph: playing ? "■" : "🔈", label: playing ? "정지" : "듣기", description: ShortsCopy.audioDescription(loading: playing && narrator.loading, playing: playing), onBg: onBg) {
                 model.toggleAudio(item.verseId)
             }
+            .bqSwitchHidden("narration")
             // 「⋯」 — 이 구절 카드(외우기·해설·내 말로 한 줄·나눔·건네기). 안드로이드와 같이 듣기 다음, 공유 앞(Shorts.kt SideButtons)
             ShortsSideButton(glyph: ShortsCopy.moreGlyph, label: "더 보기", description: LoopCopy.verseCardMore, onBg: onBg) {
                 openSheet(ShortsSheetTarget(kind: .card, verseId: item.verseId))
@@ -569,6 +570,7 @@ private struct ShortsPageView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("공유하기")
             .accessibilityIdentifier("shorts.share")
+            .bqSwitchHidden("cardShare")
         }
     }
 }
@@ -730,7 +732,7 @@ private struct ShortsSheetView: View {
             }
             ScrollView {
                 switch target.kind {
-                case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true)
+                case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true).bqSwitchNote("groupPosts")
                 case .deeper: DeeperCardView(verseId: target.verseId)
                 case .card: VerseCardBody(target: VerseCardTarget(verseId: target.verseId, reference: ref, text: text), memorize: memorize)
                 }

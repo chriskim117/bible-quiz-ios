@@ -134,7 +134,7 @@ final class QuizParityTests: XCTestCase {
         XCTAssertEqual(QuizResultCopy.gardenLine(GradeGarden(event: "replant"))?.text, "🌧 성장 단계는 그대로예요 · 정원에서 다시 복습해 보세요")
         // 정원 링크는 앱 안 경로로 열린다
         XCTAssertEqual(AppRoute.of("/garden"), .tab(.garden))
-        XCTAssertEqual(AppRoute.of("/garden#faith-tree"), .tab(.garden))
+        XCTAssertEqual(AppRoute.of("/garden#faith-tree"), .garden("/garden#faith-tree"), "나무 자리를 버리지 않는다")
         XCTAssertNotNil(PushPath.internalPath("/garden#faith-tree"))
     }
 

@@ -134,10 +134,10 @@ enum DecorText {
     }
     static func hint(_ place: String) -> String {
         switch place {
-        case XmasRoom.place: return "달란트로 트리를 꾸며요. 전구 줄부터 걸면 불이 들어와요."
-        case "stones": return "달란트로 들판에 풀과 꽃을 심을 수 있어요."
-        case "meadow": return "출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요."
-        default: return "달란트로 정원에 풀과 꽃을 심을 수 있어요."
+        case XmasRoom.place: return bqCopy("달란트로 트리를 꾸며요. 전구 줄부터 걸면 불이 들어와요.")
+        case "stones": return bqCopy("달란트로 들판에 풀과 꽃을 심을 수 있어요.")
+        case "meadow": return bqCopy("출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요.")
+        default: return bqCopy("달란트로 정원에 풀과 꽃을 심을 수 있어요.")
         }
     }
     /// 꾸미기 카드 설명의 첫 줄 — 늘 보인다(2026-12-24 「설명 줄이기」, 안드로이드 DecorIntro.lead 와 같이 hint 그대로)
@@ -308,7 +308,7 @@ final class DecorModel: ObservableObject {
         if let r, r.ok, let v = r.decode(DecorArrangeReply.self) {
             decor?.placed = v.placed
             busy = false
-            message = "장식 크기와 간격에 맞춰 정돈했어요. 달란트는 그대로예요."
+            message = bqCopy("장식 크기와 간격에 맞춰 정돈했어요. 달란트는 그대로예요.")
         } else {
             uncertain(r?.error?.error ?? "정돈 결과를 확인하지 못했어요. 장식을 다시 불러와 주세요.")
         }
@@ -438,7 +438,7 @@ struct SeasonGardenCard: View {
                 DecorCanvas(season: season.season ?? SeasonInfo(), decor: decor)
                 if !decor.placed.isEmpty { Text("꾸민 것 \(decor.placed.count)개").font(.footnote).foregroundStyle(Bq.muted) }
                 DecorPanel(model: model)
-                DecorSharePanel(model: model)
+                DecorSharePanel(model: model).bqSwitchHidden("decorShare")
             } else {
                 Text("정원 배경을 불러오는 중…").font(.body).foregroundStyle(Bq.muted)
             }
@@ -673,7 +673,7 @@ struct DecorPanel: View {
                 .accessibilityIdentifier("decor.detailToggle")
             }
             if !xmas {
-                Button(model.busy ? "정돈 중…" : "자동 정돈 · 무료") { Task { await model.arrange() } }
+                Button(model.busy ? "정돈 중…" : bqCopy("자동 정돈 · 무료")) { Task { await model.arrange() } }
                     .buttonStyle(SecondaryButtonStyle())
                     // 저장본(지난번 그림)만 보이는 동안은 누르지 못한다 — 서버 답을 받은 뒤에(안드로이드 DecorState.stale)
                     .disabled(model.busy || model.stale)

@@ -20,7 +20,7 @@ final class LineModel: ObservableObject {
     func save() async {
         guard canSave else { return }
         busy = true
-        let wantShare = share
+        let wantShare = share && AppSwitches.shared.isOn("groupPosts")
         let r = await GardenNet.post(JournalLine.path, JournalLine.body(verseId: verseId, text: text, share: wantShare))
         var o = r.map { JournalLine.parse(status: $0.status, data: $0.data) } ?? .failed(JournalLine.failedText)
         // 닉네임을 아직 안 정해 나눔만 막혔다 — 확정 창 → 정하면 같은 글을 나눔에만 다시 보낸다(묵상 기록은 이미 남았다)
@@ -77,6 +77,7 @@ struct LineComposerView: View {
                 // 나눔 올리기는 구독 회원 기능 — 무료 회원에게 켤 수 있는 스위치를 보이면 저장 뒤에야 막힌다(2026-12-06 검수)
                 if JournalLine.canShare(plan: auth.user?.plan) {
                     Toggle(LoopCopy.lineShare, isOn: $model.share).font(.callout).tint(Bq.accent).disabled(model.busy)
+                        .bqSwitchHidden("groupPosts")
                 }
                 HStack {
                     Text("\(model.text.count)/\(LoopCopy.lineMax)").font(.footnote).foregroundStyle(Bq.muted)
@@ -149,6 +150,7 @@ struct VerseCardBody<Extra: View>: View {
     @ViewBuilder var extra: () -> Extra
     @StateObject private var model = VerseCardModel()
     @ObservedObject private var flags = FeatureFlags.shared
+    @ObservedObject private var switches = AppSwitches.shared
     @State private var open: VerseCardAction?
 
     init(target: VerseCardTarget, memorize: @escaping (Int) -> Void, @ViewBuilder extra: @escaping () -> Extra) {
@@ -159,7 +161,7 @@ struct VerseCardBody<Extra: View>: View {
     }
 
     private var actions: [VerseCardAction] {
-        VerseCardAction.allCases.filter { $0 != .line || flags.isOn("journal") }
+        VerseCardAction.allCases.filter { ($0 != .line || flags.isOn("journal")) && ($0 != .give || switches.isOn("cardShare")) }
     }
 
     var body: some View {
@@ -168,7 +170,7 @@ struct VerseCardBody<Extra: View>: View {
             if !target.text.isEmpty {
                 Text(target.text).font(Bq.display(18, relativeTo: .body)).foregroundStyle(Bq.body).lineSpacing(6).textSelection(.enabled)
             }
-            ListenButton(verseId: target.verseId, title: target.reference)
+            ListenButton(verseId: target.verseId, title: target.reference).bqSwitchHidden("narration")
             if Extra.self == EmptyView.self {
                 if model.gardenKnown {
                     Text(VerseCardModel.status(stage: model.stage, nextReviewAt: model.nextReviewAt)).font(.callout).foregroundStyle(Bq.muted)
@@ -215,7 +217,7 @@ struct VerseCardBody<Extra: View>: View {
         switch a {
         case .commentary: DeeperCardView(verseId: target.verseId, showLine: false)
         case .line: LineComposerView(verseId: target.verseId)
-        case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true)
+        case .notes: VerseNotesCardView(verseId: target.verseId, autoload: true).bqSwitchNote("groupPosts")
         case .give:
             // 안드로이드 LoopUi.kt GiveSection — 구절 카드 공유(/v/ 짧은 주소 + 내 초대 코드) 다음에 말씀 선물
             VStack(alignment: .leading, spacing: 8) {

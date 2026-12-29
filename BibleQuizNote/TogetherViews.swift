@@ -532,6 +532,120 @@ struct TogetherPastorList: View {
 
 // MARK: 성경 인물
 
+/// 인물 고르는 줄(2026-12-28 시안 C) — 「인물 N명」과 이전·다음 화살표를 얼굴 줄 위에 둔다. 얼굴 줄만 있을 때는 옆에 더 있다는
+/// 표시가 없었다. 끝에 닿은 쪽 화살표는 흐려지고, 더 있는 쪽 가장자리는 흐리게 사라진다. 다 보이면 화살표를 두지 않는다.
+struct TogetherFigureStrip: View {
+    let figures: [TogetherAuthor]
+    let currentId: String
+    let pick: (String) -> Void
+    /// 얼굴 줄(움직이는 쪽)과 보이는 틀의 왼쪽 끝 — 화면 전체 좌표. 차이가 지금까지 민 거리다
+    @State private var contentX: CGFloat = 0
+    @State private var viewX: CGFloat = 0
+    @State private var width: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    /// 한 칸의 폭과 사이 — 화살표는 세 칸씩 옮긴다
+    static let cell: CGFloat = 72
+    static let gap: CGFloat = 14
+
+    /// 얼굴 줄 전체의 폭 — 칸이 고정폭이라 재지 않고 셈한다
+    static func contentWidth(_ count: Int) -> CGFloat { count > 0 ? CGFloat(count) * cell + CGFloat(count - 1) * gap : 0 }
+    /// 줄의 지금 자리로 어느 쪽에 더 있는지
+    static func edges(offset: CGFloat, content: CGFloat, width: CGFloat) -> (back: Bool, next: Bool) {
+        guard width > 0, content > width + 4 else { return (false, false) }
+        return (offset > 4, offset < content - width - 4)
+    }
+    /// 화살표를 누르면 왼쪽 끝에 올 칸 번호
+    static func target(offset: CGFloat, by step: Int, count: Int) -> Int {
+        let first = Int((max(0, offset) / (cell + gap)).rounded())
+        return min(max(0, first + step), max(0, count - 1))
+    }
+
+    var body: some View {
+        let offset = viewX - contentX
+        let edge = Self.edges(offset: offset, content: Self.contentWidth(figures.count), width: width)
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(TogetherCopy.figureCount(figures.count)).font(.headline).foregroundStyle(Bq.title)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if edge.back || edge.next {
+                        arrow("chevron.left", TogetherCopy.figuresBack, "together.figures.back", edge.back) { move(proxy, offset, -3) }
+                        arrow("chevron.right", TogetherCopy.figuresNext, "together.figures.next", edge.next) { move(proxy, offset, 3) }
+                    }
+                }
+                .frame(minHeight: 44)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: Self.gap) {
+                        ForEach(figures) { f in face(f).id(f.id) }
+                    }
+                    .padding(.vertical, 2)
+                    // PreferenceKey 로 올려 보냈더니 스크롤 안의 값이 밖에 닿지 않아 화살표가 아예 안 떴다(12-28 CI, iOS 26.2) — 그 자리에서 바로 적는다
+                    .background(GeometryReader { g in
+                        let x = g.frame(in: .global).minX
+                        Color.clear.onAppear { contentX = x }.onChange(of: x) { contentX = $0 }
+                    })
+                }
+                .background(GeometryReader { g in
+                    let f = g.frame(in: .global)
+                    Color.clear.onAppear { viewX = f.minX; width = f.width }
+                        .onChange(of: f.minX) { viewX = $0 }
+                        .onChange(of: f.width) { width = $0 }
+                })
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [edge.back ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing).frame(width: 40)
+                        Color.black
+                        LinearGradient(colors: [.black, edge.next ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 40)
+                    }
+                }
+                .accessibilityIdentifier("together.figures")
+            }
+        }
+    }
+
+    private func move(_ proxy: ScrollViewProxy, _ offset: CGFloat, _ step: Int) {
+        guard !figures.isEmpty else { return }
+        let id = figures[Self.target(offset: offset, by: step, count: figures.count)].id
+        if calm { proxy.scrollTo(id, anchor: .leading) } else { withAnimation { proxy.scrollTo(id, anchor: .leading) } }
+    }
+
+    private func arrow(_ symbol: String, _ label: String, _ id: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .bold))
+                .foregroundStyle(on ? Bq.accentStrong : Bq.line)
+                .frame(width: 48, height: 44)
+                .background(Bq.card, in: Capsule())
+                .overlay(Capsule().stroke(on ? Bq.accent : Bq.line, lineWidth: 1.5))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!on)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func face(_ f: TogetherAuthor) -> some View {
+        let on = f.id == currentId
+        return Button { pick(f.id) } label: {
+            VStack(spacing: 4) {
+                TogetherFace(name: f.name, photoUrl: f.photoUrl, size: 58)
+                    .padding(3)
+                    .overlay(Circle().stroke(on ? Bq.accent : Bq.line, lineWidth: on ? 3 : 1))
+                Text(f.displayName).font(.footnote.weight(on ? .bold : .regular))
+                    .foregroundStyle(on ? Bq.title : Bq.muted).lineLimit(1)
+            }
+            .frame(width: Self.cell)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(f.displayName) 이야기 보기")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("together.figure.\(f.id)")
+    }
+}
+
 /// 인물 줄(고른 인물 강조) → 인물 카드(시대·한 줄·대표 구절) → 그 인물의 이야기 목록(본문 순서). 무료라 한도 문구·베타 안내가 없다
 struct TogetherFiguresView: View {
     @State private var state: TogetherLoad<TogetherFiguresReply> = .loading
@@ -561,30 +675,7 @@ struct TogetherFiguresView: View {
     @ViewBuilder
     private func content(_ figures: [TogetherAuthor]) -> some View {
         let current = figures.first { $0.id == picked } ?? figures[0]
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(figures) { f in
-                    let on = f.id == current.id
-                    Button { picked = f.id } label: {
-                        VStack(spacing: 4) {
-                            TogetherFace(name: f.name, photoUrl: f.photoUrl, size: 58)
-                                .padding(3)
-                                .overlay(Circle().stroke(on ? Bq.accent : Bq.line, lineWidth: on ? 3 : 1))
-                            Text(f.displayName).font(.footnote.weight(on ? .bold : .regular))
-                                .foregroundStyle(on ? Bq.title : Bq.muted).lineLimit(1)
-                        }
-                        .frame(width: 72)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(f.displayName) 이야기 보기")
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityIdentifier("together.figure.\(f.id)")
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .accessibilityIdentifier("together.figures")
+        TogetherFigureStrip(figures: figures, currentId: current.id) { picked = $0 }
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {

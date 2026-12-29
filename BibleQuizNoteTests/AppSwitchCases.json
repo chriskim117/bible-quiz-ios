@@ -1,0 +1,26 @@
+{
+ "rules": [
+  { "key": "shorts", "platform": "android", "minVersion": null, "maxVersion": null, "message": null },
+  { "key": "group", "platform": "ios", "minVersion": "1.2.10", "maxVersion": "1.2.12", "message": "고치는 중이에요" },
+  { "key": "cert", "platform": "android", "minVersion": "1.3", "maxVersion": null, "message": null },
+  { "key": "meadow", "platform": "android", "minVersion": null, "maxVersion": "1.2.9", "message": null },
+  { "key": "bible", "platform": "android", "minVersion": "abc", "maxVersion": null, "message": null },
+  { "key": "someday", "platform": "android", "minVersion": null, "maxVersion": null, "message": null },
+  { "key": "garden", "platform": "web", "minVersion": null, "maxVersion": null, "message": null }
+ ],
+ "cases": [
+  { "name": "범위 없음 = 모든 판", "key": "shorts", "platform": "android", "version": "1.2.12", "off": true },
+  { "name": "다른 플랫폼은 켜짐", "key": "shorts", "platform": "ios", "version": "1.2.12", "off": false },
+  { "name": "시작 판 포함", "key": "group", "platform": "ios", "version": "1.2.10", "off": true },
+  { "name": "끝 판 포함", "key": "group", "platform": "ios", "version": "1.2.12", "off": true },
+  { "name": "숫자로 견준다(1.2.9 < 1.2.10)", "key": "group", "platform": "ios", "version": "1.2.9", "off": false },
+  { "name": "끝 판 넘으면 켜짐", "key": "group", "platform": "ios", "version": "1.2.13", "off": false },
+  { "name": "빠진 자리는 0(1.3 == 1.3.0)", "key": "cert", "platform": "android", "version": "1.3.0", "off": true },
+  { "name": "시작 판 전은 켜짐", "key": "cert", "platform": "android", "version": "1.2.99", "off": false },
+  { "name": "끝 판만", "key": "meadow", "platform": "android", "version": "1.2.10", "off": false },
+  { "name": "판 꼴이 틀린 규칙은 안 쓴다", "key": "bible", "platform": "android", "version": "1.2.12", "off": false },
+  { "name": "없는 규칙은 켜짐", "key": "journal", "platform": "android", "version": "1.2.12", "off": false },
+  { "name": "모르는 플랫폼 규칙은 켜짐", "key": "garden", "platform": "android", "version": "1.2.12", "off": false },
+  { "name": "내 판을 모르면 켜짐", "key": "shorts", "platform": "android", "version": "dev", "off": false }
+ ]
+}

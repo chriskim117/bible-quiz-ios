@@ -11,8 +11,8 @@ extension CertUsage {
     /// 무료(월 한도) 안내 — 이번 달 횟수를 아직 안 썼으면 「다음 달에」가 틀린 말이다(안드로이드 Cert.kt, 2026-12-06 검수)
     static func freeNotice(_ u: CertUsage?) -> String {
         (u?.remaining ?? 0) > 0
-            ? "암송 인증은 무료로 한 달에 1번이에요. 이번 달 도전이 남아 있어요."
-            : "암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요."
+            ? bqCopy("암송 인증은 무료로 한 달에 1번이에요. 이번 달 도전이 남아 있어요.")
+            : bqCopy("암송 인증은 무료로 한 달에 1번이에요. 다음 달에 다시 도전할 수 있어요.")
     }
 }
 struct CertItem: Decodable, Equatable, Identifiable {
@@ -239,7 +239,7 @@ final class CertModel: ObservableObject {
         guard await extras(stamp) else { return }
         ready = true
         busy = false
-        if exam?.answerLocked == true { notice = "제출 결과를 아직 확인하지 못했어요. 같은 답으로 다시 제출해 주세요." }
+        if exam?.answerLocked == true { notice = bqCopy("제출 결과를 아직 확인하지 못했어요. 같은 답으로 다시 제출해 주세요.") }
     }
 
     private struct Reconciled { var examId: String?; var exam: CertExam?; var rows: [CertExamRow]; var passed: CertItem?; var failed: Bool }
@@ -470,7 +470,7 @@ struct CertView: View {
             switch f {
             case .export(let x):
                 GardenExportPicker(url: x.url) { saved in
-                    toast = saved ? "인증서 이미지를 저장했어요." : "저장을 취소했어요."
+                    toast = saved ? bqCopy("인증서 이미지를 저장했어요.") : "저장을 취소했어요."
                     GardenShareFile.remove(x.url)
                     file = nil
                 }
@@ -483,7 +483,7 @@ struct CertView: View {
     private func header(_ proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 8) {
             Text("🏅 암송 인증").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
-            Text("한 장을 통째로 — 통과하면 인증서가 발급돼요.\n문제마다 빈칸 두 곳을 보기에서 고르면 돼요. 실수는 2번까지 괜찮아요(하트 ❤️ 셋이 남은 기회예요).")
+            Text(bqCopy("한 장을 통째로 — 통과하면 인증서가 발급돼요.\n문제마다 빈칸 두 곳을 보기에서 고르면 돼요. 실수는 2번까지 괜찮아요(하트 ❤️ 셋이 남은 기회예요)."))
                 .font(.body).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.center)
             if let u = model.list?.usage {
                 Text(u.period == "day"
@@ -493,7 +493,7 @@ struct CertView: View {
             }
             let total = model.list?.total ?? 0
             Button { withAnimation { proxy.scrollTo("certs", anchor: .top) } } label: {
-                Text("내 인증서 보기" + (total > 0 ? " (\(total)장)" : "")).underline().font(.body).foregroundColor(Bq.accentStrong).frame(minHeight: 44)
+                Text(bqCopy("내 인증서 보기") + (total > 0 ? " (\(total)장)" : "")).underline().font(.body).foregroundColor(Bq.accentStrong).frame(minHeight: 44)
             }
             .buttonStyle(.plain)
         }
@@ -577,7 +577,7 @@ struct CertView: View {
                         if let c = Int(chapter) { Task { await model.start(bookId: book, chapter: c) } }
                     }
                 }
-                Text("무료 월 1회 · 구독은 하루 10회").font(.body).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
+                Text(bqCopy("무료 월 1회 · 구독은 하루 10회")).font(.body).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
                 // 무료 계정(월 한도)이면 — 앱 안 결제가 켜졌을 때만 구독 단추(안드로이드 Cert.kt)
                 if model.list?.usage?.period == "month" { SubscribeCta(from: "cert").frame(maxWidth: .infinity) }
                 if model.list?.usage?.period == "month" {
@@ -633,7 +633,7 @@ struct CertView: View {
                 }
                 GardenPager(page: l.page ?? 0, pages: l.pageCount ?? 1, label: "내 인증서") { n in Task { await model.loadList(n) } }
             } else {
-                GardenTextLink(title: "인증서 목록 다시 불러오기", strong: true) { Task { await model.loadList(0) } }
+                GardenTextLink(title: bqCopy("인증서 목록 다시 불러오기"), strong: true) { Task { await model.loadList(0) } }
             }
         }
         .bqCard()

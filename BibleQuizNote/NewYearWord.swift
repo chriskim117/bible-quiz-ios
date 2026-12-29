@@ -192,8 +192,8 @@ enum NewYearWordRules {
     static let saveFailed = "이미지를 저장하지 못했어요. 다시 시도해 주세요."
     static let drawFailed = "잠시 후 다시 시도해 주세요"
     /// 잠긴 배너 둘째 줄 — 앱 안 구독을 팔 때와 못 팔 때(안드로이드 NewYearWordCopy.LOCKED_LINE·LOCKED_LINE_NO_BILLING, SubscribeCopy.WEB_GUIDE 와 같은 규칙)
-    static let lockedLine = "구독하면 바로 뽑을 수 있어요"
-    static let lockedLineNoBilling = "구독 회원 계정으로 로그인하면 뽑을 수 있어요"
+    static var lockedLine: String { bqCopy("구독하면 바로 뽑을 수 있어요") }
+    static var lockedLineNoBilling: String { bqCopy("구독 회원 계정으로 로그인하면 뽑을 수 있어요") }
     static func lockedLine(billing: Bool) -> String { billing ? lockedLine : lockedLineNoBilling }
     static let learn = "알아보기"
     /// 뽑기 화면 — 서버가 꺼 두었을 때(enabled=false, 안드로이드 NywPhase.Off · NewYearWordCopy.OFF)

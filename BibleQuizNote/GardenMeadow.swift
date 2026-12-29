@@ -59,8 +59,8 @@ enum MeadowLayout {
 
 /// 초대 코드 받기 결과를 모를 때의 문장 — 「연결」 문구는 연결이 끊겼을 때만. 서버가 거절했으면 서버 문장(R2 P2-6)
 enum MeadowClaimText {
-    static let network = "초대 결과를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."
-    static let rejected = "초대 코드를 받지 못했어요. 잠시 후 다시 시도해 주세요."
+    static var network: String { bqCopy("초대 결과를 확인하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.") }
+    static var rejected: String { bqCopy("초대 코드를 받지 못했어요. 잠시 후 다시 시도해 주세요.") }
 
     static func unknown(_ r: ApiResult) -> String {
         switch r {
@@ -100,7 +100,7 @@ final class MeadowModel: ObservableObject {
         var reward: Int?
         if case .ok(_, let d) = r, let reply = ApiClient.decode(InviteClaimReply.self, d) { welcomed = reply.welcomed; reward = reply.reward }
         switch welcomed {
-        case .some(true): codeNotice = TalentCopy.withInviteGift("초대를 받았어요. 그분의 초장에 양 한 마리가 생겼어요 🌿", reward: reward, sep: " ")
+        case .some(true): codeNotice = TalentCopy.withInviteGift(bqCopy("초대를 받았어요. 그분의 초장에 양 한 마리가 생겼어요 🌿"), reward: reward, sep: " ")
         case .some(false): codeNotice = "코드를 찾을 수 없거나, 이미 이 앱을 쓰던 기기예요. (한 기기는 한 번만 양이 돼요)"
         case .none: codeNotice = MeadowClaimText.unknown(r)
         }
@@ -121,7 +121,7 @@ struct GardenMeadowView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 4) {
                     Text("선한 목자의 초장").font(Bq.display(24, relativeTo: .title)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
-                    Text("내가 말씀으로 초대한 친구 한 사람이 양 한 마리예요.").font(.footnote).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
+                    Text(bqCopy("내가 말씀으로 초대한 친구 한 사람이 양 한 마리예요.")).font(.footnote).foregroundStyle(Bq.muted).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 OnboardingHint("meadow")
@@ -167,7 +167,7 @@ struct GardenMeadowView: View {
         if d.loggedIn == true {
             VStack(alignment: .leading, spacing: 8) {
                 DecorPanel(model: decor)
-                DecorSharePanel(model: decor)
+                DecorSharePanel(model: decor).bqSwitchHidden("decorShare")
             }
             .bqCard()
         }
@@ -185,14 +185,14 @@ struct GardenMeadowView: View {
         if d.loggedIn == true {
             MeadowCodeEntry(busy: model.codeBusy, notice: model.codeNotice) { c in Task { await model.claim(c) } }
         } else {
-            Text("로그인하면 내 초대 링크가 만들어지고, 데려온 친구가 초장의 양이 돼요.").font(.body).foregroundStyle(Bq.body)
+            Text(bqCopy("로그인하면 내 초대 링크가 만들어지고, 데려온 친구가 초장의 양이 돼요.")).font(.body).foregroundStyle(Bq.body)
             Button("로그인하러 가기") { go("/login") }.buttonStyle(PrimaryButtonStyle())
         }
         Button("🏆 랭킹 보기 — 양·퀴즈·열매 10위까지") { go("/ranking") }.buttonStyle(SecondaryButtonStyle())
         // 뷰 빌더 칸 수(10)를 넘지 않게 끝의 두 줄을 한 묶음으로
         Group {
             Text("이미 성경 퀴즈 노트를 쓰고 있는 기기나 내 링크로는 양이 생기지 않아요. 랭킹에 올라가는 건 친구가 로그인까지 마친 '다 자란 양'이에요."
-                 + (d.me != nil ? " 맨 앞 '나' 이름표를 단 양은 구독 회원에게 드리는 내 양이라 위 숫자에는 세지 않아요." : ""))
+                 + (d.me != nil ? bqCopy(" 맨 앞 '나' 이름표를 단 양은 구독 회원에게 드리는 내 양이라 위 숫자에는 세지 않아요.") : ""))
                 .font(.body).foregroundStyle(Bq.body)
             // 안드로이드 Meadow.kt 맨 아래 「모임으로 돌아가기」 — 정원 경로 열기(GardenRouter)는 모임을 열지 않으니 탭 구조의 경로 열기로 보낸다
             Button("모임으로 돌아가기") { PushRouter.shared.open(url: "/group") }
@@ -230,7 +230,7 @@ struct GardenMeadowView: View {
                 .frame(width: w, height: h, alignment: .topTrailing)
                 .zIndex(1001)
                 if placed.isEmpty {
-                    Text(d.loggedIn == true ? "아직 초장이 비어 있어요. 친구를 초대하면 첫 양이 찾아와요." : "로그인하면 내 초장이 열려요.")
+                    Text(d.loggedIn == true ? bqCopy("아직 초장이 비어 있어요. 친구를 초대하면 첫 양이 찾아와요.") : "로그인하면 내 초장이 열려요.")
                         .font(.footnote.weight(.medium)).foregroundColor(Bq.rgb(0x3F5638))
                         .shadow(color: .white.opacity(0.7), radius: 2, y: 1)
                         .multilineTextAlignment(.center)
@@ -281,15 +281,15 @@ struct MeadowSheepCard: View {
             if picked == "self", let me = data.me {
                 Text("🐑 \(me.nickname) · 나").font(.body.weight(.bold)).foregroundStyle(Bq.title)
                 Text("푼 퀴즈 \(me.quizzes ?? 0) · 맺은 열매 \(me.fruits ?? 0)").font(.callout).foregroundStyle(Bq.muted)
-                Text((me.invited ?? 0) > 0 ? "내가 데려온 양 \(me.invited ?? 0)마리" : "아직 데려온 양이 없어요 — 아래 초대 링크를 보내보세요").font(.callout).foregroundStyle(Bq.muted)
+                Text((me.invited ?? 0) > 0 ? "내가 데려온 양 \(me.invited ?? 0)마리" : bqCopy("아직 데려온 양이 없어요 — 아래 초대 링크를 보내보세요")).font(.callout).foregroundStyle(Bq.muted)
             } else if let s = (data.flock?.flock ?? []).first(where: { $0.id == picked }) {
                 if s.grown == true {
                     Text("🐑 \(s.nickname ?? "이름 없는 양")").font(.body.weight(.bold)).foregroundStyle(Bq.title)
                     Text((s.days ?? 0) == 0 ? "오늘 함께하게 됐어요" : "함께한 지 \(s.days ?? 0)일째").font(.callout).foregroundStyle(Bq.muted)
                     Text("푼 퀴즈 \(s.quizzes ?? 0) · 맺은 열매 \(s.fruits ?? 0)").font(.callout).foregroundStyle(Bq.muted)
                 } else {
-                    Text("🐣 아직 이름이 없는 새끼 양").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-                    Text((s.days ?? 0) == 0 ? "오늘 초대 링크로 들어왔어요" : "\(s.days ?? 0)일 전 초대 링크로 들어왔어요").font(.callout).foregroundStyle(Bq.muted)
+                    Text(bqCopy("🐣 아직 이름이 없는 새끼 양")).font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                    Text((s.days ?? 0) == 0 ? bqCopy("오늘 초대 링크로 들어왔어요") : "\(s.days ?? 0)일 전 초대 링크로 들어왔어요").font(.callout).foregroundStyle(Bq.muted)
                     Text("친구가 로그인하면 다 자란 양이 돼요").font(.callout).foregroundStyle(Bq.muted)
                 }
             }
@@ -306,11 +306,11 @@ struct MeadowInviteCard: View {
         let url = ApiClient.shared.origin.absoluteString + "/?ref=\(code)"
         let message = "성경 퀴즈 노트에서 함께 말씀을 외워요 🌿\n\(url)"
         VStack(alignment: .leading, spacing: 8) {
-            Text("🐑 친구를 초장으로 초대하기").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
+            Text(bqCopy("🐑 친구를 초장으로 초대하기")).font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
             Text("이 링크를 카카오톡으로 보내주세요. 친구가 처음 들어오면 새끼 양이 한 마리 생기고, 그 친구가 로그인하면 다 자란 양이 돼요.")
                 .font(.callout).foregroundStyle(Bq.muted)
             HStack(spacing: 8) {
-                Button(copied ? "복사됐어요! 친구에게 보내주세요" : "초대 링크 복사하기") {
+                Button(copied ? "복사됐어요! 친구에게 보내주세요" : bqCopy("초대 링크 복사하기")) {
                     UIPasteboard.general.string = message
                     copied = true
                     Task { try? await Task.sleep(nanoseconds: 2_500_000_000); copied = false }
@@ -336,7 +336,7 @@ struct MeadowCodeEntry: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("누군가에게 초대 코드를 받았나요? 여기에 넣어주세요.").font(.callout).foregroundStyle(Bq.muted)
+            Text(bqCopy("누군가에게 초대 코드를 받았나요? 여기에 넣어주세요.")).font(.callout).foregroundStyle(Bq.muted)
             HStack(spacing: 8) {
                 TextField("예: T009", text: $code)
                     .textInputAutocapitalization(.characters)
@@ -370,15 +370,15 @@ struct MeadowGuide: View {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("🐑 양을 늘리는 법").font(.body.weight(.bold)).foregroundStyle(Bq.title)
-                        (Text("내 초대 링크로 친구가 처음 들어오면 ") + Text("새끼 양").bold() + Text("이 한 마리 생기고, 그 친구가 로그인까지 마치면 ")
-                            + Text("다 자란 양").bold() + Text("이 돼요. 링크는 아래 ‘친구를 초장으로 초대하기’에서 복사할 수 있어요."))
+                        (Text(bqCopy("내 초대 링크로 친구가 처음 들어오면 ")) + Text("새끼 양").bold() + Text("이 한 마리 생기고, 그 친구가 로그인까지 마치면 ")
+                            + Text("다 자란 양").bold() + Text(bqCopy("이 돼요. 링크는 아래 ‘친구를 초장으로 초대하기’에서 복사할 수 있어요.")))
                             .font(.body).foregroundColor(Bq.accentStrong)
                         Text("이미 성경 퀴즈 노트를 쓰고 있는 기기로는 양이 생기지 않아요. 랭킹에 올라가는 것은 다 자란 양이에요.").font(.body).foregroundStyle(Bq.muted)
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Text("🌿 달란트로 꾸미기").font(.body.weight(.bold)).foregroundStyle(Bq.title)
+                    Text(bqCopy("🌿 달란트로 꾸미기")).font(.body.weight(.bold)).foregroundStyle(Bq.title)
                     Text("출석과 퀴즈로 모은 달란트로 초장에 풀과 꽃을 심을 수 있어요. \(TalentCopy.forEveryone).").font(.body).foregroundStyle(Bq.muted)
                     Text(TalentCopy.moreWaysTitle).font(.body.weight(.bold)).foregroundStyle(Bq.title)
                     Text(TalentCopy.moreWays).font(.body).foregroundStyle(Bq.muted)

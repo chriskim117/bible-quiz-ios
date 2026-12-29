@@ -1,0 +1,193 @@
+{
+ "cases": [
+  {
+   "name": "이벤트 새 화면",
+   "path": "/events/new-year",
+   "native": false,
+   "web": false,
+   "expect": "web"
+  },
+  {
+   "name": "쿼리·해시",
+   "path": "/events/a?x=1#b",
+   "native": false,
+   "web": false,
+   "expect": "web"
+  },
+  {
+   "name": "앱에 있는 정원",
+   "path": "/garden",
+   "native": true,
+   "web": false,
+   "expect": "native"
+  },
+  {
+   "name": "웹으로 돌린 정원",
+   "path": "/garden",
+   "native": true,
+   "web": true,
+   "expect": "web"
+  },
+  {
+   "name": "구독",
+   "path": "/premium",
+   "native": true,
+   "web": false,
+   "expect": "native"
+  },
+  {
+   "name": "구독은 돌려도 앱 화면",
+   "path": "/premium",
+   "native": true,
+   "web": true,
+   "expect": "native"
+  },
+  {
+   "name": "앱에 없는 상품",
+   "path": "/products",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "로그인 하위",
+   "path": "/login/x",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "API",
+   "path": "/api/me",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "대문자로 감춘 구독",
+   "path": "/PREMIUM",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "퍼센트로 감춘 구독",
+   "path": "/%70remium",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "두 번 감춘 것",
+   "path": "/%2570remium",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "이름만 비슷",
+   "path": "/premiums",
+   "native": false,
+   "web": false,
+   "expect": "web"
+  },
+  {
+   "name": "계정",
+   "path": "/account/x",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "묵상 기록은 예외",
+   "path": "/account/journal",
+   "native": true,
+   "web": true,
+   "expect": "web"
+  },
+  {
+   "name": "청구",
+   "path": "/settings/billing",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "선물권",
+   "path": "/gift-pass/abc",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "다른 호스트",
+   "path": "//evil.com",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "전체 주소",
+   "path": "https://evil.com/",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "역슬래시",
+   "path": "/\\evil.com",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "감춘 역슬래시",
+   "path": "/%5cevil.com",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "점 구간",
+   "path": "/events/../premium",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "감춘 점 구간",
+   "path": "/events/%2e%2e/premium",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "겹친 빗금",
+   "path": "/events//a",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "깨진 퍼센트",
+   "path": "/%zz",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "줄바꿈",
+   "path": "/a%0ab",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  },
+  {
+   "name": "빈 값",
+   "path": "",
+   "native": false,
+   "web": false,
+   "expect": "reject"
+  }
+ ]
+}
