@@ -67,7 +67,7 @@ struct NewYearWordHomeBanner: View {
         case .draw:
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("NEW · 구독 회원").font(.system(size: 12, weight: .bold)).foregroundColor(NewYearWordPalette.gold)
+                    Text(bqCopy("NEW · 구독 회원")).font(.system(size: 12, weight: .bold)).foregroundColor(NewYearWordPalette.gold)
                     title
                     Text("한 해를 여는 말씀 한 장을 뽑아 보세요").font(.system(size: 13)).foregroundColor(NewYearWordPalette.sub)
                 }
@@ -95,7 +95,7 @@ struct NewYearWordHomeBanner: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
                         Image(systemName: "lock.fill").font(.system(size: 11, weight: .bold))
-                        Text("구독 회원 전용").font(.system(size: 12, weight: .bold))
+                        Text(bqCopy("구독 회원 전용")).font(.system(size: 12, weight: .bold))
                     }
                     .foregroundColor(NewYearWordPalette.gold)
                     title
@@ -606,7 +606,7 @@ struct NewYearWordOfferSheet: View {
                 .frame(height: 150)
                 .padding(.top, 12)
                 .accessibilityHidden(true)
-                Text("구독 회원 전용 선물이에요")
+                Text(bqCopy("구독 회원 전용 선물이에요"))
                     .font(NewYearWordFont.serif(22, bold: true)).foregroundStyle(Bq.title)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
@@ -626,7 +626,7 @@ struct NewYearWordOfferSheet: View {
                 .background(Bq.softPanel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 if loggedIn {
                     // 앱 결제가 꺼지면 SubscribeCta 가 단추 자리에 웹 안내 글을 둔다(안드 NywSubscribeSheet 와 같이 그것 하나만, 12-19)
-                    SubscribeCta(from: "new_year_word", label: "구독하고 말씀 뽑기", strong: true, wide: true, onClose: afterSubscribe)
+                    SubscribeCta(from: "new_year_word", label: bqCopy("구독하고 말씀 뽑기"), strong: true, wide: true, onClose: afterSubscribe)
                 } else {
                     Button(NewYearWordRules.sheetLogin, action: login)
                         .buttonStyle(PrimaryButtonStyle())

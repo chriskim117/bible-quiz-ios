@@ -135,7 +135,7 @@ struct JourneyView: View {
         if let plan = journey?.planSnapshot ?? v.recommendation?.plan {
             Text("\(journey?.dateKst ?? v.recommendation?.dateKst ?? "") · \(plan.reference)").font(.title3.weight(.bold)).foregroundStyle(Bq.title)
             if let j = journey {
-                Text("원하는 순서로 이어가세요. 퀴즈·암송의 무료 한도는 그대로예요. 준비되지 않은 해설이나 어려운 단계는 건너뛸 수 있어요.").font(.callout).foregroundStyle(Bq.muted)
+                Text(bqCopy("원하는 순서로 이어가세요. 퀴즈·암송의 무료 한도는 그대로예요. 준비되지 않은 해설이나 어려운 단계는 건너뛸 수 있어요.")).font(.callout).foregroundStyle(Bq.muted)
                 ForEach(Array(JourneyText.steps.enumerated()), id: \.offset) { i, step in
                     stepCard(i, step.0, step.1, plan: plan, journey: j, journalEnabled: v.journalEnabled == true)
                 }

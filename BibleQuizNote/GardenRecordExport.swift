@@ -20,7 +20,7 @@ enum RecordExportText {
         switch status {
         case 429: return "기록을 너무 자주 요청했어요. 잠시 후 다시 시도해 주세요."
         case 401: return changed
-        case 404: return "아직 내려받을 기록이 없어요. 문제를 푼 뒤 다시 시도해 주세요."
+        case 404: return bqCopy("아직 내려받을 기록이 없어요. 문제를 푼 뒤 다시 시도해 주세요.")
         default: return "기록 파일을 받지 못했어요. 연결을 확인하고 다시 시도해 주세요."
         }
     }

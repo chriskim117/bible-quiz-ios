@@ -126,7 +126,7 @@ struct BibleMarksView: View {
         }
         if let d = model.data {
             if d.count == 0 {
-                Text(model.color.map { "\(BibleMarkColor.label($0))으로 칠한 절이 없어요." } ?? "아직 칠한 절이 없어요. 성경을 읽다가 절을 누르고 🖍 색을 골라 보세요.")
+                Text(model.color.map { "\(BibleMarkColor.label($0))으로 칠한 절이 없어요." } ?? bqCopy("아직 칠한 절이 없어요. 성경을 읽다가 절을 누르고 🖍 색을 골라 보세요."))
                     .foregroundStyle(Bq.muted)
             } else {
                 ForEach(d.list) { item in row(item) }

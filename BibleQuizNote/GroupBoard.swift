@@ -112,8 +112,8 @@ enum GroupBoardText {
     static let verdicts: [(String, String)] = [("good", "잘 외웠어요"), ("almost", "거의 다 왔어요"), ("again", "한 번 더 해볼까요")]
     static let reportReasons: [(String, String)] = [("abuse", "욕설·비방"), ("sexual", "성적인 내용"), ("spam", "광고·스팸"), ("cult", "이단·포교 의심"), ("etc", "그 밖에")]
     // components/SubscriptionLimitNotice TEXT — 앱은 판매하지 않아 문장만 쓴다
-    static let limitGroupPost = "나눔·질문 글쓰기는 구독에 포함돼요. 들어주기와 답하기는 지금도 무료예요."
-    static let limitRelay = "함께 외우기에서 절 맡기는 구독에 포함돼요. 들어주기는 무료로 참여할 수 있어요."
+    static var limitGroupPost: String { bqCopy("나눔·질문 글쓰기는 구독에 포함돼요. 들어주기와 답하기는 지금도 무료예요.") }
+    static var limitRelay: String { bqCopy("함께 외우기에서 절 맡기는 구독에 포함돼요. 들어주기는 무료로 참여할 수 있어요.") }
     static let networkRetry = "연결이 끊겼어요. 새 소식 확인하기로 접수 상태를 확인한 뒤 다시 시도해주세요."
     /// 나눔 글쓰기 실패 — 연결 끊김일 때만 접수 확인 안내(입력 보존). 서버가 거절했으면 nil(위 notice 에 서버 문장이 뜬다, R2 P2-2)
     static let postUnknown = "저장을 확인하지 못했어요. 입력은 보존했으니 새 소식 확인하기로 접수 여부를 확인해 주세요."
@@ -366,7 +366,7 @@ final class GroupBoardModel: ObservableObject {
             case "GONE":
                 notice = "이미 비었거나 통과한 자리예요. 현황을 다시 읽었어요."
                 await reload()
-            case "NOT_STALE": notice = staleDays.map { "맡은 지 \($0)일이 지난 자리만 비울 수 있어요. 조금 더 기다려 주세요." } ?? "아직 비울 수 있는 때가 아니에요. 조금 더 기다려 주세요."
+            case "NOT_STALE": notice = staleDays.map { "맡은 지 \($0)일이 지난 자리만 비울 수 있어요. 조금 더 기다려 주세요." } ?? bqCopy("아직 비울 수 있는 때가 아니에요. 조금 더 기다려 주세요.")
             default: notice = GroupApi.message(r, "비우지 못했어요. 잠시 후 다시 시도해 주세요.")
             }
         case .network: notice = "연결이 끊겨 결과를 확인하지 못했어요. 새 소식 확인하기로 현황을 확인해 주세요."
@@ -434,7 +434,7 @@ struct GroupBoardView: View {
         // 구독 여부는 /api/relay 답이 온 뒤에만 안다 — 답 전·실패 때는 구독 회원에게 잠금을 보이지 않는다(2026-12-06)
         if b.relayReady && !b.premium {
             GroupPanel {
-                Text("무료 회원도 지금 바로 할 수 있어요").bold()
+                Text(bqCopy("무료 회원도 지금 바로 할 수 있어요")).bold()
                 ForEach(["조원의 암송을 들어주고 한 줄 남기기", "올라온 질문에 답하기", "오늘의 큐티 응답 · 구절 토론에 답하기 · 기도 제목 남기기 · 모임 참석", "모임 현황과 함께 외우기 보기"], id: \.self) {
                     Text("· \($0)").font(.subheadline)
                 }
@@ -482,7 +482,7 @@ struct GroupBoardView: View {
         }
         if comments.isEmpty {
             GroupPanel {
-                Text((b.scope == "all" ? "아직 남은 나눔이 없어요." : "이번 달 첫 나눔을 기다리고 있어요.") + "\n말씀을 풀고 나서 마음에 남은 한 줄을 남겨보세요.")
+                Text((b.scope == "all" ? bqCopy("아직 남은 나눔이 없어요.") : "이번 달 첫 나눔을 기다리고 있어요.") + "\n말씀을 풀고 나서 마음에 남은 한 줄을 남겨보세요.")
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
             }
         }
@@ -678,7 +678,7 @@ struct GroupComposer: View {
         Text("어떤 말씀인가요").bold()
         if loading { Text("심은 말씀을 불러오고 있어요…").font(.subheadline) }
         if let vs = verses, vs.isEmpty, !loading {
-            Text("아직 심은 말씀이 없어요.").font(.subheadline)
+            Text(bqCopy("아직 심은 말씀이 없어요.")).font(.subheadline)
             if let go { GroupLink("퀴즈에서 한 구절 심고 와서 남겨보세요") { go("/") } }
         }
         if let vs = verses, !vs.isEmpty {
@@ -753,7 +753,7 @@ struct GroupListenTab: View {
                             Text("\(m.score ?? 0)점").font(.subheadline)
                         }
                         let verdict = GroupBoardText.verdicts.first { $0.0 == m.verdict }?.1
-                        Text(verdict.map { "\(m.reviewer ?? "")님: \($0)" + (m.note.map { " — \($0)" } ?? "") } ?? "아직 아무도 듣지 않았어요")
+                        Text(verdict.map { "\(m.reviewer ?? "")님: \($0)" + (m.note.map { " — \($0)" } ?? "") } ?? bqCopy("아직 아무도 듣지 않았어요"))
                             .fontWeight(verdict != nil ? .medium : .regular)
                     }
                     GroupPager(page: r.mineMeta?.page ?? 0, pageCount: r.mineMeta?.pageCount ?? 1, label: "내가 부탁한 암송") { p in Task { await b.goMine(p) } }
@@ -884,7 +884,7 @@ struct GroupRelayTab: View {
             if !b.premium {
                 GroupNote(text: GroupBoardText.limitRelay)
                 SubscribeCta(from: "relay")
-                GroupLink("암송 들어주기로 무료 참여하기") { b.tab = "listen" }
+                GroupLink(bqCopy("암송 들어주기로 무료 참여하기")) { b.tab = "listen" }
             }
             if relay.canReclaim == true && (relay.stalled ?? 0) > 0 {
                 GroupNote(text: "맡은 지 \(relay.staleDays.map(String.init) ?? "여러")일이 지나도록 멈춰 있는 자리가 \(relay.stalled ?? 0)곳 있어요. 리더는 그 자리를 비워 다른 사람이 맡게 할 수 있어요.")
@@ -897,7 +897,7 @@ struct GroupRelayTab: View {
             GroupPanel {
                 Text("\(relay.open ?? 0)자리가 비었어요").bold()
                 Text("함께 외울 사람을 부르면 이번 장을 마칠 수 있어요.").font(.subheadline)
-                Button("친구 초대하고 자리 채우기") {
+                Button(bqCopy("친구 초대하고 자리 채우기")) {
                     if let u = inviteUrl { share = .relayInvite(url: u, origin: ApiClient.shared.origin.absoluteString) }
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(inviteUrl == nil)

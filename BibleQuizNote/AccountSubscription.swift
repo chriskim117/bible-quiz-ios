@@ -107,8 +107,8 @@ enum AccountSubscriptionCopy {
     static let playRenewingNote = "해지·결제수단 변경은 Google Play 에서 해요. 해지해도 남은 기간은 그대로 쓰실 수 있어요."
     static let playCanceledNote = "끝나기 전에는 Google Play 에서 「정기 결제 재개」를 누르면 다시 이어져요."
     static let ownOnly = "구독은 내 계정에만 적용돼요. 모임 조원에게는 따로 적용되지 않아요."
-    static let keepAfter = "심은 말씀과 기록, 열매, 달란트는 그대로 남아요. 지워지지 않아요."
-    static let offAfter = "그날이 지나면 해설·듣기·나눔 쓰기만 멈춰요. 심은 말씀과 기록, 열매, 달란트는 그대로 남아요."
+    static var keepAfter: String { bqCopy("심은 말씀과 기록, 열매, 달란트는 그대로 남아요. 지워지지 않아요.") }
+    static var offAfter: String { bqCopy("그날이 지나면 해설·듣기·나눔 쓰기만 멈춰요. 심은 말씀과 기록, 열매, 달란트는 그대로 남아요.") }
     static let stopAsk = "자동 결제를 끌까요? 만료일까지는 그대로 쓸 수 있어요."
     static let stopLabel = "자동 결제 끄기"
     static let stopDismiss = "그대로 둘게요"
@@ -152,8 +152,8 @@ enum AccountSubscriptionCopy {
     /// 구독이 없는데 마지막 구분이 무상이면 — 서버 consumptionOnly 의 끝난 체험 문장(권유 단추 없음)
     static func trialOver(_ lastOriginCode: String?) -> (title: String, body: String)? {
         switch lastOriginCode {
-        case "open_event": return ("체험이 끝났어요", "오픈 이벤트로 열어 두었던 기능이 잠겼어요. 심은 말씀과 기록은 그대로 남아요.")
-        case "invite": return ("체험이 끝났어요", "초대권으로 열어 두었던 기능이 잠겼어요. 심은 말씀과 기록은 그대로 남아요.")
+        case "open_event": return ("체험이 끝났어요", bqCopy("오픈 이벤트로 열어 두었던 기능이 잠겼어요. 심은 말씀과 기록은 그대로 남아요."))
+        case "invite": return ("체험이 끝났어요", bqCopy("초대권으로 열어 두었던 기능이 잠겼어요. 심은 말씀과 기록은 그대로 남아요."))
         default: return nil
         }
     }
@@ -182,7 +182,7 @@ enum AccountSubscriptionCopy {
     }
 
     /// 「구독」 칸 굵은 줄
-    static func planLine(_ planLabel: String?) -> String { planLabel.map { "\($0) 이용 중" } ?? "무료로 이용 중이에요" }
+    static func planLine(_ planLabel: String?) -> String { planLabel.map { "\($0) 이용 중" } ?? bqCopy("무료로 이용 중이에요") }
 
     // MARK: 이용 중 구독 한 건의 판단 — 안드로이드 SubscriptionSection 과 같은 순서
 
@@ -316,8 +316,8 @@ enum AccountSubscriptionCopy {
 
     /// 구독이 없을 때의 한 줄
     static func emptyLine(loaded: Bool, failed: Bool) -> String {
-        if loaded { return "지금은 구독 중이 아니에요." }
-        return failed ? "구독 정보를 확인하지 못했어요." : "구독 정보를 불러오는 중…"
+        if loaded { return bqCopy("지금은 구독 중이 아니에요.") }
+        return failed ? bqCopy("구독 정보를 확인하지 못했어요.") : bqCopy("구독 정보를 불러오는 중…")
     }
 }
 

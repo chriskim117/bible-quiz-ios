@@ -219,14 +219,14 @@ enum AccountLink {
 /// 웹 lib/constants.ts TALENT_NOTICE (안드로이드 Account.kt TalentCopy 와 같은 문장)
 enum TalentCopy {
     /// 달란트는 꾸미기 전용(2026-12-09)
-    static let notice = "달란트로 초장·다시 세운 돌·절기 정원을 꾸며요 · 현금이나 유료 기능에는 쓸 수 없어요"
+    static var notice: String { bqCopy("달란트로 초장·다시 세운 돌·절기 정원을 꾸며요 · 현금이나 유료 기능에는 쓸 수 없어요") }
     /// 초장 안내 뒤에 붙는 말 — 누구나 모은다(2026-12-26, 안드로이드 FOR_EVERYONE)
-    static let forEveryone = "달란트는 누구나 무료로 모을 수 있어요"
+    static var forEveryone: String { bqCopy("달란트는 누구나 무료로 모을 수 있어요") }
     /// 초장 초대 카드 아래 한 줄
-    static let inviteReward = "친구가 링크로 들어오면 나와 친구 모두 +1000, 가입하면 모두 +3000 달란트 (들어온 보상은 하루 5명까지)"
+    static var inviteReward: String { bqCopy("친구가 링크로 들어오면 나와 친구 모두 +1000, 가입하면 모두 +3000 달란트 (들어온 보상은 하루 5명까지)") }
     /// 초대받은 사람의 환영 안내에 덧붙이는 줄 — 서버 claim 응답 reward 가 계약 금액과 같을 때만(안드로이드 TalentCopy.inviteGiftLine)
-    static let inviteGiftVisit = "초대 선물로 1000 달란트를 받았어요"
-    static let inviteGiftSignup = "가입 선물로 3000 달란트를 받았어요"
+    static var inviteGiftVisit: String { bqCopy("초대 선물로 1000 달란트를 받았어요") }
+    static var inviteGiftSignup: String { bqCopy("가입 선물로 3000 달란트를 받았어요") }
     static func inviteGiftLine(_ reward: Int?) -> String? {
         switch reward { case 1000?: return inviteGiftVisit; case 3000?: return inviteGiftSignup; default: return nil }
     }
@@ -238,7 +238,7 @@ enum TalentCopy {
     static let moreWays = "연속 출석 7일 +300 · 30일 +1500 / 암송 완성 +100 / 모임 첫 글 +30 · 릴레이·골든벨 +50 · 우승 +300 / 여정 완주 +1000 · 절기 완주 +2000"
     static func earnLine(_ t: TalentsReply) -> String {
         t.earns
-            ? (t.attendedToday ? "오늘 출석으로 50 달란트가 쌓였어요." : "출석하면 50 달란트가 쌓이고 그날이 출석표에 남아요.")
+            ? (t.attendedToday ? bqCopy("오늘 출석으로 50 달란트가 쌓였어요.") : bqCopy("출석하면 50 달란트가 쌓이고 그날이 출석표에 남아요."))
             : (t.attendedToday ? "오늘 출석이 기록에 남았어요 — 기록 화면의 출석표에서 볼 수 있어요." : "출석하면 그날이 기록에 남아요 — 기록 화면의 출석표에서 볼 수 있어요.")
     }
     static func cells(_ r: TalentsReply.Remaining) -> [(String, String)] {
@@ -809,7 +809,7 @@ struct BriefingDisclosure: View {
                     .buttonStyle(SecondaryButtonStyle())
                 }
             } else {
-                Text("아직 돌아볼 기록이 없어요.").foregroundStyle(Bq.muted)
+                Text(bqCopy("아직 돌아볼 기록이 없어요.")).foregroundStyle(Bq.muted)
             }
         } else {
             Text("한 주를 돌아보고 있어요…").font(.footnote).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
@@ -881,7 +881,7 @@ struct LastActiveToggle: View {
         Toggle(isOn: Binding(get: { on ?? false }, set: { v in Task { await model.setShowLastActive(v) } })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(LastActiveCopy.title).foregroundStyle(Bq.body)
-                Text("같은 모임 사람이 내 이름을 누르면 보이는 카드에 마지막 접속일을 적을지 정해요. 끄면 그 줄이 「비공개」로 보여요. 가입일·달란트·푼 문제 수·구독 여부는 그대로 보여요.")
+                Text(bqCopy("같은 모임 사람이 내 이름을 누르면 보이는 카드에 마지막 접속일을 적을지 정해요. 끄면 그 줄이 「비공개」로 보여요. 가입일·달란트·푼 문제 수·구독 여부는 그대로 보여요."))
                     .font(.footnote).foregroundStyle(Bq.muted)
                 if on == nil { Text("불러오는 중…").font(.footnote).foregroundStyle(Bq.muted) }
                 else if model.busy == "privacy" { Text("바꾸는 중…").font(.footnote).foregroundStyle(Bq.muted) }

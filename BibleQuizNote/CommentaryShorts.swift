@@ -44,13 +44,13 @@ struct CommentaryShort: Decodable, Equatable {
 enum CommentaryShortsCopy {
     static let button = "🎬 해설 보기"
     static let buttonLabel = "해설 쇼츠 보기"
-    static let missing = "이 말씀의 해설은 아직 준비 중이에요"
-    static let limit = "오늘 무료 해설 쇼츠는 다 봤어요. 구독하면 언제든 볼 수 있어요."
-    static let freeUsed = "오늘 무료 해설 쇼츠를 봤어요 · 구독하면 언제든 볼 수 있어요"
+    static var missing: String { bqCopy("이 말씀의 해설은 아직 준비 중이에요") }
+    static var limit: String { bqCopy("오늘 무료 해설 쇼츠는 다 봤어요. 구독하면 언제든 볼 수 있어요.") }
+    static var freeUsed: String { bqCopy("오늘 무료 해설 쇼츠를 봤어요 · 구독하면 언제든 볼 수 있어요") }
     static let full = "해설 전문 보기"
     static let prev = "이전"
     static let next = "다음"
-    static let close = "해설 쇼츠 닫기"
+    static var close: String { bqCopy("해설 쇼츠 닫기") }
     static let retry = "다시 시도"
     static let failed = "해설을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
     static let loading = "해설을 준비하고 있어요"

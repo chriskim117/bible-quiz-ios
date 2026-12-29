@@ -44,13 +44,13 @@ enum GardenPlaylist {
 
     // 문장 — 안드로이드 PlaylistCard 와 같다
     static func closedLabel(premium: Bool, planted: Int) -> String {
-        premium ? "🎧 내 정원 듣기 — 처음부터 전체 \(planted)곡" : "🎧 내 정원 듣기 — 무료 3구절"
+        premium ? "🎧 내 정원 듣기 — 처음부터 전체 \(planted)곡" : bqCopy("🎧 내 정원 듣기 — 무료 3구절")
     }
-    static let limitedHead = "무료는 3곡까지 미리 들을 수 있어요"
+    static var limitedHead: String { bqCopy("무료는 3곡까지 미리 들을 수 있어요") }
     static let intro = "말씀을 들으며 기다려보세요. 듣기만으로 성장하지는 않아요. 물 줄 시간이 되면 복습에서 정답을 맞혀주세요. 배경 음악은 낭독과 함께 그대로 흘러요. 마지막 자리는 이 기기에 남고, 다른 계정과 섞이지 않아요."
     static let loadFailed = "들을 말씀을 불러오지 못했어요. 다시 불러와 주세요."
     static let loadingText = "들을 말씀을 불러오는 중…"
-    static let empty = "이 목록에 들을 말씀이 아직 없어요"
+    static var empty: String { bqCopy("이 목록에 들을 말씀이 아직 없어요") }
     static let failed = "낭독을 재생하지 못했어요. 다시 시도하거나 다음 구절로 넘어갈 수 있어요."
     static func limitedFoot(total: Int) -> String { "무료는 3구절 맛보기예요. 심은 \(total)구절 전체 듣기는 구독 회원이 이용할 수 있어요." }
     static func resumed(_ i: Int, _ ref: String) -> String { "지난번 \(i + 1)번째 · \(ref)부터 이어서 틀었어요" }

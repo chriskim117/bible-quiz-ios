@@ -92,7 +92,7 @@ enum NotifyCopy {
     static let dailyTitle = "오늘의 퀴즈 받기"
     static let dailyDetail = "한국 시간 기준, 정한 시각에 랜덤 말씀 퀴즈를 하루 한 번 알려드려요"
     static let dailyHelp = "15분 단위로 선택할 수 있어요. 앱 알림을 누르면 해당 말씀 퀴즈가 열려요. 이미 오늘 발송했다면 시간을 바꿔도 다음 날부터 받아요. 기기·네트워크 상황에 따라 도착이 늦거나 누락될 수 있어요."
-    static let notReady = "아직 알림이 켜져 있지 않아 시각을 정해도 받을 수 없어요. 위 “알림”에서 먼저 허용해 주세요."
+    static var notReady: String { bqCopy("아직 알림이 켜져 있지 않아 시각을 정해도 받을 수 없어요. 위 “알림”에서 먼저 허용해 주세요.") }
 
     static func dailySaved(_ saved: DailyQuiz) -> String {
         saved.enabled ? "받을 시간을 저장했어요." : "오늘의 퀴즈를 받지 않도록 저장했어요."

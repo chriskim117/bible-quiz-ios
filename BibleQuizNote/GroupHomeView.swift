@@ -73,7 +73,7 @@ final class GroupHomeModel: ObservableObject {
             if let id = reply?.id { GroupSelection.set(id) }
             notice = "\"\(reply?.name ?? "")\" 모임에 함께하게 됐어요 🌿"
         } else if GroupApi.code(r) == "LOGIN_REQUIRED" {
-            notice = "모임에 참여하려면 먼저 로그인해주세요. 로그인 후 초대 링크를 다시 열면 돼요."
+            notice = bqCopy("모임에 참여하려면 먼저 로그인해주세요. 로그인 후 초대 링크를 다시 열면 돼요.")
         } else {
             notice = GroupApi.message(r, "모임 참여에 실패했어요")
         }
@@ -295,7 +295,9 @@ struct GroupHomeView: View {
     @ViewBuilder private func destination(_ route: GroupRoute) -> some View {
         switch route {
         case .meeting: GroupMeetingView()
-        case .goldenbell(let code): GoldenbellView(startCode: code)
+        case .goldenbell(let code):
+            GoldenbellView(startCode: code).bqSwitch("goldenbell")
+                .environment(\.bqWebPath, "/goldenbell" + (code.map { "?code=" + GardenNet.enc($0) } ?? ""))
         case .chapter(let bookId, let chapter): ChapterView(start: ChapterRef(bookId: bookId, chapter: chapter))
         case .quiz(let verseId, let recite, let from): QuizView(entry: .of(verseId: verseId, recite: recite), from: from)
         case .goalQuiz(let bookId, let chapter): QuizView(entry: .goal(bookId: bookId, chapter: chapter))
@@ -365,7 +367,7 @@ struct GroupHomeView: View {
                     GroupCreateCard(busy: model.busy, error: model.createError) { name, n in Task { await model.create(name: name, maxMembers: n) } }
                     GroupCard {
                         Text("초대받았나요?").font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.accentStrong).frame(maxWidth: .infinity)
-                        Text("리더가 보낸 초대 링크를 열면 바로 모임에 참여돼요.").foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                        Text(bqCopy("리더가 보낸 초대 링크를 열면 바로 모임에 참여돼요.")).foregroundStyle(Bq.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -414,7 +416,7 @@ struct GroupHomeView: View {
                 GroupCapacityEditor(current: g.members?.count ?? 0, maxMembers: cap) { await model.load() }
                     .id("\(g.id ?? ""):\(cap)")
             }
-            Button("카카오톡으로 초대하기") { if let u = inviteUrl { share = .groupInvite(name: g.name, url: u, origin: origin) } }
+            Button(bqCopy("카카오톡으로 초대하기")) { if let u = inviteUrl { share = .groupInvite(name: g.name, url: u, origin: origin) } }
                 .buttonStyle(PrimaryButtonStyle())
             if let u = inviteUrl { Text(u).font(.subheadline).textSelection(.enabled).frame(maxWidth: .infinity) }
             GroupLink("새 링크 만들기 (지금 링크는 못 쓰게 돼요)") {
@@ -442,7 +444,7 @@ struct GroupHomeView: View {
         GroupCard("조원") {
             let members = g.members ?? []
             if members.isEmpty {
-                Text("아직 조원이 없어요. 초대 링크를 보내보세요!").multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                Text(bqCopy("아직 조원이 없어요. 초대 링크를 보내보세요!")).multilineTextAlignment(.center).frame(maxWidth: .infinity)
             }
             ForEach(Array(members.enumerated()), id: \.element.id) { i, m in
                 if i > 0 { Divider() }
@@ -669,7 +671,7 @@ struct GroupProgressSection: View {
                     Spacer()
                     if p.goalLabel != nil { Text("\(p.total ?? 0)명 중 \(p.done ?? 0)명 함께").font(.subheadline) }
                 }
-                Text(p.goalLabel.map { "목표 · \($0)" } ?? "이번 주 목표가 아직 없어요").font(.subheadline).foregroundStyle(Bq.muted)
+                Text(p.goalLabel.map { "목표 · \($0)" } ?? bqCopy("이번 주 목표가 아직 없어요")).font(.subheadline).foregroundStyle(Bq.muted)
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                     if i > 0 { Divider() }
                     HStack(spacing: 6) {
@@ -818,7 +820,7 @@ struct GroupCreateCard: View {
         let can = !busy && name.trimmingCharacters(in: .whitespaces).count >= 2
         VStack(alignment: .leading, spacing: 4) {
             Text("모임 만들기").font(Bq.display(17, relativeTo: .headline)).bold().foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
-            Text("교회 셀·구역·목장 이름을 그대로 쓰면 조원이 찾기 쉬워요. 만들면 카카오톡으로 보낼 초대 링크가 생겨요.").foregroundStyle(Bq.muted)
+            Text(bqCopy("교회 셀·구역·목장 이름을 그대로 쓰면 조원이 찾기 쉬워요. 만들면 카카오톡으로 보낼 초대 링크가 생겨요.")).foregroundStyle(Bq.muted)
             HStack {
                 Text("몇 명까지 받을까요?").bold().foregroundStyle(Bq.accentStrong)
                 Spacer()
@@ -842,7 +844,7 @@ struct GroupCreateCard: View {
                     .background(Bq.amberBg, in: RoundedRectangle(cornerRadius: 12)).padding(.top, 8)
             }
             // 모임 만들기는 무료다. 앱은 판매하지 않는다 — 웹 groupCreateHint(true)
-            Text("모임 만들기·들어주기·답하기는 무료예요. 나눔 글쓰기·암송 부탁·절 맡기는 이용권이 있는 계정에서 열려요.").foregroundStyle(Bq.muted).padding(.top, 12)
+            Text(bqCopy("모임 만들기·들어주기·답하기는 무료예요. 나눔 글쓰기·암송 부탁·절 맡기는 이용권이 있는 계정에서 열려요.")).foregroundStyle(Bq.muted).padding(.top, 12)
         }
         .bqCard()
     }

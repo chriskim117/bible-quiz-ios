@@ -133,10 +133,10 @@ struct InviteJoinView: View {
             VStack(spacing: 14) {
                 if missing {
                     Text("🍂").font(.system(size: 40))
-                    Text("초대 링크를 찾을 수 없어요. 리더에게 다시 받아주세요.").multilineTextAlignment(.center)
+                    Text(bqCopy("초대 링크를 찾을 수 없어요. 리더에게 다시 받아주세요.")).multilineTextAlignment(.center)
                     GroupLink("성경 퀴즈 노트로 가기") { if let go { go("/") } else { dismiss() } }
                 } else if failed {
-                    Text("초대를 불러오지 못했어요.")
+                    Text(bqCopy("초대를 불러오지 못했어요."))
                     Button("다시 시도") { attempt += 1 }.buttonStyle(SecondaryButtonStyle())
                 } else if let p = preview {
                     Text("모임 초대").foregroundStyle(Bq.muted)
@@ -151,7 +151,7 @@ struct InviteJoinView: View {
                         }
                         Text("서로의 암송을 들어주고, 구절에 한 줄씩 남기고, 궁금한 것을 물어보는 조예요. 채팅방은 없어요 — 모든 이야기가 말씀에 붙어 있어요.")
                         Text("보이는 것은 닉네임뿐이고, 1:1 대화는 없어요.")
-                        Text("무료로도 조원의 암송을 들어주고 “잘 외웠어요”를 줄 수 있어요. 내가 한 절을 맡아 암송을 부탁하는 것은 구독 회원 기능이에요.")
+                        Text(bqCopy("무료로도 조원의 암송을 들어주고 “잘 외웠어요”를 줄 수 있어요. 내가 한 절을 맡아 암송을 부탁하는 것은 구독 회원 기능이에요."))
                     }
                     if p.expired == true {
                         Text(InviteText.expired(p)).multilineTextAlignment(.center).foregroundStyle(Bq.amberFg)
@@ -240,7 +240,7 @@ struct InviteGiftView: View {
             if model.missing {
                 VStack(spacing: 12) {
                     Text("🍂").font(.system(size: 40))
-                    Text("선물을 찾을 수 없어요. 링크를 다시 확인해 주세요.").multilineTextAlignment(.center).foregroundStyle(Bq.muted)
+                    Text(bqCopy("선물을 찾을 수 없어요. 링크를 다시 확인해 주세요.")).multilineTextAlignment(.center).foregroundStyle(Bq.muted)
                     GroupLink("성경 퀴즈 노트로 가기", color: Bq.muted) { if let go { go("/") } else { dismiss() } }
                 }
                 .padding(24)
@@ -260,13 +260,13 @@ struct InviteGiftView: View {
         ScrollView {
             VStack(spacing: 24) {
                 if model.welcomed {
-                    Text(TalentCopy.withInviteGift("친구의 초대로 오셨네요 🐑\n로그인하면 그 친구의 초장에 양 한 마리가 자라요.", reward: model.inviteReward))
+                    Text(TalentCopy.withInviteGift(bqCopy("친구의 초대로 오셨네요 🐑\n로그인하면 그 친구의 초장에 양 한 마리가 자라요."), reward: model.inviteReward))
                         .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(Bq.rgb(0x47603F))
                         .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity)
                         .background(Bq.rgb(0xE6EEE0), in: RoundedRectangle(cornerRadius: 16))
                 }
                 if model.failed {
-                    Text("선물을 불러오지 못했어요.").foregroundStyle(cream)
+                    Text(bqCopy("선물을 불러오지 못했어요.")).foregroundStyle(cream)
                     Button("다시 시도") { Task { await model.load(code: code, ref: ref) } }.foregroundStyle(cream)
                         .padding(.horizontal, 16).frame(minHeight: 44).overlay(Capsule().stroke(cream, lineWidth: 1))
                 } else if let g = model.gift {

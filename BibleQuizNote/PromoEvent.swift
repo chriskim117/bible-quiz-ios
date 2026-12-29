@@ -88,11 +88,11 @@ enum PromoRules {
     static let deviceCheckRetry = "기기 확인이 잠시 되지 않았어요. 잠시 뒤 다시 시도해 주세요."
     static let answerFailed = "정답을 확인하지 못했어요. 잠시 뒤 다시 골라 주세요."
     static let loginFirst = "로그인하면 고른 정답이 그대로 남아 있어요. 로그인한 뒤 이 카드에서 이어서 적용해 주세요."
-    static let linkGuide = "카카오·구글을 한 계정에 연결해 두세요. 어느 쪽으로 로그인해도 같은 계정이라 기록과 구독이 나뉘지 않아요."
-    static let notClaimable = "지금은 이 이벤트를 받을 수 없어요."
-    static let applying = "구독권을 적용하고 있어요…"
+    static var linkGuide: String { bqCopy("카카오·구글을 한 계정에 연결해 두세요. 어느 쪽으로 로그인해도 같은 계정이라 기록과 구독이 나뉘지 않아요.") }
+    static var notClaimable: String { bqCopy("지금은 이 이벤트를 받을 수 없어요.") }
+    static var applying: String { bqCopy("구독권을 적용하고 있어요…") }
     static let checking = "정답을 확인하고 있어요…"
-    static let signup = "가입하고 한 달 무료 받기"
+    static var signup: String { bqCopy("가입하고 한 달 무료 받기") }
     /// 손님이 처음 맞힌 바로 뒤 전체 화면 맨 위 한 줄(2026-12-23 광고 대책 — 이미 맞힌 사람에게 「하나만 맞히면」만 보이던 것). 안드로이드 PromoRules.JUST_CORRECT_*
     static let justCorrectTitle = "🎉 방금 첫 문제를 맞혔어요"
     static let justCorrectBody = "가입하면 오늘 맞힌 기록이 그대로 남아요."
@@ -101,7 +101,7 @@ enum PromoRules {
     /// 정답 화면의 손님 단추 — 안드로이드 EventQuiz 「로그인하고 받기」(전체 화면 첫 단추 「가입하고 한 달 무료 받기」와 다르다)
     static let loginToClaim = "로그인하고 받기"
     /// 로그인 뒤 「이어서 받기」 대상이 아니었다 — 안드로이드 PromoRules.NOT_ELIGIBLE_AFTER_LOGIN 과 ResumeNotice 판
-    static let notEligibleAfterLogin = "이 계정은 이번 이벤트를 받을 수 없어요. 이벤트가 시작된 뒤 새로 가입했고 구독 중이 아닌 분만, 한 사람에 한 번 받을 수 있어요."
+    static var notEligibleAfterLogin: String { bqCopy("이 계정은 이번 이벤트를 받을 수 없어요. 이벤트가 시작된 뒤 새로 가입했고 구독 중이 아닌 분만, 한 사람에 한 번 받을 수 있어요.") }
     static let resumeNoticeTitle = "이벤트 안내"
     static let resumeNoticeOk = "확인"
     static let later = "나중에"
@@ -109,7 +109,7 @@ enum PromoRules {
     static let hint = "힌트 보기"
     static let retry = "다시 시도"
     static let removedValue = "힌트로 지운 보기"
-    static let defaultLabel = "오픈 이벤트 월간"
+    static var defaultLabel: String { bqCopy("오픈 이벤트 월간") }
 
     static let ticketTTL: TimeInterval = 10 * 60
     static let resumeTTL: TimeInterval = 30 * 60
@@ -117,22 +117,22 @@ enum PromoRules {
     static let platform = "ios"
 
     /// 사유 코드의 문장 — 서버가 error 를 주지 않았을 때만 쓴다. 무결성 문장은 iOS 에 맞춘 기본값(보통은 서버 문장이 온다, §11-1)
-    static let messages: [String: String] = [
-        "NOT_ACTIVE": "지금은 받을 수 있는 이벤트가 아니에요.",
+    static var messages: [String: String] { [
+        "NOT_ACTIVE": bqCopy("지금은 받을 수 있는 이벤트가 아니에요."),
         "LOGIN_REQUIRED": "로그인하고 받을 수 있어요.",
-        "NOT_NEW_MEMBER": "이벤트가 시작된 뒤 가입한 분만 받을 수 있어요.",
-        "ALREADY_SUBSCRIBED": "지금 구독 중이라 받을 수 없어요. 구독 기간이 끝난 뒤 이벤트 기간 안에 다시 받을 수 있어요.",
+        "NOT_NEW_MEMBER": bqCopy("이벤트가 시작된 뒤 가입한 분만 받을 수 있어요."),
+        "ALREADY_SUBSCRIBED": bqCopy("지금 구독 중이라 받을 수 없어요. 구독 기간이 끝난 뒤 이벤트 기간 안에 다시 받을 수 있어요."),
         "ALREADY_CLAIMED": "이미 받으셨어요.",
-        "ALREADY_CLAIMED_IDENTITY": "이 로그인 계정으로 이미 받은 기록이 있어요. 이벤트는 한 사람에 한 번이에요.",
-        "ALREADY_CLAIMED_DEVICE": "이 기기에서 이미 받은 기록이 있어요. 이벤트는 한 사람에 한 번이에요.",
-        "APP_ONLY": "이벤트는 앱에서만 받을 수 있어요. 앱에서 다시 시도해 주세요.",
+        "ALREADY_CLAIMED_IDENTITY": bqCopy("이 로그인 계정으로 이미 받은 기록이 있어요. 이벤트는 한 사람에 한 번이에요."),
+        "ALREADY_CLAIMED_DEVICE": bqCopy("이 기기에서 이미 받은 기록이 있어요. 이벤트는 한 사람에 한 번이에요."),
+        "APP_ONLY": bqCopy("이벤트는 앱에서만 받을 수 있어요. 앱에서 다시 시도해 주세요."),
         "DEVICE_REQUIRED": "기기를 확인하지 못했어요. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.",
         "INTEGRITY_REQUIRED": "기기 확인이 필요해요. App Store 에서 받은 최신 앱으로 다시 시도해 주세요.",
         "INTEGRITY_FAILED": "기기 확인을 통과하지 못했어요. App Store 에서 받은 앱으로 다시 시도해 주세요.",
         "SOLD_OUT": "준비한 수량이 모두 소진됐어요. 관심 가져 주셔서 고마워요.",
         "TICKET_INVALID": "퀴즈를 다시 풀고 받아 주세요.",
         "RATE_LIMITED": "요청이 너무 잦아요. 잠시 후 다시 시도해 주세요.",
-    ]
+    ] }
 
     static func reasonText(_ code: String?) -> String {
         guard let c = code?.trimmingCharacters(in: .whitespacesAndNewlines), let m = messages[c] else { return notClaimable }
@@ -511,7 +511,7 @@ struct PromoEventQuizView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("promo.start")
         } else if inCard {
-            Button("내 구독 확인하기") { go("/account") }
+            Button(bqCopy("내 구독 확인하기")) { go("/account") }
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Bq.accentStrong)
                 .frame(minHeight: 44)

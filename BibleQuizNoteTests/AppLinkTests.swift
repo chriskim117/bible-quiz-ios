@@ -36,7 +36,7 @@ final class AppLinkTests: XCTestCase {
 
     func testGardenRootAndUnknownStayOnGardenTab() {
         XCTAssertEqual(AppRoute.of("/garden"), .tab(.garden))
-        XCTAssertEqual(AppRoute.of("/garden#faith-tree"), .tab(.garden))
+        XCTAssertEqual(AppRoute.of("/garden#faith-tree"), .garden("/garden#faith-tree"), "나무 자리를 버리지 않는다")
         XCTAssertEqual(AppRoute.of("/seasons"), .tab(.garden), "절기 id 가 없으면 정원 첫 화면")
         XCTAssertEqual(AppRoute.of("/gift-pass/preview"), .tab(.garden), "맛보기는 웹 화면 — 선물권 코드로 열지 않는다")
         XCTAssertEqual(GardenRouter.action("/gift-pass/preview"), .unknown)

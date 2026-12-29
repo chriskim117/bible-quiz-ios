@@ -35,7 +35,7 @@ struct DeeperError: Decodable { var error: String? = nil; var code: String? = ni
 struct DeeperReportReply: Decodable { var content: DeeperCommentary? = nil; var regenerated: Bool? = nil; var accepted: Bool? = nil }
 
 enum DeeperText {
-    static let unknownReport = "접수 여부를 확인하지 못했어요. 중복 제보를 막기 위해 문의 내역에서 먼저 확인해 주세요."
+    static var unknownReport: String { bqCopy("접수 여부를 확인하지 못했어요. 중복 제보를 막기 위해 문의 내역에서 먼저 확인해 주세요.") }
     /** 제보 뒤 문의 내역 단추(안드로이드 ResultCards DeeperCard) */
     static let reportsLink = "문의 내역에서 접수 확인"
 
@@ -44,11 +44,11 @@ enum DeeperText {
         let c = st.commentary ?? DeeperCommentaryStatus()
         let premium = st.premium == true
         if !premium && c.cached != true {
-            return "이 구절은 아직 해설이 준비되지 않았어요. 해설이 있는 구절에서 무료로 맛볼 수 있어요(맛보기 횟수는 쓰지 않았어요)."
+            return bqCopy("이 구절은 아직 해설이 준비되지 않았어요. 해설이 있는 구절에서 무료로 맛볼 수 있어요(맛보기 횟수는 쓰지 않았어요).")
         }
         // 달란트로 여는 길은 없다(2026-12-09 꾸미기 전용) — 보유 달란트와 무관하게 막는다
         if !premium && c.unlocked != true && c.trial?.available != true {
-            return "해설 카드는 구독 회원부터 열려요."
+            return bqCopy("해설 카드는 구독 회원부터 열려요.")
         }
         return nil
     }
@@ -59,8 +59,8 @@ enum DeeperText {
         let c = st.commentary ?? DeeperCommentaryStatus()
         if opening { return "해설을 불러오고 있어요…" }
         if c.unlocked == true { return "해설 카드 다시 열기" }
-        if c.trial?.available == true { return "해설 카드 무료 맛보기" }
-        if st.premium == true { return "해설 카드 열기 · 구독 무료" }
+        if c.trial?.available == true { return bqCopy("해설 카드 무료 맛보기") }
+        if st.premium == true { return bqCopy("해설 카드 열기 · 구독 무료") }
         return "해설 카드 열기" // 해설을 달란트로 열지 않는다(2026-12-09)
     }
 }
@@ -156,7 +156,7 @@ final class DeeperModel: ObservableObject {
                 remember(c)
                 report = "새 해설로 바꿨어요. 살펴봐 주셔서 감사해요 🌿"
             } else {
-                report = "검토할 수 있도록 제보를 접수했어요. 기존 해설은 유지됩니다."
+                report = bqCopy("검토할 수 있도록 제보를 접수했어요. 기존 해설은 유지됩니다.")
             }
         } else if r == nil || r?.ok == true || (r?.status ?? 0) >= 500 {
             report = DeeperText.unknownReport
@@ -186,7 +186,7 @@ struct DeeperCardView: View {
                 Text("🌱 말씀 더 깊이").font(.body.weight(.bold)).foregroundStyle(Bq.title).accessibilityAddTraits(.isHeader)
                 Spacer()
                 // 해설은 달란트로 열지 않는다(2026-12-09 꾸미기 전용) — 보유 달란트를 여기서 보이지 않는다(안드로이드 ResultCards 와 같다)
-                Text(model.status?.premium == true ? "구독 이용 중 🌿" : "")
+                Text(model.status?.premium == true ? bqCopy("구독 이용 중 🌿") : "")
                     .font(.footnote).foregroundStyle(Bq.muted)
             }
             main
@@ -217,7 +217,7 @@ struct DeeperCardView: View {
             Button("제보 보내기") { Task { await model.sendReport(reason) } }
             Button("그만두기", role: .cancel) {}
         } message: {
-            Text("사유를 적지 않아도 제보할 수 있어요. 적어 주신 내용은 해설 검토에 도움이 됩니다.")
+            Text(bqCopy("사유를 적지 않아도 제보할 수 있어요. 적어 주신 내용은 해설 검토에 도움이 됩니다."))
         }
     }
 
@@ -267,7 +267,7 @@ struct DeeperCardView: View {
         section("오늘의 묵상", content.meditation ?? "")
         if let p = content.prayer, !p.isEmpty { Text("🙏 \(p)").font(Bq.display(16, relativeTo: .body)).foregroundStyle(Bq.body) }
         Text("AI 가 본문·문맥과 공개 주석(매튜 헨리 등, 저작권 만료)을 바탕으로 쓴 해설이에요").font(.footnote).foregroundStyle(Bq.muted)
-        Button(model.report ?? (model.reporting ? "제보를 접수하고 있어요…" : "해설이 어색한가요? 제보하기")) { reason = ""; reportOpen = true }
+        Button(model.report ?? (model.reporting ? bqCopy("제보를 접수하고 있어요…") : bqCopy("해설이 어색한가요? 제보하기"))) { reason = ""; reportOpen = true }
             .font(.footnote).foregroundStyle(Bq.accentStrong)
             .disabled(model.reporting || model.report != nil)
         if showLine { LineComposerView(verseId: model.verseId).padding(.top, 4) }
@@ -308,12 +308,14 @@ final class VerseGiftModel: ObservableObject {
     @Published var busy = false
     @Published var gift: VerseGiftReply?
     @Published var error: String?
+    /// 무료 선물 한도에 닿았다 — 「구독하기」를 문장 속 낱말로 찾지 않는다(문장은 서버가 바꿀 수 있다, AppCopy)
+    @Published private(set) var limitHit = false
 
     init(verseId: Int, open: Bool = false) { self.verseId = verseId; self.open = open }
 
     func create() async {
         guard !busy else { return }
-        busy = true; error = nil
+        busy = true; error = nil; limitHit = false
         var body: [String: Any] = ["verseId": verseId]
         let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if !m.isEmpty { body["message"] = String(m.prefix(100)) }
@@ -322,11 +324,12 @@ final class VerseGiftModel: ObservableObject {
         if let r, r.ok, let g = r.decode(VerseGiftReply.self) {
             gift = g
         } else if r?.error?.code == "INSUFFICIENT" {
-            error = "이번 주 무료 선물을 다 보냈어요. 구독 회원은 말씀 선물이 무제한이에요."
+            limitHit = true
+            error = bqCopy("이번 주 무료 선물을 다 보냈어요. 구독 회원은 말씀 선물이 무제한이에요.")
         } else if r == nil {
             error = "연결에 실패했어요"
         } else {
-            error = r?.error?.error ?? "선물을 만들지 못했어요"
+            error = r?.error?.error ?? bqCopy("선물을 만들지 못했어요")
         }
     }
 }
@@ -362,11 +365,11 @@ struct VerseGiftCardView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Bq.line, lineWidth: 1))
                     Button(model.busy ? "만드는 중…" : "선물 만들기") { Task { await model.create() } }
                         .buttonStyle(PrimaryButtonStyle()).disabled(model.busy)
-                    Text("매주 1개 무료 · 구독자는 무제한").font(.footnote).foregroundStyle(Bq.muted)
+                    Text(bqCopy("매주 1개 무료 · 구독자는 무제한")).font(.footnote).foregroundStyle(Bq.muted)
                 }
                 if let e = model.error { Text(e).font(.body).foregroundColor(GardenStyle.warn) }
                 // 무료 선물 한도에 닿았을 때 — 구독이면 무제한이라는 말 바로 아래(안드로이드 ResultCards gift)
-                if model.error?.contains("구독 회원은 말씀 선물이 무제한") == true { SubscribeCta(from: "gift") }
+                if model.limitHit || model.error?.contains("구독 회원은 말씀 선물이 무제한") == true { SubscribeCta(from: "gift") }
             }
             .bqCard()
         }
@@ -457,7 +460,7 @@ final class VerseNotesModel: ObservableObject {
             page?.canWrite = false
             page?.writeAccess = "premium_required"
             unsaved = draft
-            error = "나눔 글쓰기는 구독 회원의 기능이에요. 입력한 내용은 아래에서 복사할 수 있어요. 앱을 닫기 전에 필요한 내용을 복사해 주세요."
+            error = bqCopy("나눔 글쓰기는 구독 회원의 기능이에요. 입력한 내용은 아래에서 복사할 수 있어요. 앱을 닫기 전에 필요한 내용을 복사해 주세요.")
         } else {
             error = r?.error?.error ?? "저장 결과를 확인하지 못했어요. 입력을 보관했으니 내역을 다시 불러와 확인해 주세요."
         }
@@ -574,7 +577,7 @@ struct VerseNotesCardView: View {
                         }
                     }
                     if p.notes.isEmpty {
-                        Text("아직 나눔이 없어요. 첫 은혜를 나눠보세요 🌱").font(.body).foregroundStyle(Bq.body)
+                        Text(bqCopy("아직 나눔이 없어요. 첫 은혜를 나눠보세요 🌱")).font(.body).foregroundStyle(Bq.body)
                     }
                     ForEach(p.notes) { n in noteRow(n) }
                 } else if model.loading {
@@ -611,7 +614,7 @@ struct VerseNotesCardView: View {
                     .disabled(model.saving || model.loading || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
             }
         case "premium_required":
-            Text("나눔 글쓰기는 구독 회원의 기능이에요. 읽기와 로그인 후 반응 남기기는 무료예요.").font(.footnote).foregroundStyle(Bq.muted)
+            Text(bqCopy("나눔 글쓰기는 구독 회원의 기능이에요. 읽기와 로그인 후 반응 남기기는 무료예요.")).font(.footnote).foregroundStyle(Bq.muted)
             SubscribeCta(from: "group_post")
         case "login_required":
             Text("로그인하면 한 줄 나눔을 남길 수 있어요").font(.footnote).foregroundStyle(Bq.muted)

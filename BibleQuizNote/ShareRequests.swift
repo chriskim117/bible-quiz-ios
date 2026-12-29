@@ -25,8 +25,8 @@ extension BqShareRequest {
 
     /// 골든벨 /goldenbell?code= (GoldenbellView)
     static func goldenbell(code: String, link: String, origin: String) -> BqShareRequest {
-        BqShareRequest(subject: "말씀 골든벨에 초대해요", item: .text("말씀 골든벨에 초대해요\n참여 코드 \(code)\n\(link)"), url: link,
-                       title: "말씀 골든벨에 초대해요", description: "참여 코드 \(code)", imageUrl: ShareKit.appIcon(origin: origin), story: .member)
+        BqShareRequest(subject: bqCopy("말씀 골든벨에 초대해요"), item: .text(bqCopy("말씀 골든벨에 초대해요") + "\n참여 코드 \(code)\n\(link)"), url: link,
+                       title: bqCopy("말씀 골든벨에 초대해요"), description: "참여 코드 \(code)", imageUrl: ShareKit.appIcon(origin: origin), story: .member)
     }
 
     /// 정원 자랑 /decor-share/{token} (DecorViews)

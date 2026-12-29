@@ -426,7 +426,7 @@ enum QuizListenAidRules {
     enum Phase: Equatable { case idle, requesting, playing, done, retry }
 
     static let requestFail = "소리를 준비하지 못했어요. 잠시 후 다시 눌러 주세요."
-    static let halfNotice = "소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요."
+    static var halfNotice: String { bqCopy("소리를 듣고 정답을 맞히면 달란트는 절반으로 줄어요.") }
     static let resultLine = "소리로 듣고 맞혀서 절반만 모였어요"
     /// 서버 409 — 이미 채점된 문제(조용히 넘긴다)
     static let alreadyGraded = "ALREADY_GRADED"
@@ -944,7 +944,7 @@ enum AskRules {
     static let recheck = "다시 확인"
     static let feedbackLink = "모임에서 받은 피드백 확인하기"
     static let joinFirst = "먼저 모임에 참여해 주세요 · 모임 만들기·참여하기"
-    static let premiumOnly = "부탁하기는 구독 회원 기능이에요 · 다른 조원 암송 들어주기는 무료예요"
+    static var premiumOnly: String { bqCopy("부탁하기는 구독 회원 기능이에요 · 다른 조원 암송 들어주기는 무료예요") }
     static let receiptUnknown = "부탁 접수 상태를 확인하지 못했어요. 다시 확인해 주세요."
     static let notReceived = "부탁이 접수되지 않았어요. 다시 시도해 주세요."
     static let askFailed = "부탁하지 못했어요"

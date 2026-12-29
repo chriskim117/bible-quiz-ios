@@ -546,8 +546,8 @@ enum QuizSkip {
         answers.contains { a in !(a ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
     static func message(recite: Bool) -> String {
-        recite ? "아직 제출하지 않았어요. 쓰던 암송은 이 구절에 남겨 두지만 화면에서는 사라져요. 다음 문제로 넘어갈까요?"
-            : "아직 제출하지 않았어요. 고른 보기는 사라져요. 다음 문제로 넘어갈까요?"
+        recite ? bqCopy("아직 제출하지 않았어요. 쓰던 암송은 이 구절에 남겨 두지만 화면에서는 사라져요. 다음 문제로 넘어갈까요?")
+            : bqCopy("아직 제출하지 않았어요. 고른 보기는 사라져요. 다음 문제로 넘어갈까요?")
     }
 }
 
@@ -869,7 +869,7 @@ struct QuizView: View {
             }
 
             // 「소리로 듣기」(2026-12-26) — 제출 단추 바로 아래. 서버가 listen 을 준 문제에서만 그려진다(암송에는 없다)
-            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting)
+            QuizListenAid(model: model, title: quiz.reference.label, submitting: submitting).bqSwitchHidden("quizListen")
                 .id(quiz.attemptId)
         }
     }

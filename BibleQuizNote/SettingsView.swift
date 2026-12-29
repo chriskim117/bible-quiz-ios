@@ -259,6 +259,9 @@ struct SettingsView: View {
                     route("오픈소스 라이선스", .legal(document: "licenses", anchor: nil))
                 }
 
+                // 서버가 더하는 메뉴 줄(AppHome) — 로그인한 사람은 「내 계정」 메뉴 끝에서 본다
+                if auth.user == nil { AppHomeMenuSection() }
+
                 Section("저작권") {
                     Text(Copyright.notice).font(.footnote).foregroundStyle(Bq.muted)
                     Text("제목 글꼴: 고운돋움(SIL Open Font License 1.1)").font(.footnote).foregroundStyle(Bq.muted)
@@ -294,6 +297,8 @@ struct SettingsView: View {
             path.append(r)
             return
         }
+        // 앱에 없는 우리 주소는 웹 화면으로(12-29)
+        if AppRoute.isWeb(p) { PushRouter.shared.open(url: p); return }
         path = NavigationPath()
         if close != nil { segment = HelpSettings.settings }
         if p == "/" { openHome() }

@@ -129,6 +129,8 @@ struct HomeView: View {
     @StateObject private var banners = HomeBannersModel()
     /// 2027 신년 말씀 뽑기 — 홈 배너·뽑기 화면·내 계정 보관함이 같은 값을 본다(NewYearWord.swift)
     @ObservedObject private var newYearWord = NewYearWordModel.shared
+    /// 서버가 정하는 카드·순서(AppHome.swift)
+    @ObservedObject private var appHome = AppHome.shared
     @State private var newYearWordDraw = false
     @State private var newYearWordOffer = false
     @State private var lastCourse: (id: String, title: String)? = LibraryLastCourse.read()
@@ -248,7 +250,9 @@ struct HomeView: View {
             }
         }
         .environment(\.bqGo, BqGoAction { p in
-            if let r = CommonRoute(path: p) { path.append(r) } else { path = NavigationPath() }
+            if let r = CommonRoute(path: p) { path.append(r) }
+            else if AppRoute.isWeb(p) { go(p) } // 앱에 없는 우리 주소는 웹 화면으로(12-29)
+            else { path = NavigationPath() }
         })
         .overlay {
             if !onboarding.introSeen, firstRun.answered {
@@ -394,12 +398,13 @@ struct HomeView: View {
                 case .hidden: break
                 }
             }
-        case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open) }
+            .bqSwitchHidden("newYearWord")
+        case .shorts: if let open = openShorts { ShortsCoverCard(onOpen: open).bqSwitchHidden("shorts") }
         case .quiz: EmptyView() // 퀴즈는 QuizView 자체다(홈 모드)
         case .due: dueRow
-        case .course: courseRow
-        case .journey: journeyRow
-        case .seasons: seasonsCard
+        case .course: courseRow.bqSwitchHidden("library")
+        case .journey: journeyRow.bqSwitchHidden("journey")
+        case .seasons: seasonsCard.bqSwitchHidden("seasons")
         case .deeper: if auth.loaded { deeperCard }
         case .eventCard:
             if auth.loaded && onboarding.introSeen {
@@ -412,26 +417,46 @@ struct HomeView: View {
         }
     }
 
+    private var homeLayout: AppHomeLayout { appHome.layout(member: auth.loaded ? auth.user != nil : nil) }
+
+    @ViewBuilder
+    private func cell(_ c: AppHomeCell) -> some View {
+        switch c {
+        case .card(let item): AppHomeCard(item: item, go: go)
+        case .builtin(let b):
+            switch b {
+            // 오늘의 성경 상식(1.2.3, DailyTrivia.swift) — 서버 스위치가 꺼져 있으면 높이 0
+            case .trivia: DailyTriviaCard(go: go)
+            case .newYearWord: section(.newYearWord)
+            case .shorts: section(.shorts)
+            case .due: section(.due)
+            case .course: section(.course)
+            case .journey: section(.journey)
+            case .season: section(.seasons)
+            }
+        }
+    }
+
     /// 퀴즈 위 — (로그인 직후·초대 착륙 상자) · 계정 줄·쇼츠 카드. 상자는 방금 한 일의 답이라 머리줄 바로 아래(안드로이드 HomeTopSection)
     private var topSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HomeLandingBoxes(model: landing, nickname: auth.user?.nickname)
-            ForEach(HomeSection.top, id: \.self) { s in
-                section(s)
-                if s == .account {
-                    // 가입 다시 권하기(1.2.3, SignupNudge.swift) — 맞힌 손님에게 하루 한 번까지
-                    if auth.loaded && auth.user == nil { SignupNudgeCard(loggedIn: false) { go("/login") } }
-                    // 오늘의 성경 상식(1.2.3, DailyTrivia.swift) — 서버 스위치가 꺼져 있으면 높이 0
-                    DailyTriviaCard(go: go)
-                }
-            }
+            section(.account)
+            // 가입 다시 권하기(1.2.3, SignupNudge.swift) — 맞힌 손님에게 하루 한 번까지
+            if auth.loaded && auth.user == nil { SignupNudgeCard(loggedIn: false) { go("/login") } }
+            // 상식·신년 말씀·쇼츠 — 순서·숨김·사이에 끼는 카드는 서버가 정한다(AppHome). 받은 것이 없으면 예전 순서 그대로
+            ForEach(homeLayout.top) { cell($0) }
+            section(.eventCard)
         }
     }
 
     /// 퀴즈 아래 — 진입 줄·여정·절기·말씀 더 깊이·배너
     private var bottomSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(HomeSection.bottom, id: \.self) { section($0) }
+            // 물 줄 말씀·코스·여정·절기 — 위와 같다(AppHome)
+            ForEach(homeLayout.bottom) { cell($0) }
+            section(.deeper)
+            section(.banner)
         }
     }
 

@@ -206,8 +206,8 @@ enum ShortsVideoCopy {
     /// 소리 단추 — 그림은 지금 상태, 설명은 누르면 일어날 일(안드로이드 ShortsVideoCopy.muteGlyph·muteDescription 과 같은 글자)
     static func muteGlyph(_ muted: Bool) -> String { muted ? "🔇" : "🔊" }
     static func muteLabel(_ muted: Bool) -> String { muted ? "소리 켜기" : "소리 끄기" }
-    static let settingTitle = "영상 쇼츠 소리"
-    static let settingHint = "말씀 쇼츠 영상을 소리와 함께 틀어요 · 끄면 소리 없이 재생돼요"
+    static var settingTitle: String { bqCopy("영상 쇼츠 소리") }
+    static var settingHint: String { bqCopy("말씀 쇼츠 영상을 소리와 함께 틀어요 · 끄면 소리 없이 재생돼요") }
     static let share = "공유하기"
     static let quiz = "퀴즈"
     static let quizDescription = "이 말씀 퀴즈로 풀어보기"

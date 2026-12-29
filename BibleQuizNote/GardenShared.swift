@@ -135,20 +135,25 @@ struct GardenDestination: View {
     let path: GardenPath
 
     var body: some View {
+        // 「웹으로」 돌린 화면은 탭 주소가 아니라 이 화면의 주소를 연다(AppSwitchGate)
+        screen.environment(\.bqWebPath, path.webPath)
+    }
+
+    @ViewBuilder private var screen: some View {
         switch path {
         case .list(let kind): GardenListView(kind: kind)
         case .stats: StatsView(embedded: true)
-        case .ranking: RankingView()
-        case .meadow: GardenMeadowView()
-        case .library(let shelf): LibraryView(startShelf: shelf)
-        case .course(let id): LibraryCourseView(id: id)
-        case .trial: LibraryTrialView()
-        case .cert: CertView()
-        case .journey(let id): JourneyView(id: id)
-        case .journal(let verseId): JournalView(verseId: verseId)
-        case .season(let id): SeasonDetailView(id: id)
-        case .advent: SeasonAdventView()
-        case .decorShare(let token): DecorShareView(token: token)
+        case .ranking: RankingView().bqSwitch("ranking")
+        case .meadow: GardenMeadowView().bqSwitch("meadow")
+        case .library(let shelf): LibraryView(startShelf: shelf).bqSwitch("library")
+        case .course(let id): LibraryCourseView(id: id).bqSwitch("library")
+        case .trial: LibraryTrialView().bqSwitch("library")
+        case .cert: CertView().bqSwitch("cert")
+        case .journey(let id): JourneyView(id: id).bqSwitch("journey")
+        case .journal(let verseId): JournalView(verseId: verseId).bqSwitch("journal")
+        case .season(let id): SeasonDetailView(id: id).bqSwitch("seasons")
+        case .advent: SeasonAdventView().bqSwitch("seasons")
+        case .decorShare(let token): DecorShareView(token: token).bqSwitch("meadow")
         case .giftPass(let code, let ref): GardenGiftPassView(rawCode: code, ref: ref)
         case .chapter(let b, let c): GardenChapterHost(ref: ChapterRef(bookId: b, chapter: c))
         }

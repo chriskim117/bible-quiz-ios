@@ -41,8 +41,8 @@ struct MyGiftReply: Decodable, Equatable {
 enum MyGiftText {
     static let statusLabel = ["available": "전달 가능", "redeemed": "등록됨", "revoked": "취소", "expired": "기한 지남"]
     static let title = "🎁 내 선물권"
-    static let empty = "아직 구매한 선물권이 없어요."
-    static let failed = "선물권 목록을 불러오지 못했어요. "
+    static var empty: String { bqCopy("아직 구매한 선물권이 없어요.") }
+    static var failed: String { bqCopy("선물권 목록을 불러오지 못했어요. ") }
     static let retry = "다시 시도"
 
     static func status(_ p: MyGiftPass) -> String {

@@ -411,7 +411,7 @@ struct GoldenbellLobby: View {
         GroupCard {
             Text("진행자로 방 만들기").bold().frame(maxWidth: .infinity)
             // 손님이 누르면 서버가 「로그인이 필요해요」를 돌려주고 위쪽 안내로 보인다
-            Text("로그인한 회원이면 누구나 무료로 열 수 있어요")
+            Text(bqCopy("로그인한 회원이면 누구나 무료로 열 수 있어요"))
                 .font(.subheadline).foregroundStyle(Bq.muted).frame(maxWidth: .infinity)
             Toggle("이번 주 모임 목표 장에서만 출제", isOn: $useGoal).tint(Bq.accent)
             Button("새 골든벨 열기") { Task { await model.create(useGoal: useGoal) } }
@@ -483,7 +483,7 @@ struct GoldenbellRoomView: View {
         // 참가자가 다음 방을 여는 사람이 되게(2026-12-26, 웹·안드로이드와 같은 문구) — 긴 점수판 위에
         if gb?.stateValue == "ended", model.role == "player" {
             GroupCard("우리 모임에서도 열어 보세요") {
-                Text("로그인한 회원이면 누구나 무료로 방을 열 수 있어요. 참가자는 설치도 가입도 없이 휴대폰으로 들어와요.")
+                Text(bqCopy("로그인한 회원이면 누구나 무료로 방을 열 수 있어요. 참가자는 설치도 가입도 없이 휴대폰으로 들어와요."))
                 Button("골든벨 방 열기") { model.leave() }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("goldenbell.openOurs")

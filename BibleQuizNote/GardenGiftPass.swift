@@ -34,12 +34,12 @@ enum GiftPassText {
         return "\(a)-\(b)-\(c)"
     }
     static func valid(_ code: String) -> Bool { code.range(of: "^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$", options: .regularExpression) != nil }
-    static let messages = [
+    static var messages: [String: String] { [
         "REDEEMED": "이미 등록된 선물권이에요.",
         "REVOKED": "환불·취소된 선물권이라 등록할 수 없어요.",
         "EXPIRED": "등록 기한이 지난 선물권이에요.",
-        "NOT_FOUND": "선물권을 찾지 못했어요. 링크를 다시 확인해 주세요.",
-    ]
+        "NOT_FOUND": bqCopy("선물권을 찾지 못했어요. 링크를 다시 확인해 주세요."),
+    ] }
     static func statusText(_ s: String?) -> String {
         s == "redeemed" ? messages["REDEEMED"]! : s == "revoked" ? messages["REVOKED"]! : messages["EXPIRED"]!
     }
@@ -56,24 +56,24 @@ enum GiftPassText {
 
 enum RedeemText {
     /** 웹 INVITE_ERRORS + INVITE_ERRORS_CONSUMPTION(소비 전용) */
-    static let inviteErrors = [
-        "LOGIN_REQUIRED": "초대권 등록은 로그인한 뒤에 할 수 있어요.",
+    static var inviteErrors: [String: String] { [
+        "LOGIN_REQUIRED": bqCopy("초대권 등록은 로그인한 뒤에 할 수 있어요."),
         "CODE_INVALID": "코드 모양이 달라요. 받은 코드를 그대로 붙여 넣어 주세요(영문·숫자 12자).",
         "NOT_FOUND": "없는 코드예요. 코드를 준 곳에 다시 확인해 주세요.",
         "REDEEMED": "이미 사용된 코드예요. 다른 코드가 있으면 그걸 넣어 주세요.",
         "REVOKED": "회수된 코드예요. 코드를 준 곳에 문의해 주세요.",
         "EXPIRED": "등록 기한이 지난 코드예요. 새 코드를 받아 주세요.",
-        "INVITE_ALREADY_USED": "이미 초대권을 사용한 계정이에요. 초대권은 계정당 한 장이에요.",
+        "INVITE_ALREADY_USED": bqCopy("이미 초대권을 사용한 계정이에요. 초대권은 계정당 한 장이에요."),
         "RATE_LIMITED": "시도가 잦아요. 잠시 후 다시 시도해 주세요.",
-    ]
+    ] }
     /// 「내 이용권」 등록 카드 제목·선물권 설명·초대권 제목 — 안드로이드 NativeBillingScreen·NativeRedeem.kt 글자 그대로
     static let heading = "🎟️ 선물권·초대권 코드 등록"
-    static let giftHelp = "선물받은 구독 선물권 코드를 넣으면 구독 기간이 더해져요."
-    static let inviteHeading = "🎫 초대권 코드"
+    static var giftHelp: String { bqCopy("선물받은 구독 선물권 코드를 넣으면 구독 기간이 더해져요.") }
+    static var inviteHeading: String { bqCopy("🎫 초대권 코드") }
     static let giftLogin = "선물권 등록은 로그인 후 할 수 있어요"
-    static let giftFallback = "선물권을 등록하지 못했어요. 잠시 후 다시 시도해 주세요."
-    static let inviteFallback = "초대권을 등록하지 못했어요. 잠시 후 다시 시도해 주세요."
-    static let disconnected = "연결이 끊겨 등록을 확인하지 못했어요. 구독 상태를 확인한 뒤 다시 시도해 주세요."
+    static var giftFallback: String { bqCopy("선물권을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.") }
+    static var inviteFallback: String { bqCopy("초대권을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.") }
+    static var disconnected: String { bqCopy("연결이 끊겨 등록을 확인하지 못했어요. 구독 상태를 확인한 뒤 다시 시도해 주세요.") }
     /** 웹 onChange — toUpperCase().slice(0, 14) */
     static func input(_ raw: String) -> String { String(raw.uppercased().prefix(14)) }
     static func giftOk(_ days: Int?, _ next: String?) -> String { "선물권이 등록됐어요! \(days ?? 0)일의 구독이 더해졌어요 🌿\(nextChargeLine(next))" }
@@ -164,7 +164,7 @@ struct GardenGiftPassView: View {
                     Text(GiftPassText.messages["NOT_FOUND"]!).font(.body).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.center)
                     GardenTextLink(title: "성경 퀴즈 노트로 가기") { go("/") }
                 } else if model.failed {
-                    Text(model.error ?? "선물권을 불러오지 못했어요.").font(.body).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.center)
+                    Text(model.error ?? bqCopy("선물권을 불러오지 못했어요.")).font(.body).foregroundStyle(Bq.accentStrong).multilineTextAlignment(.center)
                     Button("다시 시도") { Task { await model.load() } }.buttonStyle(SecondaryButtonStyle())
                 } else if let v = model.info {
                     card(v)
@@ -317,7 +317,7 @@ struct GardenRedeemFields: View {
             Divider().padding(.top, 10)
             Text(RedeemText.inviteHeading).font(GardenStyle.h2).foregroundStyle(Bq.accentStrong).accessibilityAddTraits(.isHeader)
                 .padding(.top, 6)
-            (Text("교회·운영자에게 받은 초대권 코드를 넣으면 체험 기간이 열려요. ") + Text("과금이 없고 결제창도 열리지 않아요.").bold() + Text(" 초대권은 계정당 한 장이에요."))
+            (Text(bqCopy("교회·운영자에게 받은 초대권 코드를 넣으면 체험 기간이 열려요. ")) + Text("과금이 없고 결제창도 열리지 않아요.").bold() + Text(bqCopy(" 초대권은 계정당 한 장이에요.")))
                 .font(.body).foregroundColor(Bq.muted)
             HStack(spacing: 8) {
                 codeField("초대권 코드", text: Binding(get: { model.inviteCode }, set: { if !model.inviteBusy { model.inviteCode = RedeemText.input($0); model.inviteMessage = nil } }))

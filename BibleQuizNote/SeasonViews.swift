@@ -216,7 +216,7 @@ struct SeasonVerseRow: View {
             }
             .padding(.vertical, 4)
         } else {
-            Text("\(label) · " + (opened ? "말씀을 불러오지 못했어요" : "아직 열리지 않았어요")).font(.footnote).foregroundStyle(Bq.muted)
+            Text("\(label) · " + (opened ? "말씀을 불러오지 못했어요" : bqCopy("아직 열리지 않았어요"))).font(.footnote).foregroundStyle(Bq.muted)
         }
     }
 }

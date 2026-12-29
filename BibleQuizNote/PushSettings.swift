@@ -60,7 +60,7 @@ enum PushCopy {
         if ui.loading { return "알림을 받을 수 있는지 확인하는 중이에요." }
         if ui.failed { return "알림 상태를 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요." }
         guard let server = ui.server else { return "알림을 받을 수 있는지 확인하는 중이에요." }
-        if !server.enabled { return "알림 기능이 아직 서버에 준비되지 않았어요. 준비되면 이 자리에서 켤 수 있어요." }
+        if !server.enabled { return bqCopy("알림 기능이 아직 서버에 준비되지 않았어요. 준비되면 이 자리에서 켤 수 있어요.") }
         if ui.permission == .denied { return "휴대폰에서 알림이 차단되어 이 기기로 받을 수 없어요." }
         if server.subscribed { return "알림이 켜져 있어요. 물 줄 때가 되면 이 기기로 알려드려요." }
         return "알림을 켜면 물 줄 때가 되었을 때 알려드려요."
