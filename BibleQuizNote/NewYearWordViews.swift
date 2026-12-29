@@ -81,7 +81,7 @@ struct NewYearWordHomeBanner: View {
                     .frame(width: 46, height: 82)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("나의 \(NewYearWordRules.year) 말씀 · \(w.ref)")
+                    Text(verbatim: "나의 \(NewYearWordRules.year) 말씀 · \(w.ref)")
                         .font(.system(size: 12, weight: .bold)).foregroundColor(NewYearWordPalette.gold).lineLimit(1)
                     Text(w.text)
                         .font(NewYearWordFont.serif(15)).foregroundColor(NewYearWordPalette.ivory)
@@ -116,7 +116,7 @@ struct NewYearWordHomeBanner: View {
     }
 
     private var title: some View {
-        Text("\(NewYearWordRules.year) 나의 말씀 뽑기")
+        Text(verbatim: "\(NewYearWordRules.year) 나의 말씀 뽑기")
             .font(NewYearWordFont.serif(20, bold: true)).foregroundColor(NewYearWordPalette.ivory)
             .lineLimit(1).minimumScaleFactor(0.8)
     }

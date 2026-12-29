@@ -286,7 +286,7 @@ struct StatsCalendar: View {
                     .font(.body.weight(.bold))
                 Spacer(minLength: 0)
                 arrow("‹", "이전 달", enabled: true) { ym = shift(-1) }
-                Text("\(year)년 \(month)월").font(.callout.weight(.semibold)).foregroundStyle(Bq.body).frame(minWidth: 80)
+                Text(verbatim: "\(year)년 \(month)월").font(.callout.weight(.semibold)).foregroundStyle(Bq.body).frame(minWidth: 80)
                 arrow("›", "다음 달", enabled: !current) { ym = shift(1) }
             }
             HStack(spacing: 0) {
