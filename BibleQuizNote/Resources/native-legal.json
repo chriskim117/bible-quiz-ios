@@ -9,7 +9,7 @@
   "sources": {
     "app/licenses/page.tsx": "3543fc5c32942d61dd989bc99ec84996fd4f57e43cd53723c30a88923e819d37",
     "app/privacy/page.tsx": "e22b4f6d7cf568311770b8d8603264dba08d4e16ea3e6afad269f9ef1f29e698",
-    "app/refund-policy/page.tsx": "978a4166f3a41501284764c23f41858832abe730e23884678b696053b9beb6d9",
+    "app/refund-policy/page.tsx": "a310940e37496edf37ead6d071f62fc1eac449263b215bb9f55bac4dff67cdb1",
     "app/terms/page.tsx": "0276da01229747430dfa59c9da0de02ff21db116f4abdd58d16a005098cf8e76",
     "components/BibleCopyrightNotice.tsx": "b74cbdeaa178831526f5753ee5328bd852d7fe2c45d27150ec58b4e3a2a4373d",
     "components/DocIndex.tsx": "e81f649558e52902e5f5043db44128994b24363450e1183bc72a1029854cd6d6",
