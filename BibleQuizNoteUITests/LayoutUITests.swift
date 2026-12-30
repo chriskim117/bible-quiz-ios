@@ -143,7 +143,7 @@ final class LayoutUITests: XCTestCase {
         // 심은 말씀이 있는 정원은 길다 — 「단계별로 보기」는 믿음의 나무 다음(아래쪽)이라 끝까지 내린다
         let garden = open("member-garden", Self.member + ["-startTab", "garden"], scrolls: 12)
         XCTAssertTrue(garden.staticTexts["단계별로 보기"].exists, "심은 말씀이 있는 정원에 「단계별로 보기」 카드가 없다")
-        open("member-group", Self.member + ["-startTab", "group"])
+        for (name, extra) in [("member-group", []), ("member-xl-group", ["-textScale", "xlarge"])] { checkGroup(name, extra) }
         for (name, path) in [("meadow", "/meadow"), ("stats", "/stats"), ("ranking", "/ranking"), ("cert", "/cert"), ("library", "/library")] {
             open("member-garden-\(name)", Self.member + ["-startTab", "garden", "-gardenPath", path])
         }
@@ -151,6 +151,43 @@ final class LayoutUITests: XCTestCase {
             open("member-common-\(name)", Self.member + ["-startTab", "home", "-openPath", path], settle: 8, scrolls: 3)
         }
         open("member-xl-meadow", Self.member + ["-startTab", "garden", "-gardenPath", "/meadow", "-textScale", "xlarge"])
+    }
+
+    /// 모임 첫 화면(12-30) — 인원, 게시판 알림 한 줄과 창, 끈 게시판의 「꺼짐」, 긴 닉네임이 든 숲
+    private func checkGroup(_ name: String, _ extra: [String]) {
+        let app = open(name, Self.member + ["-startTab", "group"] + extra, scrolls: 0)
+        XCTAssertTrue(app.staticTexts["리더 1명 · 조원 2 / 8명"].waitForExistence(timeout: 10), "모임 인원이 없다")
+        let row = app.buttons["group.boardPush"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "「게시판 알림」 줄이 없다")
+        XCTAssertTrue(row.label.contains("5개 중 4개 받는 중"), row.label)
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(app.switches["group.boardPush.all"].waitForExistence(timeout: 5), "「게시판 알림」 창이 열리지 않았다")
+        sleep(1)
+        XCTAssertEqual(app.switches["group.boardPush.discussion"].value as? String, "0")
+        XCTAssertEqual(app.switches["group.boardPush.prayer"].value as? String, "1")
+        sweep(app, "\(name)-push", scrolls: 2)
+        app.buttons["group.boardPush.close"].tap()
+        sleep(1)
+        let forest = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "우리 모임 숲")).firstMatch
+        for _ in 0..<12 where !(forest.exists && forest.isHittable) { app.swipeUp() }
+        if forest.exists && forest.isHittable { forest.tap(); sleep(1) } else { XCTFail("모임 숲 칸이 없다") }
+        sweep(app, "\(name)-forest", scrolls: 2)
+        for _ in 0..<16 { app.swipeDown() }
+        sweep(app, "\(name)-all", scrolls: 8)
+        app.terminate()
+    }
+
+    /// 목사님 줄(12-30) — 성경 인물과 같은 화살표
+    private func checkPastorStrip(_ app: XCUIApplication, _ scale: String) {
+        let next = app.buttons["together.authors.next"], back = app.buttons["together.authors.back"]
+        guard next.waitForExistence(timeout: 10) else { XCTFail("목사님이 한 화면을 넘는데 화살표가 없다"); return }
+        XCTAssertTrue(app.staticTexts["목사님 5명"].exists)
+        XCTAssertTrue(next.isEnabled); XCTAssertFalse(back.isEnabled)
+        for _ in 0..<3 where next.isEnabled { next.tap(); sleep(1) }
+        XCTAssertFalse(next.isEnabled, "끝까지 갔는데 다음 화살표가 켜져 있다"); XCTAssertTrue(back.isEnabled)
+        XCTAssertTrue(app.buttons["together.author.tg_ps-5"].isHittable, "마지막 목사님이 보이지 않는다")
+        sweep(app, "member-pastors-last-\(scale)", scrolls: 0)
     }
 
     /// 성경 인물 줄(12-28 시안 C) — 「인물 10명」과 화살표. 처음에는 오른쪽만, 끝까지 가면 왼쪽만 눌린다
@@ -324,6 +361,7 @@ final class LayoutUITests: XCTestCase {
                 sleep(5)
                 sweep(app, "member-together-\(scale)", scrolls: 3)
                 for _ in 0..<4 { app.swipeDown() }
+                checkPastorStrip(app, scale)
                 checkFigureStrip(app, scale)
             }
             app.terminate()

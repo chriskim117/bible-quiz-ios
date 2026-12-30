@@ -11,6 +11,8 @@ final class GroupHomeModel: ObservableObject {
     @Published var notice: String?
     @Published var busy = false
     @Published var createError: String?
+    /// 게시판별 알림 저장에 실패했다(12-30)
+    @Published var boardPushFailed = false
     @Published var rotated: GroupRotateReply?
     @Published var books: [BookPublic] = []
     /// 모임이 있어도 「모임 추가」(만들기·초대 안내)를 펼쳤는가
@@ -63,6 +65,48 @@ final class GroupHomeModel: ObservableObject {
         if s != nil, key == snapshotKey, let owner = snapshotOwner, case .ok(_, let data) = r {
             ScreenSnapshotStore.shared.put(owner: owner, key: key, data: data)
         }
+    }
+
+    /// 게시판별 알림 저장 — 시험은 가짜로 바꾼다. 대상 모임은 GroupApi 가 싣는 x-bq-group
+    var sendBoardPush: ([String: Bool]) async -> ApiResult = { await GroupApi.send(GroupBoardPushText.path, method: "PUT", body: GroupBoardPushText.body($0)) }
+    private var pushQueue: Task<Void, Never>?
+    private var pushPending = 0
+
+    private func editBoardPush(_ groupId: String?, _ f: (GroupBoardPush) -> GroupBoardPush) {
+        // 저장하는 사이 모임을 바꿨으면 다른 모임의 값을 건드리지 않는다
+        guard var s = status, var g = s.group, g.id == groupId, let p = g.boardPush else { return }
+        g.boardPush = f(p); s.group = g; status = s
+    }
+
+    /// 누르는 즉시 바꾸고 차례대로 저장한다. 실패하면 그때 바꾼 칸만 되돌린다
+    @discardableResult
+    func setBoardPush(_ change: [String: Bool]) -> Task<Void, Never>? {
+        guard let g = status?.group, let now = g.boardPush else { return nil }
+        let before = Dictionary(uniqueKeysWithValues: change.keys.map { ($0, now[$0] ?? true) })
+        editBoardPush(g.id) { $0.with(change) }
+        boardPushFailed = false
+        pushPending += 1
+        let prev = pushQueue
+        let task = Task { [weak self] in
+            await prev?.value
+            guard let self else { return }
+            // 서버의 쓰기 한도는 초당 한 번이다 — 두 칸을 잇달아 누르면 뒤의 것이 429 다. 처리 전에 거절된 것이라 잠깐 뒤 다시 보낸다
+            var r = await self.sendBoardPush(change)
+            for _ in 0..<3 {
+                guard case .http(429, _) = r else { break }
+                try? await Task.sleep(nanoseconds: 1_100_000_000)
+                r = await self.sendBoardPush(change)
+            }
+            self.pushPending -= 1
+            if GroupApi.isOk(r), let saved = GroupApi.decode(GroupBoardPushReply.self, r)?.boards {
+                if self.pushPending == 0 { self.editBoardPush(g.id) { _ in saved } } // 뒤에 누른 것이 남았으면 덮지 않는다
+            } else {
+                self.editBoardPush(g.id) { $0.with(before) }
+                self.boardPushFailed = true
+            }
+        }
+        pushQueue = task
+        return task
     }
 
     /// 초대 링크(/group?join=코드)로 합류 — 웹과 같은 문장
@@ -260,6 +304,7 @@ struct GroupHomeView: View {
         }
         .environment(\.groupPush, { path.append($0) })
         .environment(\.groupGo, go)
+        .environment(\.groupBoardPush, model.status?.group?.boardPush)
         .task { await model.start() }
         // 게시판 칸 「(글 수) N」 — 진입·복귀·모임 바꿈 때 다시 받는다
         .task(id: "\(model.generation):\(model.status?.selectedGroupId ?? "")") { await GroupBoardBadges.shared.refresh(force: true) }
@@ -320,7 +365,7 @@ struct GroupHomeView: View {
         }
         if let s = model.status, s.loggedIn == true, let groups = s.groups, !groups.isEmpty {
             // 내 모임 고르기(2026-11-26) — 종이 대표 카드 안에 「내 모임 n / N」·이름·조원 이니셜·모임 바꾸기·「＋ 모임 추가」
-            GroupHeroCard(status: s, groups: groups, adding: model.adding,
+            GroupHeroCard(model: model, status: s, groups: groups, adding: model.adding,
                           pick: { id in Task { await model.pick(id) } },
                           toggleAdding: { model.adding.toggle(); model.createError = nil })
             Text(GroupText.limitLine(limit: s.groupLimit ?? 3, count: groups.count)).font(.subheadline).foregroundStyle(Bq.muted)
@@ -402,7 +447,7 @@ struct GroupHomeView: View {
     /// 공유 게시판(2026-12-09, GroupNews.swift) — 12-10 사용자: 「이번 주 모임」과 「큐티 나눔」 사이에 놓는다(GroupWeeklySection 이 꽂는다)
     private var newsFold: AnyView {
         AnyView(GroupFold(title: GroupNewsText.title, hint: GroupNewsText.hint(newsCount), open: $newsOpen, board: "news") {
-            GroupNewsView { newsCount = $0; Task { await GroupBoardBadges.shared.refresh() } }.bqSwitchNote("groupPosts")
+            GroupNewsView(pushElsewhere: model.status?.group?.boardPush != nil) { newsCount = $0; Task { await GroupBoardBadges.shared.refresh() } }.bqSwitchNote("groupPosts")
         })
     }
 
@@ -411,7 +456,7 @@ struct GroupHomeView: View {
         GroupWeeklySection(role: "leader", goal: g.goal, memberCount: memberCount(g), afterMeeting: newsFold)
         GroupCard {
             Text(g.name).font(Bq.display(19, relativeTo: .headline)).bold()
-            Text("조원 \(g.members?.count ?? 0) / \(g.maxMembers ?? 0)명").font(.subheadline).foregroundStyle(Bq.muted)
+            Text(GroupBoardPushText.headcount(members: g.members?.count ?? 0, capacity: g.maxMembers)).font(.subheadline).foregroundStyle(Bq.muted)
             if let cap = g.maxMembers {
                 GroupCapacityEditor(current: g.members?.count ?? 0, maxMembers: cap) { await model.load() }
                     .id("\(g.id ?? ""):\(cap)")
@@ -500,6 +545,7 @@ struct GroupHomeView: View {
 
 /// 모임 탭의 대표 카드(확정안) — 평범한 종이 카드에 모임 이름만 색을 넣는다(12-22 사용자 정정). 받은 데이터만 그린다(조원 이니셜은 명단이 있을 때만).
 private struct GroupHeroCard: View {
+    let model: GroupHomeModel
     let status: GroupStatus
     let groups: [GroupTab]
     let adding: Bool
@@ -539,6 +585,12 @@ private struct GroupHeroCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
+            // 인원 — 리더·조원 모두 본다(12-30). 정원은 리더를 뺀 수라 둘을 나눠 적는다
+            if !adding, let n = status.group?.memberCount {
+                Text(GroupBoardPushText.headcount(members: n - 1, capacity: status.group?.capacity))
+                    .font(.subheadline).foregroundStyle(Bq.muted)
+                    .accessibilityIdentifier("group.headcount")
+            }
             if !adding, let members = status.group?.members, !members.isEmpty {
                 HStack(spacing: -8) {
                     ForEach(Array(members.prefix(4).enumerated()), id: \.offset) { i, m in
@@ -570,6 +622,9 @@ private struct GroupHeroCard: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("내 모임 고르기")
+            }
+            if !adding, let g = status.group, let push = g.boardPush {
+                GroupBoardPushRow(groupName: g.name, model: model, value: push).id(g.id ?? g.name)
             }
         }
         .padding(18)
@@ -605,18 +660,14 @@ private struct GroupLoginSheet: View {
 struct GroupMemberName: View {
     let nickname: String
     var isSelf = false
-    var suffix = ""
     let open: (String) -> Void
 
     var body: some View {
         if isSelf {
-            Text(nickname + suffix).foregroundStyle(Bq.title).lineLimit(1)
+            Text(nickname).foregroundStyle(Bq.title).lineLimit(1)
         } else {
             Button { open(nickname) } label: {
-                HStack(spacing: 0) {
-                    Text(nickname).underline(pattern: .dot).lineLimit(1)
-                    if !suffix.isEmpty { Text(suffix) }
-                }
+                Text(nickname).underline(pattern: .dot).lineLimit(1)
                 .foregroundStyle(Bq.title)
                 .frame(minHeight: 44)
             }
@@ -676,8 +727,9 @@ struct GroupProgressSection: View {
                     if i > 0 { Divider() }
                     HStack(spacing: 6) {
                         Text(GroupText.progressIcon(r))
-                        GroupMemberName(nickname: r.nickname, isSelf: r.isMe == true,
-                                        suffix: (r.role == "leader" ? " 리더" : "") + (r.isMe == true ? " 나" : ""), open: open)
+                        GroupMemberName(nickname: r.nickname, isSelf: r.isMe == true, open: open)
+                        if r.role == "leader" { GroupRoleBadge(text: "리더") }
+                        if r.isMe == true { GroupRoleBadge(text: "나") }
                         Spacer()
                         Text((p.goalLabel != nil && (r.goalVerses ?? 0) > 0 ? "\(r.goalVerses ?? 0)절 · " : "") + GroupText.quietLabel(r.quietDays))
                             .font(.subheadline).foregroundStyle(Bq.muted)
@@ -724,7 +776,9 @@ struct GroupForestSection: View {
                 ForEach(Array(forest.dropFirst(pg * size).prefix(size).enumerated()), id: \.offset) { _, t in
                     VStack(spacing: 2) {
                         Text(GroupText.treeIcon(t)).font(.system(size: 26))
-                        GroupMemberName(nickname: t.nickname, isSelf: t.isMe == true, suffix: t.role == "leader" ? " 리더" : "", open: open)
+                        // 이름은 한 줄(넘치면 …), 「리더」는 그 아래 줄 — 좁은 칸에서 꺾이지 않게(12-30)
+                        GroupMemberName(nickname: t.nickname, isSelf: t.isMe == true, open: open)
+                        if t.role == "leader" { GroupRoleBadge(text: "리더") }
                         Text(t.isMe == true ? "이번 달 \(t.monthActiveVerses ?? 0)구절 · 🍎\(t.fruits ?? 0)" + ((t.monthDawnDays ?? 0) > 0 ? " · 🌅\(t.monthDawnDays ?? 0)" : "") : "함께 자라는 중")
                             .font(.caption).multilineTextAlignment(.center).foregroundStyle(Bq.muted)
                     }

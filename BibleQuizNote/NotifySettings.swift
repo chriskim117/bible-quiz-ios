@@ -86,7 +86,7 @@ enum NotifyCopy {
     static let groupTitle = "모임·친구 소식"
     static let groupBody = "암송 부탁, 내 암송을 들어줌, 모임·골든벨 시작, 초장 소식"
     static let groupPostTitle = "모임 새 글"
-    static let groupPostBody = "내가 속한 모임 게시판에 새 글이 올라오면 알려 드려요. 내가 쓴 글은 알리지 않아요."
+    static let groupPostBody = "내가 속한 모임 게시판의 새 글과 내 글에 달린 답을 알려 드려요. 모임마다 게시판별로 고를 수 있어요."
 
     static let saveFailed = "저장하지 못했어요. 기존 설정을 유지했으니 다시 시도해 주세요."
     static let dailyTitle = "오늘의 퀴즈 받기"

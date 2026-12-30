@@ -84,6 +84,10 @@ struct GroupInfo: Decodable, Equatable {
     var maxMembers: Int?
     /// 이 모임 인원(리더 포함) — 조원도 받는다(12-11). 옛 서버면 없다 → 명단+1
     var memberCount: Int?
+    /// 조원 정원(리더 제외) — 조원도 받는다(12-30)
+    var capacity: Int?
+    /// 게시판별 알림(12-30) — 옛 서버면 없다 → 한 줄을 숨기고 공유 게시판의 종 단추를 보인다
+    var boardPush: GroupBoardPush?
     var members: [GroupMemberRow]?
     var leaderNickname: String?
     var forest: [GroupForestTree]?

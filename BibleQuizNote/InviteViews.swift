@@ -144,7 +144,7 @@ struct InviteJoinView: View {
                         .accessibilityAddTraits(.isHeader)
                     GroupCard {
                         HStack {
-                            Text("리더 \(p.leaderNickname ?? "") · 조원 \(p.members ?? 0)명").font(.subheadline)
+                            Text("리더 \(p.leaderNickname ?? "") · 조원 \(p.members ?? 0)\((p.maxMembers ?? 0) > 0 ? " / \(p.maxMembers ?? 0)" : "")명").font(.subheadline)
                             Spacer()
                             Text(InviteText.badge(p)).font(.subheadline.bold()).padding(.horizontal, 10).padding(.vertical, 4)
                                 .background(Bq.softPanel, in: Capsule())

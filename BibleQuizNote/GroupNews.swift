@@ -379,6 +379,8 @@ final class GroupNewsModel: ObservableObject {
 
 /// 접힘 칸 안의 내용 — 열 때만 그려지고 그때 첫 쪽을 읽는다
 struct GroupNewsView: View {
+    /// 모임 첫 화면의 「게시판 알림」이 공유 게시판까지 맡는가(옛 서버면 false)
+    var pushElsewhere = false
     let onCount: (Int?) -> Void
     @StateObject private var model = GroupNewsModel()
     @State private var text = ""
@@ -396,7 +398,8 @@ struct GroupNewsView: View {
                 }
             } else {
                 // 알림 띠는 작성 칸 위(안드로이드 GroupNews: 실패 → 안내 → 작성 칸 → 목록)
-                pushRow
+                // 이름 카드의 「게시판 알림」이 이 게시판까지 맡으면(12-30) 종 단추를 그리지 않는다
+                if !pushElsewhere { pushRow }
                 if model.failed { Text(GroupNewsText.failed).font(.subheadline).foregroundStyle(Bq.muted) }
                 if let n = model.notice { Text(n).font(.subheadline).foregroundStyle(Bq.muted).accessibilityIdentifier("group.news.notice.text") }
                 composer

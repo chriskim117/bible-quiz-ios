@@ -277,6 +277,7 @@ struct GroupFold<Content: View>: View {
                                 BqBadge(text: "\(count)", tone: badges.unread(board) ? .bloom : .plain)
                                 if badges.unread(board) { GroupNewBadge() }
                             }
+                            GroupBoardPushOff(board: board)
                         }
                         if let hint { Text(hint).font(.subheadline).foregroundStyle(Bq.muted).multilineTextAlignment(.leading) }
                     }

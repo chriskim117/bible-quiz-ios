@@ -468,6 +468,9 @@ enum TogetherCopy {
     static let figuresBack = "이전 인물 보기"
     static let figuresNext = "다음 인물 보기"
     static func figureCount(_ n: Int) -> String { "인물 \(n)명" }
+    static let pastorsBack = "이전 목사님 보기"
+    static let pastorsNext = "다음 목사님 보기"
+    static func pastorCount(_ n: Int) -> String { "목사님 \(n)명" }
     static let figuresEmpty = "성경 인물 이야기를 준비하고 있어요."
 
     /// 하루 3편 안내 — 구독자(무제한)·인물 이야기(quota 없음)는 그리지 않는다

@@ -19,7 +19,7 @@
     "lib/business-info.ts": "1eaee158b7d82f9cc73e0edfbe4ec7aa544c275f275541dfa9be953983098548",
     "lib/constants.ts": "94bd8614110e2bc9ad45d20307127d679c363274d9b82eba3bb910dc56601920",
     "lib/distribution.ts": "e00255526f5fcf5a52e657c709ea535b398e09fa2e3f99ce9fff00eeeb3541da",
-    "lib/help-content.ts": "57f70c91c5b57c33720866b1a3a746fa12528153983dd74bad4048f95c9c25e9",
+    "lib/help-content.ts": "e3b8c8fce2f6dc3fa440796a995b147b9e3c92513578c156211505ddbef660b2",
     "lib/page-metadata.ts": "147afec4977e69c6b976a7bfb35d8f808062aa6a3254b59357229cb263442c57",
     "lib/payment/annual-refund.ts": "36a9e7d40fb918a9fd93b20bf9d9d54892d3c0e6bef9f2e2bfe5d1bf979d60f5",
     "lib/payment/order-kind.ts": "b8c5cac5bb46be598c34fc0dd0e3a5a36b6e2780f6545c5ed917e25a7e37b32f",
@@ -5898,7 +5898,15 @@
           "tag": "li",
           "runs": [
             {
-              "text": "공유 게시판에 새 글이 올라오면 모임 사람들에게 새 글 알림이 가요(내가 쓴 글은 알리지 않아요). 끄는 곳은 두 곳이에요 — 그 모임만 끄려면 공유 게시판 위의 「🔔 새 글 알림 켜짐」 단추를 누르고, 모든 모임을 한꺼번에 끄려면 설정 > 알림에서 「모임 새 글」을 꺼요."
+              "text": "공유 게시판·나눔 게시판·기도 제목·구절 토론에 새 글이 올라오면 모임 사람들에게 알림이 가요. 내 질문이나 내가 연 토론에 달린 답은 나에게만 와요. 글 내용은 알림에 보이지 않고, 내가 쓴 글은 알리지 않아요."
+            }
+          ]
+        },
+        {
+          "tag": "li",
+          "runs": [
+            {
+              "text": "모임 알림은 모임 화면 위 「게시판 알림」에서 게시판마다, 또는 한꺼번에 켜고 꺼요(그 모임에만 적용돼요. 이 칸이 없는 앱에서는 공유 게시판 위의 「🔔 새 글 알림 켜짐」 단추로 그 모임 알림을 모두 끌 수 있어요). 모든 모임을 한꺼번에 끄려면 설정 > 알림에서 「모임 새 글」을 꺼요."
             }
           ]
         },

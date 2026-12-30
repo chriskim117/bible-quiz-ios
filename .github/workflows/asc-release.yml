@@ -32,6 +32,9 @@ on:
       review_path_hold:
         description: "yes 면 심사 메모의 데모 계정 경로를 「로그인」 제목 길게 누르기로(1.1.36~)"
         required: false
+      review_note_ops:
+        description: "yes 면 심사 메모 끝에 운영 스위치·앱 안 웹 화면 설명을 더한다(1.2.11~, 이미 있으면 그대로)"
+        required: false
 
 jobs:
   run:
@@ -53,5 +56,6 @@ jobs:
           APP_NAME: ${{ inputs.app_name }}
           SUBTITLE: ${{ inputs.subtitle }}
           REVIEW_PATH_HOLD: ${{ inputs.review_path_hold }}
+          REVIEW_NOTE_OPS: ${{ inputs.review_note_ops }}
           STORE_LISTING: ${{ inputs.store_listing }}
         run: python3 scripts/asc_release.py

@@ -27,6 +27,14 @@ STORE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "stor
 SHOT_TYPE = os.environ.get("SHOT_TYPE", "APP_IPHONE_67").strip()
 RELEASE_TYPE = os.environ.get("RELEASE_TYPE", "AFTER_APPROVAL").strip()
 # 심사 메모의 데모 계정 경로를 「로그인」 제목 길게 누르기로 바꾼다(1.1.36~, 2026-12-15 — 「결제 심사용 로그인」 줄을 화면에서 없앴다)
+# 운영 스위치·앱 안 웹 화면을 심사 메모 끝에 밝혀 적는다(1.2.11~, 애플 2.5.19 — 문서에 없는 기능 금지). 이미 있으면 그대로 둔다
+REVIEW_NOTE_OPS = os.environ.get("REVIEW_NOTE_OPS", "").strip() == "yes"
+OPS_NOTE_TITLE = "Operational switches (since 1.2.11):"
+OPS_NOTE = OPS_NOTE_TITLE + (
+    " during an outage we can temporarily pause an individual feature that is already in this build (for example shorts, groups or narration) from our server; "
+    "the screen then shows \"잠시 쉬고 있어요\" (temporarily paused), or the related button or home card is hidden. "
+    "Some content screens can also be shown as our own website (play.biblequiznote.com) inside the app, and home cards and short texts can be updated from our server. "
+    "No executable code is downloaded and no feature is hidden from review: all switches are on (nothing is paused) during review.")
 REVIEW_PATH_HOLD = os.environ.get("REVIEW_PATH_HOLD", "").strip() == "yes"
 # 옛 문장 → 새 문장. 옛 문장이 메모에 정확히 하나씩 있어야만 바꾼다 — 없으면 아무것도 고치지 않고 멈춘다(사람이 확인)
 REVIEW_PATH_SWAPS = [
@@ -155,6 +163,8 @@ def prepare():
             print(f"{'·'.join(attrs)} 넣음({l['attributes']['locale']})")
     if REVIEW_PATH_HOLD:
         swap_review_path(v["id"])
+    if REVIEW_NOTE_OPS:
+        add_ops_note(v["id"])
     if STORE_LISTING:
         store_listing(v["id"])
     if APP_NAME or SUBTITLE:
@@ -260,6 +270,21 @@ def review_notes(vid):
     r = call("GET", f"/v1/appStoreVersions/{vid}/appStoreReviewDetail", ok_missing=True)
     d = (r or {}).get("data")
     return (d["id"], d["attributes"].get("notes") or "") if d else (None, None)
+
+
+def add_ops_note(vid):
+    rid, notes = review_notes(vid)
+    if not rid:
+        sys.exit("이 버전에 심사 정보(App Review Information)가 아직 없다 — ASC 화면에서 한 번 열어 이전 값을 채운 뒤 다시")
+    if OPS_NOTE_TITLE in notes:
+        print("심사 메모: 운영 스위치 문단이 이미 있다"); return
+    new = (notes.rstrip() + "\n\n" + OPS_NOTE).strip()
+    if len(new) > 4000:
+        sys.exit(f"심사 메모가 {len(new)}자 — 4000자를 넘는다. 고치지 않고 멈춘다")
+    call("PATCH", f"/v1/appStoreReviewDetails/{rid}", {"data": {"type": "appStoreReviewDetails", "id": rid, "attributes": {"notes": new}}})
+    if review_notes(vid)[1].strip() != new:
+        sys.exit("심사 메모를 다시 읽었더니 보낸 값과 다르다 — 멈춘다")
+    print(f"심사 메모: 운영 스위치 문단을 더함({len(notes)}자 → {len(new)}자, 다시 읽어 확인)")
 
 
 def swap_review_path(vid):

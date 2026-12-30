@@ -416,8 +416,9 @@ struct TogetherPastorList: View {
         let authors = data.authors ?? []
         if TogetherCopy.beta(data.synthetic) { TogetherBetaStrip(text: TogetherCopy.betaColumns) }
         if !authors.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+            // 성경 인물과 같은 줄 — 「목사님 N명」과 화살표(12-30 사용자)
+            TogetherFaceStrip(title: TogetherCopy.pastorCount(authors.count), backLabel: TogetherCopy.pastorsBack, nextLabel: TogetherCopy.pastorsNext,
+                              identifier: "together.authors", ids: authors.map(\.id), cell: 84) {
                     ForEach(authors) { a in
                         NavigationLink(value: TogetherRoute.author(a.id)) {
                             VStack(spacing: 4) {
@@ -435,11 +436,9 @@ struct TogetherPastorList: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(a.displayName) 칼럼 보기")
                         .accessibilityIdentifier("together.author.\(a.id)")
+                        .id(a.id)
                     }
-                }
-                .padding(.vertical, 2)
             }
-            .accessibilityIdentifier("together.authors")
         }
         if let line = TogetherCopy.quotaLine(data.quota) {
             Text(line).font(.footnote).foregroundStyle(Bq.muted)
@@ -532,53 +531,41 @@ struct TogetherPastorList: View {
 
 // MARK: 성경 인물
 
-/// 인물 고르는 줄(2026-12-28 시안 C) — 「인물 N명」과 이전·다음 화살표를 얼굴 줄 위에 둔다. 얼굴 줄만 있을 때는 옆에 더 있다는
+/// 얼굴 고르는 줄의 틀(2026-12-28 시안 C, 12-30 부터 목사님 줄도 함께 쓴다) — 「인물 N명」과 이전·다음 화살표를 얼굴 줄 위에 둔다. 얼굴 줄만 있을 때는 옆에 더 있다는
 /// 표시가 없었다. 끝에 닿은 쪽 화살표는 흐려지고, 더 있는 쪽 가장자리는 흐리게 사라진다. 다 보이면 화살표를 두지 않는다.
-struct TogetherFigureStrip: View {
-    let figures: [TogetherAuthor]
-    let currentId: String
-    let pick: (String) -> Void
+struct TogetherFaceStrip<Faces: View>: View {
+    let title: String
+    let backLabel: String
+    let nextLabel: String
+    /// 줄의 이름표 — 화살표는 뒤에 .back/.next 가 붙는다
+    let identifier: String
+    let ids: [String]
+    var cell: CGFloat = TogetherFigureStrip.cell
+    @ViewBuilder let faces: () -> Faces
     /// 얼굴 줄(움직이는 쪽)과 보이는 틀의 왼쪽 끝 — 화면 전체 좌표. 차이가 지금까지 민 거리다
     @State private var contentX: CGFloat = 0
     @State private var viewX: CGFloat = 0
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var calm
 
-    /// 한 칸의 폭과 사이 — 화살표는 세 칸씩 옮긴다
-    static let cell: CGFloat = 72
-    static let gap: CGFloat = 14
-
-    /// 얼굴 줄 전체의 폭 — 칸이 고정폭이라 재지 않고 셈한다
-    static func contentWidth(_ count: Int) -> CGFloat { count > 0 ? CGFloat(count) * cell + CGFloat(count - 1) * gap : 0 }
-    /// 줄의 지금 자리로 어느 쪽에 더 있는지
-    static func edges(offset: CGFloat, content: CGFloat, width: CGFloat) -> (back: Bool, next: Bool) {
-        guard width > 0, content > width + 4 else { return (false, false) }
-        return (offset > 4, offset < content - width - 4)
-    }
-    /// 화살표를 누르면 왼쪽 끝에 올 칸 번호
-    static func target(offset: CGFloat, by step: Int, count: Int) -> Int {
-        let first = Int((max(0, offset) / (cell + gap)).rounded())
-        return min(max(0, first + step), max(0, count - 1))
-    }
-
     var body: some View {
         let offset = viewX - contentX
-        let edge = Self.edges(offset: offset, content: Self.contentWidth(figures.count), width: width)
+        let edge = TogetherFigureStrip.edges(offset: offset, content: TogetherFigureStrip.contentWidth(ids.count, cell: cell), width: width)
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(TogetherCopy.figureCount(figures.count)).font(.headline).foregroundStyle(Bq.title)
+                    Text(title).font(.headline).foregroundStyle(Bq.title)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     if edge.back || edge.next {
-                        arrow("chevron.left", TogetherCopy.figuresBack, "together.figures.back", edge.back) { move(proxy, offset, -3) }
-                        arrow("chevron.right", TogetherCopy.figuresNext, "together.figures.next", edge.next) { move(proxy, offset, 3) }
+                        arrow("chevron.left", backLabel, "\(identifier).back", edge.back) { move(proxy, offset, -3) }
+                        arrow("chevron.right", nextLabel, "\(identifier).next", edge.next) { move(proxy, offset, 3) }
                     }
                 }
                 .frame(minHeight: 44)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: Self.gap) {
-                        ForEach(figures) { f in face(f).id(f.id) }
+                    HStack(alignment: .top, spacing: TogetherFigureStrip.gap) {
+                        faces()
                     }
                     .padding(.vertical, 2)
                     // PreferenceKey 로 올려 보냈더니 스크롤 안의 값이 밖에 닿지 않아 화살표가 아예 안 떴다(12-28 CI, iOS 26.2) — 그 자리에서 바로 적는다
@@ -600,14 +587,14 @@ struct TogetherFigureStrip: View {
                         LinearGradient(colors: [.black, edge.next ? .clear : .black], startPoint: .leading, endPoint: .trailing).frame(width: 40)
                     }
                 }
-                .accessibilityIdentifier("together.figures")
+                .accessibilityIdentifier(identifier)
             }
         }
     }
 
     private func move(_ proxy: ScrollViewProxy, _ offset: CGFloat, _ step: Int) {
-        guard !figures.isEmpty else { return }
-        let id = figures[Self.target(offset: offset, by: step, count: figures.count)].id
+        guard !ids.isEmpty else { return }
+        let id = ids[TogetherFigureStrip.target(offset: offset, by: step, count: ids.count, cell: cell)]
         if calm { proxy.scrollTo(id, anchor: .leading) } else { withAnimation { proxy.scrollTo(id, anchor: .leading) } }
     }
 
@@ -624,6 +611,37 @@ struct TogetherFigureStrip: View {
         .disabled(!on)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
+    }
+}
+
+/// 성경 인물 고르는 줄
+struct TogetherFigureStrip: View {
+    let figures: [TogetherAuthor]
+    let currentId: String
+    let pick: (String) -> Void
+
+    /// 한 칸의 폭과 사이 — 화살표는 세 칸씩 옮긴다
+    static let cell: CGFloat = 72
+    static let gap: CGFloat = 14
+
+    /// 얼굴 줄 전체의 폭 — 칸이 고정폭이라 재지 않고 셈한다
+    static func contentWidth(_ count: Int, cell: CGFloat = TogetherFigureStrip.cell) -> CGFloat { count > 0 ? CGFloat(count) * cell + CGFloat(count - 1) * gap : 0 }
+    /// 줄의 지금 자리로 어느 쪽에 더 있는지
+    static func edges(offset: CGFloat, content: CGFloat, width: CGFloat) -> (back: Bool, next: Bool) {
+        guard width > 0, content > width + 4 else { return (false, false) }
+        return (offset > 4, offset < content - width - 4)
+    }
+    /// 화살표를 누르면 왼쪽 끝에 올 칸 번호
+    static func target(offset: CGFloat, by step: Int, count: Int, cell: CGFloat = TogetherFigureStrip.cell) -> Int {
+        let first = Int((max(0, offset) / (cell + gap)).rounded())
+        return min(max(0, first + step), max(0, count - 1))
+    }
+
+    var body: some View {
+        TogetherFaceStrip(title: TogetherCopy.figureCount(figures.count), backLabel: TogetherCopy.figuresBack, nextLabel: TogetherCopy.figuresNext,
+                          identifier: "together.figures", ids: figures.map(\.id)) {
+            ForEach(figures) { f in face(f).id(f.id) }
+        }
     }
 
     private func face(_ f: TogetherAuthor) -> some View {
