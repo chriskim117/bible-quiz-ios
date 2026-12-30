@@ -562,6 +562,30 @@ private struct GroupHeroCard: View {
     /// 이니셜 원 바탕 — 잎·블러시·라일락 옅은 색(라이트 값을 고정해 쓴다 — 다크 카드 위에서도 글자 대비가 유지된다)
     private static let dots: [(UInt32, UInt32)] = [(0xEEF2E7, 0x3A5036), (0xF7E7E5, 0x9B4F5B), (0xEFE9F3, 0x6C5A86), (0xFFFDF9, 0x3A5036)]
 
+    private var hasPush: Bool { !adding && status.group?.boardPush != nil }
+
+    @ViewBuilder private var people: some View {
+        // 인원 — 리더·조원 모두 본다(12-30). 정원은 리더를 뺀 수라 둘을 나눠 적는다
+        if !adding, let n = status.group?.memberCount {
+            Text(GroupBoardPushText.headcount(members: n - 1, capacity: status.group?.capacity))
+                .font(.subheadline).foregroundStyle(Bq.muted)
+                .accessibilityIdentifier("group.headcount")
+        }
+        if !adding, let members = status.group?.members, !members.isEmpty {
+            HStack(spacing: -8) {
+                ForEach(Array(members.prefix(4).enumerated()), id: \.offset) { i, m in
+                    let c = Self.dots[i % Self.dots.count]
+                    Text(String(m.nickname.prefix(1)))
+                        .font(.footnote.weight(.bold)).foregroundStyle(Bq.rgb(c.1))
+                        .frame(width: 30, height: 30)
+                        .background(Bq.rgb(c.0), in: Circle())
+                        .overlay(Circle().stroke(Bq.card, lineWidth: 2))
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
@@ -588,24 +612,13 @@ private struct GroupHeroCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
-            // 인원 — 리더·조원 모두 본다(12-30). 정원은 리더를 뺀 수라 둘을 나눠 적는다
-            if !adding, let n = status.group?.memberCount {
-                Text(GroupBoardPushText.headcount(members: n - 1, capacity: status.group?.capacity))
-                    .font(.subheadline).foregroundStyle(Bq.muted)
-                    .accessibilityIdentifier("group.headcount")
-            }
-            if !adding, let members = status.group?.members, !members.isEmpty {
-                HStack(spacing: -8) {
-                    ForEach(Array(members.prefix(4).enumerated()), id: \.offset) { i, m in
-                        let c = Self.dots[i % Self.dots.count]
-                        Text(String(m.nickname.prefix(1)))
-                            .font(.footnote.weight(.bold)).foregroundStyle(Bq.rgb(c.1))
-                            .frame(width: 30, height: 30)
-                            .background(Bq.rgb(c.0), in: Circle())
-                            .overlay(Circle().stroke(Bq.card, lineWidth: 2))
-                    }
-                }
-                .accessibilityHidden(true)
+            if hasPush {
+                // 아래 칸은 「게시판 알림」 줄이 차지한다 — 잔가지는 인원 옆 빈 자리로(12-30 CI 캡처: 줄의 화살표와 겹쳤다)
+                VStack(alignment: .leading, spacing: 12) { people }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .bqTwig(.trailing, size: 44, inset: 0)
+            } else {
+                people
             }
             // 모임이 둘 이상이면 고르기 알약 — 예전 모임 탭과 같은 단추·같은 이름
             if groups.count > 1 || adding {
@@ -637,7 +650,9 @@ private struct GroupHeroCard: View {
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Bq.line, lineWidth: 1))
         .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
         // 확정안 B — 오른쪽 아래 빈 자리 잔가지(일반용: 새순 선·블러시 꽃 점)
-        .bqTwig(.bottomTrailing, size: 56, inset: 10)
+        .overlay(alignment: .bottomTrailing) {
+            if !hasPush { Color.clear.frame(width: 76, height: 76).bqTwig(.bottomTrailing, size: 56, inset: 10).allowsHitTesting(false) }
+        }
     }
 }
 
