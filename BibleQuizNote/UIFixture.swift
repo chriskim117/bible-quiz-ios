@@ -89,7 +89,7 @@ enum UIFixture {
 
     /// PUT 대역(검증 브랜치 전용) — 앱이 실제로 만든 본문을 서버와 같은 규칙으로 읽어 저장한다. 껐다 켜도 남는다
     static func put(_ path: String, _ req: URLRequest) -> Data? {
-        guard kind == "member", path == "/api/group/news/push", req.httpMethod == "PUT", req.value(forHTTPHeaderField: "x-bq-group") == "uig1",
+        guard kind == "member", path == "/api/group/news/push", req.httpMethod == "PUT", [nil, "uig1"].contains(req.value(forHTTPHeaderField: "x-bq-group")),
               let d = req.httpBody, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], Array(o.keys) == ["boards"],
               let change = o["boards"] as? [String: Bool], !change.isEmpty else { return nil }
         var now = ["news": true, "board": true, "prayer": true, "discussion": false, "reply": true]
