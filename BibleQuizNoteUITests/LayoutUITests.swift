@@ -359,6 +359,9 @@ final class LayoutUITests: XCTestCase {
             if together.waitForExistence(timeout: 10) {
                 together.tap()
                 sleep(5)
+                // 앱은 마지막에 본 칸을 기억한다 — 앞 글자 크기 회차가 「성경 인물」로 끝났으므로 목사님 칸을 골라 놓고 잰다
+                let pastor = app.buttons["together.sub.pastor"]
+                if pastor.waitForExistence(timeout: 10) { pastor.tap(); sleep(1) } else { XCTFail("「목사님 칼럼」 칸이 없다") }
                 sweep(app, "member-together-\(scale)", scrolls: 3)
                 for _ in 0..<4 { app.swipeDown() }
                 checkPastorStrip(app, scale)

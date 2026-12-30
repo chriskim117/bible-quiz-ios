@@ -67,7 +67,7 @@ final class GroupPostPushTests: XCTestCase {
 
     func testGroupPostCopy() {
         XCTAssertEqual(NotifyCopy.groupPostTitle, "모임 새 글")
-        XCTAssertEqual(NotifyCopy.groupPostBody, "내가 속한 모임 게시판에 새 글이 올라오면 알려 드려요. 내가 쓴 글은 알리지 않아요.")
+        XCTAssertEqual(NotifyCopy.groupPostBody, "내가 속한 모임 게시판의 새 글과 내 글에 달린 답을 알려 드려요. 모임마다 게시판별로 고를 수 있어요.")
         XCTAssertEqual(NotifyCopy.kindSaved(NotifyCopy.groupPostTitle, on: false), "모임 새 글을 받지 않도록 저장했어요.")
         XCTAssertEqual(NotifyCopy.kindSaved(NotifyCopy.groupPostTitle, on: true), "모임 새 글을 받도록 저장했어요.")
     }

@@ -62,6 +62,9 @@ final class GroupHomeModel: ObservableObject {
         let s = GroupApi.decode(GroupStatus.self, r)
         if let s { status = s }
         failed = s == nil
+        #if DEBUG
+        if UIFixture.kind != nil { return } // 대역 응답을 기기에 남기지 않는다 — 뒤의 손님 화면에 회원 모임이 먼저 그려진다
+        #endif
         if s != nil, key == snapshotKey, let owner = snapshotOwner, case .ok(_, let data) = r {
             ScreenSnapshotStore.shared.put(owner: owner, key: key, data: data)
         }

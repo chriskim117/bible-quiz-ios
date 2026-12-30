@@ -55,6 +55,10 @@ enum GroupApi {
     }
 
     static func send(_ path: String, method: String, body: [String: Any]?) async -> ApiResult {
+        #if DEBUG
+        // 화면 시험 전용 대역(-uiFixture member) — 모임 요청은 ApiClient.get 을 거치지 않아 여기서도 본다(12-30 CI: 회원 모임 화면이 손님 화면으로 찍혔다)
+        if method == "GET", let canned = UIFixture.get(path) { return .ok(status: 200, data: canned) }
+        #endif
         await ApiClient.shared.ensureSession()
         let req = makeRequest(path, method: method, body: body)
         do {
@@ -70,6 +74,9 @@ enum GroupApi {
     /// 조건부 조회 — `etag` 가 있으면 If-None-Match 로 보낸다. 응답은 no-store 라 URLCache 가 저장하지 않고,
     /// 직접 붙인 조건부 요청의 304 는 URLSession 이 그대로 넘겨준다.
     static func getVersioned(_ path: String, etag: String?) async -> VersionedGet {
+        #if DEBUG
+        if let canned = UIFixture.get(path) { return .fresh(.ok(status: 200, data: canned), etag: nil) }
+        #endif
         await ApiClient.shared.ensureSession()
         var req = makeRequest(path, method: "GET", body: nil)
         if let etag, !etag.isEmpty { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
