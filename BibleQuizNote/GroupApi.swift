@@ -61,6 +61,9 @@ enum GroupApi {
         #endif
         await ApiClient.shared.ensureSession()
         let req = makeRequest(path, method: method, body: body)
+        #if DEBUG
+        if let canned = UIFixture.put(path, req) { return .ok(status: 200, data: canned) }
+        #endif
         do {
             let (data, response) = try await session.data(for: req)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

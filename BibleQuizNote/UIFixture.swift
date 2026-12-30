@@ -80,7 +80,25 @@ enum UIFixture {
         default:
             json = nil
         }
+        if bare == "/api/group", let j = json, let r = j.range(of: #""boardPush":\{[^}]*\}"#, options: .regularExpression),
+           let saved = UserDefaults.standard.string(forKey: "uiFixtureBoards") {
+            return j.replacingCharacters(in: r, with: "\"boardPush\":" + saved).data(using: .utf8)
+        }
         return json?.data(using: .utf8)
+    }
+
+    /// PUT 대역(검증 브랜치 전용) — 앱이 실제로 만든 본문을 서버와 같은 규칙으로 읽어 저장한다. 껐다 켜도 남는다
+    static func put(_ path: String, _ req: URLRequest) -> Data? {
+        guard kind == "member", path == "/api/group/news/push", req.httpMethod == "PUT", req.value(forHTTPHeaderField: "x-bq-group") == "uig1",
+              let d = req.httpBody, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], Array(o.keys) == ["boards"],
+              let change = o["boards"] as? [String: Bool], !change.isEmpty else { return nil }
+        var now = ["news": true, "board": true, "prayer": true, "discussion": false, "reply": true]
+        if let s = UserDefaults.standard.string(forKey: "uiFixtureBoards")?.data(using: .utf8),
+           let v = try? JSONSerialization.jsonObject(with: s) as? [String: Bool] { now = v }
+        for (k, v) in change { guard now[k] != nil else { return nil }; now[k] = v }
+        guard let out = try? JSONSerialization.data(withJSONObject: now, options: [.sortedKeys]), let text = String(data: out, encoding: .utf8) else { return nil }
+        UserDefaults.standard.set(text, forKey: "uiFixtureBoards")
+        return "{\"muted\":\(!(now["news"] ?? true)),\"boards\":\(text)}".data(using: .utf8)
     }
 
     /// POST 대역 — 출제(/api/quiz) 하나만. 「소리로 듣기」의 가장 넓은 꼴(구독 회원이 이미 들은 문제 — 「다시 듣기」 단추 + 절반 안내 상자)은
